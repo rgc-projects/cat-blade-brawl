@@ -582,10 +582,13 @@ function renderLobbyOverlay(): void {
 
     return `
       <div class="roster-card ${isSelected ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-select-hero="${hero.id}">
-        <canvas class="roster-thumb" data-portrait-hero="${hero.id}" data-portrait-skin="${displaySkin}" data-portrait-scale="0.92" data-w="74" data-h="70"></canvas>
+        <div class="roster-thumb-wrap">
+          <canvas class="roster-thumb" data-portrait-hero="${hero.id}" data-portrait-skin="${displaySkin}" data-portrait-scale="0.92" data-w="74" data-h="70"></canvas>
+          ${!unlocked ? `<span class="roster-lock-dot">${ICONS.lock(10)}</span>` : ''}
+        </div>
         <div class="roster-info">
           <div class="roster-head">
-            <span class="roster-name" style="font-size:14.5px;">${hero.name}</span>
+            <span class="roster-name">${hero.name}</span>
             <span class="roster-status ${unlocked ? '' : 'locked'}">
               ${unlocked ? `${ICONS.check(11)} 已拥有` : `${ICONS.lock(11)} 未解锁`}
             </span>
@@ -596,7 +599,7 @@ function renderLobbyOverlay(): void {
           </div>
           ${
             unlocked
-              ? `<div style="font-size:10.5px;color:#7dd3fc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${hero.tagline}</div>`
+              ? `<div class="roster-tagline">${hero.tagline}</div>`
               : `
                 <div class="prog-row" style="font-size:10px;"><span>${info.statusText}</span><span>${Math.round(info.ratio * 100)}%</span></div>
                 <div class="prog-track"><div class="prog-fill" style="width:${Math.round(info.ratio * 100)}%"></div></div>
@@ -802,7 +805,7 @@ function renderLobbyOverlay(): void {
             ${chapterStripHtml}
             <div class="launch-dock">
               <div class="launch-hint">
-                <strong style="color:#e2e8f0;">${selectedEndless ? '∞ 无尽突围模式' : `${CHAPTERS[selectedChapterId].name} · ${CHAPTERS[selectedChapterId].subtitle}`}</strong><br/>WASD / 手机左手摇杆走位 · 空格释放主动技
+                <strong style="color:#e2e8f0;">${selectedEndless ? '∞ 无尽突围模式' : `${CHAPTERS[selectedChapterId].name} · ${CHAPTERS[selectedChapterId].subtitle}`}</strong><span class="launch-ctrl-tip"><br/>${!heroUnlocked ? `解锁条件：${heroInfo.statusText}（${Math.round(heroInfo.ratio * 100)}%）` : isTouchMode ? '单指滑动走位 · 点击右下键释放主动技' : 'WASD / 方向键走位 · 空格释放主动技'}</span>
               </div>
               <div class="btn-row">${ctaHtml}</div>
             </div>
@@ -914,14 +917,14 @@ function renderLobbyOverlay(): void {
     : '';
 
   overlayRoot.innerHTML = `
-    <div class="screen-shell" style="position:relative;">
-      <div class="topbar">
+    <div class="screen-shell lobby-shell" style="position:relative;">
+      <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
           <span class="brand-code">CYBER BLADE // V1.0</span>
         </div>
 
-        <div class="nav-tabs">
+        <div class="nav-tabs lobby-nav-desktop">
           <button class="nav-tab ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(14)} 英雄出战</button>
           <button class="nav-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(14)} 星魂天赋</button>
           <button class="nav-tab ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
@@ -938,7 +941,19 @@ function renderLobbyOverlay(): void {
         </div>
       </div>
 
-      ${mainContentHtml}
+      <div class="lobby-body ${lobbyTab === 'heroes' ? 'is-heroes' : 'is-subpage'}">
+        ${mainContentHtml}
+      </div>
+
+      <nav class="mobile-bottom-nav" aria-label="主导航">
+        <button class="mob-nav-btn ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(16)}<span>出战</span></button>
+        <button class="mob-nav-btn ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(16)}<span>天赋</span></button>
+        <button class="mob-nav-btn ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
+          ${ICONS.scroll(16)}<span>悬赏</span>${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
+        </button>
+        <button class="mob-nav-btn ${lobbyTab === 'codex' ? 'active' : ''}" type="button" data-lobby-tab="codex">${ICONS.book(16)}<span>图鉴</span></button>
+      </nav>
+
       ${settingsModalHtml}
       ${legalModalHtml}
     </div>
@@ -1326,8 +1341,8 @@ function renderShopOverlay(): void {
     : '';
 
   overlayRoot.innerHTML = `
-    <div class="screen-shell">
-      <div class="topbar">
+    <div class="screen-shell shop-shell">
+      <div class="topbar shop-topbar">
         <div class="brand-block">
           <div class="brand-title" style="font-size:22px;">黑市军械库</div>
           <span class="brand-code">WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}</span>
