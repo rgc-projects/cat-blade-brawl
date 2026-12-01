@@ -544,7 +544,7 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
 
     const pBounds = computeCameraBounds(portrait.viewW, portrait.viewH, 'portrait');
     expect(pBounds.minY).toBeLessThanOrEqual(-180);
-    expect(pBounds.maxY).toBeGreaterThan(1040 - portrait.viewH + 180);
+    expect(pBounds.maxY).toBeGreaterThanOrEqual(1040 - portrait.viewH + 250);
     expect(pBounds.focusOffsetY).toBeGreaterThan(0);
   });
 

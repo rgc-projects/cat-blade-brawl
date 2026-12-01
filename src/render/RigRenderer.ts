@@ -59,9 +59,9 @@ export function computeCameraBounds(
   orientation: 'landscape' | 'portrait',
 ): CameraBounds {
   const padTop = orientation === 'portrait' ? 190 : 88;
-  const padBottom = orientation === 'portrait' ? 210 : 104;
+  const padBottom = orientation === 'portrait' ? 260 : 104;
   const padSide = orientation === 'portrait' ? 44 : 56;
-  const focusOffsetY = orientation === 'portrait' ? 60 : 12;
+  const focusOffsetY = orientation === 'portrait' ? 55 : 12;
 
   return {
     minX: -padSide,
@@ -239,6 +239,36 @@ export class RigRenderer {
               borderOut: 'rgba(244, 63, 94, 0.65)',
               borderIn: 'rgba(56, 189, 248, 0.35)',
             };
+
+    // 竞技场外围悬空赛博平台暗纹（确保顶/底安全留白区质感高级，不露生硬纯黑边）
+    const apron = 320;
+    ctx.fillStyle = '#070b16';
+    ctx.fillRect(-apron, -apron, ARENA_W + apron * 2, ARENA_H + apron * 2);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+    ctx.lineWidth = 1;
+    const outerStep = 96;
+    const oxStart = Math.floor((this.camX - outerStep) / outerStep) * outerStep;
+    const oxEnd = this.camX + this.viewW + outerStep;
+    const oyStart = Math.floor((this.camY - outerStep) / outerStep) * outerStep;
+    const oyEnd = this.camY + this.viewH + outerStep;
+    for (let x = oxStart; x <= oxEnd; x += outerStep) {
+      ctx.beginPath();
+      ctx.moveTo(x, oyStart);
+      ctx.lineTo(x, oyEnd);
+      ctx.stroke();
+    }
+    for (let y = oyStart; y <= oyEnd; y += outerStep) {
+      ctx.beginPath();
+      ctx.moveTo(oxStart, y);
+      ctx.lineTo(oxEnd, y);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = theme.borderIn;
+    ctx.globalAlpha = 0.25;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(-18, -18, ARENA_W + 36, ARENA_H + 36);
+    ctx.restore();
 
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, ARENA_W, ARENA_H);
