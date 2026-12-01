@@ -791,6 +791,13 @@ function renderShopOverlay(): void {
           )
           .join('');
 
+        const slotsFull = engine.weapons.length >= MAX_WEAPONS && !willMerge;
+        const buyLabel = slotsFull
+          ? '槽位已满 (先出售)'
+          : engine.gold < offer.price
+            ? `${ICONS.coin(14)} ${offer.price} 金币不足`
+            : `${ICONS.coin(14)} ${offer.price} ${willMerge ? '合成' : '购买'}`;
+
         return `
           <div class="shop-card ${willMerge ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}" style="--card-accent:${tm.color}">
             <div class="shop-card-ribbon"></div>
@@ -814,7 +821,7 @@ function renderShopOverlay(): void {
               <div class="shop-card-desc">${def.description}</div>
             </div>
             <button class="shop-buy-btn ${willMerge ? 'merge-cta' : ''}" type="button" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
-              ${ICONS.coin(14)} ${offer.price} ${willMerge ? '合成' : '购买'}
+              ${buyLabel}
             </button>
           </div>
         `;
@@ -836,9 +843,9 @@ function renderShopOverlay(): void {
             <div class="delta-list">${formatItemDeltas(item)}</div>
             <div class="shop-card-desc">${item.description}</div>
           </div>
-          <button class="shop-buy-btn" type="button" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
-            ${ICONS.coin(14)} ${offer.price} 购买
-          </button>
+            <button class="shop-buy-btn" type="button" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
+              ${engine.gold < offer.price ? `${ICONS.coin(14)} ${offer.price} 金币不足` : `${ICONS.coin(14)} ${offer.price} 购买`}
+            </button>
         </div>
       `;
     })
@@ -922,7 +929,9 @@ function renderShopOverlay(): void {
           <div class="rack-box">
             <div class="rack-header">
               <span>装备武器槽 (${engine.weapons.length}/${MAX_WEAPONS})</span>
-              <span style="font-size:11px;color:#64748b;">同名同阶武器购入时自动合成高阶</span>
+              <span style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#64748b'};">
+                ${engine.weapons.length >= MAX_WEAPONS ? '武器槽已满：点击下方武器出售换槽，或购买同名同阶武器直接合成' : '同名同阶武器购入时自动合成高阶'}
+              </span>
             </div>
             <div class="rack-slots">${rackSlots.join('')}</div>
           </div>
