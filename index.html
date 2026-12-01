@@ -12,15 +12,27 @@
       <div id="hud-layer" class="hidden">
         <div class="hud-top-left">
           <div class="hp-row">
-            <span>❤️ 生命</span>
-            <span id="hud-hp-text">100/100</span>
+            <span class="hp-label">
+              <svg class="ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="#fb7185"><path d="M12 21s-7.5-4.8-9.5-9C1 8.5 3.3 5 6.8 5c2 0 3.7 1.1 5.2 2.8C13.5 6.1 15.2 5 17.2 5 20.7 5 23 8.5 21.5 12c-2 4.2-9.5 9-9.5 9z"/></svg>
+              生命
+            </span>
+            <span id="hud-hp-text" class="hp-num">100/100</span>
           </div>
           <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
           <div class="stat-pills">
-            <span class="pill gold-pill">🪙 <strong id="hud-gold">0</strong></span>
-            <span class="pill">⚔️ 斩敌 <strong id="hud-kills">0</strong></span>
+            <span class="pill gold-pill">
+              <svg class="ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" fill="#fbbf24" fill-opacity="0.2" stroke="#fbbf24" stroke-width="2"/><path d="M12 7v10M9 10h6M9 14h6" stroke="#fde047" stroke-width="1.8" stroke-linecap="round"/></svg>
+              <strong id="hud-gold">0</strong>
+            </span>
+            <span class="pill">
+              <svg class="ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/></svg>
+              斩敌 <strong id="hud-kills">0</strong>
+            </span>
           </div>
-          <div id="hud-combo-box" class="combo-pill hidden"><span>🔥 <strong id="hud-combo-count">0</strong> 连斩</span><span id="hud-combo-bonus"></span></div>
+          <div id="hud-combo-box" class="combo-pill hidden">
+            <span><strong id="hud-combo-count">0</strong> 连斩</span>
+            <span id="hud-combo-bonus"></span>
+          </div>
         </div>
 
         <div class="hud-top-center">
@@ -30,9 +42,9 @@
 
         <div class="hud-top-right">
           <button id="btn-aim-mode" class="hud-btn" type="button">瞄准: 自动</button>
-          <button id="btn-bgm" class="hud-btn" type="button">🎵 音乐</button>
-          <button id="btn-mute" class="hud-btn" type="button">🔊 音效</button>
-          <button id="btn-pause" class="hud-btn" type="button">⏸ 暂停</button>
+          <button id="btn-bgm" class="hud-btn" type="button">音乐: 开</button>
+          <button id="btn-mute" class="hud-btn" type="button">音效: 开</button>
+          <button id="btn-pause" class="hud-btn" type="button">暂停</button>
         </div>
 
         <div id="hud-synergies" class="hud-synergies"></div>
@@ -40,7 +52,7 @@
 
         <button id="btn-dash" class="dash-btn ready" type="button">
           <div class="dash-top">
-            <span id="dash-skill-title">⚡ 瞬步斩</span>
+            <span id="dash-skill-title">瞬步斩</span>
             <span id="dash-cd-label">就绪 [空格 / 左键]</span>
           </div>
           <div class="dash-track"><div id="dash-cd-fill" class="dash-fill"></div></div>

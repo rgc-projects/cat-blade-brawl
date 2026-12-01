@@ -2,7 +2,7 @@ import { ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
-import { EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory } from '@core/types';
+import { EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
@@ -394,207 +394,7 @@ export class RigRenderer {
     ctx.stroke();
 
     // 按武器 ID 绘制精致可辨识造型
-    if (w.defId === 'katana') {
-      // 护手刀锷
-      ctx.fillStyle = tierColor;
-      ctx.fillRect(4, -7, 3.5, 14);
-      // 弯弧星钢刀身
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(7, -3);
-      ctx.quadraticCurveTo(26, -4.5, def.visualLength + 6, -1);
-      ctx.lineTo(def.visualLength, 3);
-      ctx.lineTo(7, 2.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    } else if (w.defId === 'spear') {
-      // 枪杆 + 红缨 + 雷霆枪尖
-      ctx.strokeStyle = '#94a3b8';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(def.visualLength - 14, 0);
-      ctx.stroke();
-      ctx.fillStyle = '#f43f5e';
-      ctx.beginPath();
-      ctx.arc(def.visualLength - 15, 3, 4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(def.visualLength + 8, 0);
-      ctx.lineTo(def.visualLength - 14, -6);
-      ctx.lineTo(def.visualLength - 10, 0);
-      ctx.lineTo(def.visualLength - 14, 6);
-      ctx.closePath();
-      ctx.fill();
-      // 突刺瞬间加一道直线破空线
-      if (w.animState === 'strike') {
-        ctx.strokeStyle = '#fef08a';
-        ctx.lineWidth = 2.5;
-        ctx.beginPath();
-        ctx.moveTo(def.visualLength + 8, 0);
-        ctx.lineTo(def.visualLength + 34, 0);
-        ctx.stroke();
-      }
-    } else if (w.defId === 'dagger') {
-      ctx.fillStyle = tierColor;
-      ctx.fillRect(3, -5, 3, 10);
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(6, -3);
-      ctx.lineTo(def.visualLength + 4, 0);
-      ctx.lineTo(6, 3);
-      ctx.closePath();
-      ctx.fill();
-    } else if (w.defId === 'scythe') {
-      // 血月镰刀：修长暗黑镰杆 + 巨大猩红弯月镰刃
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-12, 0);
-      ctx.lineTo(def.visualLength - 6, 0);
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(def.visualLength - 10, -2);
-      ctx.quadraticCurveTo(def.visualLength + 12, -2, def.visualLength + 4, 22);
-      ctx.quadraticCurveTo(def.visualLength - 2, 8, def.visualLength - 14, 3);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.3;
-      ctx.stroke();
-    } else if (w.defId === 'arc_coil') {
-      // 磁暴电弧圈：特斯拉线圈杆 + 三层电弧环 + 亮黄放电球头
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 3.4;
-      ctx.beginPath();
-      ctx.moveTo(-8, 0);
-      ctx.lineTo(def.visualLength - 6, 0);
-      ctx.stroke();
-      ctx.strokeStyle = tierColor;
-      ctx.lineWidth = 2;
-      for (const rx of [12, 20, 28]) {
-        ctx.beginPath();
-        ctx.moveTo(rx, -6.5);
-        ctx.lineTo(rx, 6.5);
-        ctx.stroke();
-      }
-      ctx.fillStyle = def.accentColor;
-      ctx.beginPath();
-      ctx.arc(def.visualLength - 2, 0, 5.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = def.color;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-    } else if (w.defId === 'crossbow') {
-      // 灵弩弓身 + 青光箭矢
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(-4, -3, 22, 6);
-      ctx.strokeStyle = tierColor;
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(12, -13);
-      ctx.quadraticCurveTo(22, 0, 12, 13);
-      ctx.stroke();
-      ctx.strokeStyle = '#22d3ee';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath();
-      ctx.moveTo(4, 0);
-      ctx.lineTo(26, 0);
-      ctx.stroke();
-    } else if (w.defId === 'shotgun') {
-      // 粗犷雷铳双管
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.roundRect(-6, -5.5, 30, 11, 3);
-      ctx.fill();
-      ctx.strokeStyle = tierColor;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.fillRect(14, -4, 10, 3);
-      ctx.fillRect(14, 1, 10, 3);
-    } else if (w.defId === 'smg') {
-      // 赛博微冲：紧凑战术冲锋枪 + 斜弹匣 + 青绿能量导轨
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.roundRect(-5, -4, 24, 8, 2);
-      ctx.fill();
-      ctx.strokeStyle = tierColor;
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(4, 3, 5, 8);
-      ctx.fillStyle = def.color;
-      ctx.fillRect(2, -3.5, 19, 2.2);
-    } else if (w.defId === 'thunder_bomb') {
-      // 雷鸣手雷：能量投射托架 + 闪烁金橙雷暴球
-      ctx.strokeStyle = '#475569';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(14, 0, 9.5, -Math.PI * 0.7, Math.PI * 0.7);
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.arc(14, 0, 6.8, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
-    } else if (w.defId === 'chakram') {
-      // 星环飞刃：双层旋转霓虹刃环
-      ctx.strokeStyle = def.color;
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.arc(14, 0, 9.5, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(14, 0, 6.2, 0, Math.PI * 2);
-      ctx.stroke();
-    } else if (w.defId === 'laser_prism') {
-      // 聚能激光柱：双叉电磁轨道 + 悬浮棱镜晶核
-      ctx.strokeStyle = '#334155';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(-4, -5);
-      ctx.lineTo(28, -4);
-      ctx.moveTo(-4, 5);
-      ctx.lineTo(28, 4);
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(28, 0);
-      ctx.lineTo(18, -4.5);
-      ctx.lineTo(10, 0);
-      ctx.lineTo(18, 4.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.2;
-      ctx.stroke();
-    } else {
-      // 紫晶法杖
-      ctx.strokeStyle = '#64748b';
-      ctx.lineWidth = 3.2;
-      ctx.beginPath();
-      ctx.moveTo(-8, 0);
-      ctx.lineTo(22, 0);
-      ctx.stroke();
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(31, 0);
-      ctx.lineTo(24, -6);
-      ctx.lineTo(18, 0);
-      ctx.lineTo(24, 6);
-      ctx.closePath();
-      ctx.fill();
-    }
+    drawWeaponGeometry(ctx, w.defId, tierColor, def.color, def.accentColor, def.visualLength, w.animState === 'strike');
 
     // 远程发射枪口/杖尖星芒闪光（Muzzle Flash）
     if (w.muzzleFlashTimer > 0) {
@@ -1893,5 +1693,251 @@ export function renderHeroPortrait(
   });
   ctx.restore();
 
+  ctx.restore();
+}
+
+/**
+ * 12 把武器的共享几何绘制内核（同时驱动局内手持与黑市/武器槽实绘缩略图）
+ */
+function drawWeaponGeometry(
+  ctx: CanvasRenderingContext2D,
+  defId: string,
+  tierColor: string,
+  color: string,
+  accentColor: string,
+  visualLength: number,
+  isStrike: boolean,
+): void {
+  if (defId === 'katana') {
+    ctx.fillStyle = tierColor;
+    ctx.fillRect(4, -7, 3.5, 14);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(7, -3);
+    ctx.quadraticCurveTo(26, -4.5, visualLength + 6, -1);
+    ctx.lineTo(visualLength, 3);
+    ctx.lineTo(7, 2.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else if (defId === 'spear') {
+    ctx.strokeStyle = '#94a3b8';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(visualLength - 14, 0);
+    ctx.stroke();
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(visualLength - 15, 3, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(visualLength + 8, 0);
+    ctx.lineTo(visualLength - 14, -6);
+    ctx.lineTo(visualLength - 10, 0);
+    ctx.lineTo(visualLength - 14, 6);
+    ctx.closePath();
+    ctx.fill();
+    if (isStrike) {
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(visualLength + 8, 0);
+      ctx.lineTo(visualLength + 34, 0);
+      ctx.stroke();
+    }
+  } else if (defId === 'dagger') {
+    ctx.fillStyle = tierColor;
+    ctx.fillRect(3, -5, 3, 10);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(6, -3);
+    ctx.lineTo(visualLength + 4, 0);
+    ctx.lineTo(6, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (defId === 'scythe') {
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-12, 0);
+    ctx.lineTo(visualLength - 6, 0);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(visualLength - 10, -2);
+    ctx.quadraticCurveTo(visualLength + 12, -2, visualLength + 4, 22);
+    ctx.quadraticCurveTo(visualLength - 2, 8, visualLength - 14, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  } else if (defId === 'arc_coil') {
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(visualLength - 6, 0);
+    ctx.stroke();
+    ctx.strokeStyle = tierColor;
+    ctx.lineWidth = 2;
+    for (const rx of [12, 20, 28]) {
+      ctx.beginPath();
+      ctx.moveTo(rx, -6.5);
+      ctx.lineTo(rx, 6.5);
+      ctx.stroke();
+    }
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.arc(visualLength - 2, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  } else if (defId === 'crossbow') {
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(-4, -3, 22, 6);
+    ctx.strokeStyle = tierColor;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(12, -13);
+    ctx.quadraticCurveTo(22, 0, 12, 13);
+    ctx.stroke();
+    ctx.strokeStyle = '#22d3ee';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(4, 0);
+    ctx.lineTo(26, 0);
+    ctx.stroke();
+  } else if (defId === 'shotgun') {
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(-6, -5.5, 30, 11, 3);
+    ctx.fill();
+    ctx.strokeStyle = tierColor;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillRect(14, -4, 10, 3);
+    ctx.fillRect(14, 1, 10, 3);
+  } else if (defId === 'smg') {
+    ctx.fillStyle = '#1e293b';
+    ctx.beginPath();
+    ctx.roundRect(-5, -4, 24, 8, 2);
+    ctx.fill();
+    ctx.strokeStyle = tierColor;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#475569';
+    ctx.fillRect(4, 3, 5, 8);
+    ctx.fillStyle = color;
+    ctx.fillRect(2, -3.5, 19, 2.2);
+  } else if (defId === 'thunder_bomb') {
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(14, 0, 9.5, -Math.PI * 0.7, Math.PI * 0.7);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(14, 0, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  } else if (defId === 'chakram') {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(14, 0, 9.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(14, 0, 6.2, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (defId === 'laser_prism') {
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, -5);
+    ctx.lineTo(28, -4);
+    ctx.moveTo(-4, 5);
+    ctx.lineTo(28, 4);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(28, 0);
+    ctx.lineTo(18, -4.5);
+    ctx.lineTo(10, 0);
+    ctx.lineTo(18, 4.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else {
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(-8, 0);
+    ctx.lineTo(22, 0);
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(31, 0);
+    ctx.lineTo(24, -6);
+    ctx.lineTo(18, 0);
+    ctx.lineTo(24, 6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+}
+
+/**
+ * 供黑市商品卡与 6 槽武器栏调用的武器高清实绘缩略图
+ */
+export function renderWeaponThumb(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  defId: string,
+  tier: WeaponTier,
+): void {
+  const def = WEAPONS[defId];
+  if (!def) return;
+  const tierColor = TIER_META[tier].color;
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(width / 2, height / 2);
+
+  // 柔和稀有度放射光底
+  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, Math.min(width, height) * 0.56);
+  glow.addColorStop(0, `${def.color}44`);
+  glow.addColorStop(0.65, `${tierColor}18`);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, Math.min(width, height) * 0.56, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 斜 32° 展陈角度，按武器长度自动居中缩放
+  const scale = Math.min(width / (def.visualLength + 30), height / 38) * 0.96;
+  ctx.rotate(-0.56);
+  ctx.scale(scale, scale);
+  ctx.translate(-def.visualLength * 0.42, defId === 'scythe' ? -4 : 0);
+
+  drawWeaponGeometry(ctx, defId, tierColor, def.color, def.accentColor, def.visualLength, false);
   ctx.restore();
 }
