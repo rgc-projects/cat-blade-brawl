@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>第一版原汁原味形象陈列 (commit 08e63e8)</title>
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        background: radial-gradient(circle at top, #171d36 0%, #070a14 100%);
+        color: #f1f5f9;
+        font-family: system-ui, -apple-system, 'Microsoft YaHei', sans-serif;
+        padding: 24px;
+        min-height: 100vh;
+      }
+      header {
+        max-width: 1120px;
+        margin: 0 auto 20px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+      }
+      h1 {
+        font-size: 24px;
+        background: linear-gradient(90deg, #67e8f9, #ffffff, #fb7185);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .sub { font-size: 13px; color: #94a3b8; margin-top: 4px; }
+      .controls { display: flex; gap: 10px; }
+      button, a.btn {
+        background: rgba(15, 23, 42, 0.9);
+        border: 1.5px solid rgba(56, 189, 248, 0.5);
+        color: #e0f2fe;
+        padding: 8px 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 700;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button:hover, a.btn:hover { background: rgba(6, 182, 212, 0.28); }
+      .grid {
+        max-width: 1120px;
+        margin: 0 auto;
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+        gap: 14px;
+      }
+      .card {
+        background: rgba(12, 18, 36, 0.92);
+        border: 1px solid rgba(56, 189, 248, 0.28);
+        border-radius: 12px;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+      }
+      .card.hero-card {
+        border-color: #38bdf8;
+        box-shadow: 0 0 24px rgba(56, 189, 248, 0.22);
+      }
+      canvas {
+        width: 176px;
+        height: 144px;
+        background: #0d1126;
+        border-radius: 8px;
+        border: 1px solid rgba(255,255,255,0.08);
+      }
+      .name { font-size: 14px; font-weight: 800; color: #f8fafc; }
+      .tag { font-size: 11px; color: #7dd3fc; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <h1>第一版原汁原味形象陈列（Git commit 08e63e8 一字未改）</h1>
+        <div class="sub">逐个放大 2.4x 实时动态渲染，你可以确认是否就是你心里的第一版形象</div>
+      </div>
+      <div class="controls">
+        <button id="btn-move">状态：奔跑中（点击切换静止）</button>
+        <button id="btn-flip">朝向：朝右（点击翻转）</button>
+        <a class="btn" href="/">返回《猫刃突围》→</a>
+      </div>
+    </header>
+
+    <main id="grid" class="grid"></main>
+
+    <script type="module">
+      import { renderCatHero, renderStyledEnemy } from '/src/v1-sprites.js';
+
+      let isMoving = true;
+      let facingX = 1;
+
+      document.getElementById('btn-move').addEventListener('click', (e) => {
+        isMoving = !isMoving;
+        e.target.textContent = isMoving ? '状态：奔跑中（点击切换静止）' : '状态：静止中（点击切换奔跑）';
+      });
+      document.getElementById('btn-flip').addEventListener('click', (e) => {
+        facingX = -facingX;
+        e.target.textContent = facingX > 0 ? '朝向：朝右（点击翻转）' : '朝向：朝左（点击翻转）';
+      });
+
+      const CAST = [
+        { title: '主角：星刃猫侠 (第一版)', tag: '一体青蓝护目镜 + 飘动红围巾 + 双环星阵', isHero: true, scale: 2.3 },
+        { title: '故障天线史莱姆 (zombie)', tag: '绿果冻 + 发光天线 + 亮黄眼', id: 'zombie', color: '#44aa44', size: 18, scale: 2.2 },
+        { title: '霓虹机械蝠 (bat)', tag: '紫翼高频扇动 + 红眼', id: 'bat', color: '#8844ff', size: 12, scale: 2.5 },
+        { title: '武士骷髅机兵 (skeleton)', tag: '金角兜鍪 + 青火眼 + 侧挂光刃', id: 'skeleton', color: '#dddddd', size: 14, scale: 2.4 },
+        { title: '暗影妖狼 (wolf)', tag: '尖耳菱形狼首 + 冲刺红光', id: 'wolf', color: '#aa6644', size: 16, scale: 2.3 },
+        { title: '晶石重装巨傀 (golem)', tag: '八边形重甲 + 旋转青晶核 + 护盾', id: 'golem', color: '#888888', size: 22, shielded: true, shieldHp: 60, scale: 1.9 },
+        { title: '幽冥灯笼灵 (ghost)', tag: '飘浮半透明灵体', id: 'ghost', color: '#88ccff', size: 15, scale: 2.3 },
+        { title: '紫晶秘术师 (mage)', tag: '尖顶兜帽 + 旋转紫环 + 独眼金晶', id: 'mage', color: '#cc44cc', size: 14, scale: 2.3 },
+        { title: '分裂史莱姆 (slime)', tag: '翠绿果冻大怪', id: 'slime', color: '#33cc88', size: 20, scale: 2.0 },
+        { title: '脉冲自爆雷 (bomber)', tag: '4 尖刺 + 感叹号核心', id: 'bomber', color: '#ff6644', size: 14, scale: 2.3 },
+        { title: '霓虹幻狐 (illusionist)', tag: '双尖狐耳 + 金色狐面眼纹', id: 'illusionist', color: '#cc88ff', size: 15, scale: 2.3 },
+        { title: 'Boss：幽冥死神 (reaper)', tag: '双层旋转魔阵 + 魔王皇冠 + 三魔眼', id: 'reaper', color: '#550077', size: 28, boss: true, scale: 1.5 },
+      ];
+
+      const grid = document.getElementById('grid');
+      const items = CAST.map((spec) => {
+        const card = document.createElement('div');
+        card.className = 'card' + (spec.isHero ? ' hero-card' : '');
+        const canvas = document.createElement('canvas');
+        canvas.width = 352;
+        canvas.height = 288;
+        const name = document.createElement('div');
+        name.className = 'name';
+        name.textContent = spec.title;
+        const tag = document.createElement('div');
+        tag.className = 'tag';
+        tag.textContent = spec.tag;
+        card.append(canvas, name, tag);
+        grid.appendChild(card);
+        return { spec, ctx: canvas.getContext('2d') };
+      });
+
+      function tick(now) {
+        for (const { spec, ctx } of items) {
+          ctx.setTransform(1, 0, 0, 1, 0, 0);
+          ctx.fillStyle = '#0d1126';
+          ctx.fillRect(0, 0, 352, 288);
+
+          // 淡网格底
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+          ctx.lineWidth = 1;
+          for (let x = 0; x < 352; x += 32) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 288); ctx.stroke(); }
+          for (let y = 0; y < 288; y += 32) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(352, y); ctx.stroke(); }
+
+          ctx.translate(176, 152);
+          ctx.scale(spec.scale, spec.scale);
+          if (spec.isHero) {
+            renderCatHero(ctx, { x: 0, y: 0, size: 16, facingX, isMoving, invincible: false, weapons: [] }, now);
+          } else {
+            renderStyledEnemy(
+              ctx,
+              {
+                x: 0,
+                y: 0,
+                size: spec.size,
+                id: spec.id,
+                color: spec.color,
+                hp: 100,
+                maxHp: 100,
+                boss: !!spec.boss,
+                shielded: !!spec.shielded,
+                shieldHp: spec.shieldHp || 0,
+                flashTimer: 0,
+                slowTimer: 0,
+                dashActive: 0,
+                type: { id: spec.id },
+              },
+              now,
+            );
+          }
+        }
+        requestAnimationFrame(tick);
+      }
+      requestAnimationFrame(tick);
+    </script>
+  </body>
+</html>

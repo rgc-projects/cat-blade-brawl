@@ -69,6 +69,10 @@ export class GameEngine {
   public playerHurtFlash = 0;
   public playerBodyLean = 0;
   public playerDashTimer = 0;
+  /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
+  public playerAttackPhase: 'none' | 'windup' | 'strike' = 'none';
+  public playerAttackAnim = 0;
+  public playerAttackAngle = 0;
   public dashCooldown = 0;
   public readonly dashMaxCooldown = 2.2;
   public readonly scarf = new PhysicsChain(5, 8.5, ARENA_W / 2, ARENA_H / 2);
@@ -464,6 +468,10 @@ export class GameEngine {
     if (this.playerInvincibleTimer > 0) this.playerInvincibleTimer = Math.max(0, this.playerInvincibleTimer - dt);
     if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
+    if (this.playerAttackAnim > 0) {
+      this.playerAttackAnim = Math.max(0, this.playerAttackAnim - dt);
+      if (this.playerAttackAnim <= 0) this.playerAttackPhase = 'none';
+    }
 
     // 1. 玩家平滑惯性移动 + 椭圆脚步相位 + 脚步落地步尘
     this.updatePlayerMovement(dt, input);
@@ -720,6 +728,10 @@ export class GameEngine {
     if (w.animState === 'anticipation') {
       const p = Math.min(1, w.animTimer / durAnticipation);
       const ease = p * p; // easeInQuad 蓄力拉紧
+      // 同步触发主角上半身蓄力后拉联动
+      this.playerAttackPhase = 'windup';
+      this.playerAttackAnim = Math.max(this.playerAttackAnim, 0.1);
+      this.playerAttackAngle = w.attackTargetAngle;
       if (isThrust) {
         w.renderAngle = w.attackTargetAngle;
         w.offsetAlongAim = -15 * ease;
@@ -730,6 +742,9 @@ export class GameEngine {
       if (p >= 1) {
         w.animState = 'strike';
         w.animTimer = 0;
+        this.playerAttackPhase = 'strike';
+        this.playerAttackAnim = 0.16;
+        this.playerAttackAngle = w.attackTargetAngle;
         this.onSound?.(isThrust ? 'thrust' : 'slash');
       }
       return;
@@ -851,10 +866,15 @@ export class GameEngine {
       });
     }
 
-    // 真实弹簧阻尼后坐力冲量 + 枪口/杖尖闪光
+    // 真实弹簧阻尼后坐力冲量 + 枪口/杖尖闪光 + 主角微幅击发联动
     w.recoilVel = def.id === 'shotgun' ? -390 : -245;
     w.offsetAlongAim = -5;
     w.muzzleFlashTimer = 0.085;
+    if (this.playerAttackPhase !== 'strike') {
+      this.playerAttackPhase = 'strike';
+      this.playerAttackAnim = Math.max(this.playerAttackAnim, 0.09);
+      this.playerAttackAngle = w.attackTargetAngle;
+    }
     this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
     if (def.id === 'shotgun') {
       this.triggerShake(0.08, 3.2);
