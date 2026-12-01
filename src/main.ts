@@ -202,6 +202,8 @@ let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
 let settingsOpen = false;
 let legalModal: 'age' | 'privacy' | null = null;
+let shopStatsOpen = false;
+let selectedSellUid: number | null = null;
 let confirmResetPending = false;
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
@@ -1251,7 +1253,11 @@ function renderShopOverlay(): void {
                 <span class="shop-card-tier">${tm.label}</span>
               </div>
               <div class="shop-card-tags">${tagsHtml}</div>
-              <div class="delta-list">
+              <div class="shop-card-compact-stat">
+                <span>伤害 <strong>${effDmg}</strong></span>
+                <span>间隔 <strong>${effCd.toFixed(2)}s</strong></span>
+              </div>
+              <div class="delta-list weapon-delta-full">
                 <div class="delta-row"><span>单次伤害</span><span class="delta-val">${effDmg}</span></div>
                 <div class="delta-row"><span>攻击间隔</span><span class="delta-val">${effCd.toFixed(2)}s</span></div>
                 <div class="delta-row"><span>暴击几率</span><span class="delta-pos">${Math.round((def.critChance + engine.getEffectiveCritBonus()) * 100)}%</span></div>
@@ -1290,30 +1296,52 @@ function renderShopOverlay(): void {
     })
     .join('');
 
-  // 底部 6 格可视化武器架（实绘武器缩略图 + 空槽位占位）
+  // 底部 6 格可视化武器架（桌面：6 格带名称与出售；手机竖屏：单行 6 格紧凑图标，点选后再确认出售防误触）
   const canSell = engine.weapons.length > 1;
+  if (selectedSellUid !== null && !engine.weapons.some((w) => w.uid === selectedSellUid)) {
+    selectedSellUid = null;
+  }
+  const selectedSellWeapon = selectedSellUid !== null ? engine.weapons.find((w) => w.uid === selectedSellUid) ?? null : null;
+
   const rackSlots: string[] = [];
   for (let i = 0; i < MAX_WEAPONS; i++) {
     const w = engine.weapons[i];
     if (!w) {
-      rackSlots.push(`<div class="rack-slot empty">空槽位</div>`);
+      rackSlots.push(`<div class="rack-slot empty"><span class="rack-empty-txt">空槽位</span><span class="rack-empty-plus">+</span></div>`);
       continue;
     }
     const def = WEAPONS[w.defId];
     const tm = TIER_META[w.tier];
     const sellPrice = getWeaponSellPrice(w.defId, w.tier);
+    const isPicked = selectedSellUid === w.uid;
     rackSlots.push(`
-      <div class="rack-slot" style="border-color:${tm.color}">
+      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : tm.color}" data-rack-pick="${w.uid}">
         <canvas class="rack-weapon-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="78" data-h="46"></canvas>
+        <span class="rack-tier-badge" style="color:${tm.color}">T${w.tier}</span>
         <div class="rack-weapon-name" style="color:${tm.color}">${def.name}·T${w.tier}</div>
         ${
           canSell
             ? `<button class="rack-sell-btn" type="button" data-sell="${w.uid}">${ICONS.sell(10)} +${sellPrice}</button>`
-            : `<div style="font-size:10px;color:#64748b;">主武器</div>`
+            : `<div class="rack-main-tag" style="font-size:10px;color:#64748b;">主武器</div>`
         }
       </div>
     `);
   }
+
+  const mobSellBarHtml =
+    selectedSellWeapon && canSell
+      ? `
+        <div class="mob-sell-bar">
+          <span>已选 <strong style="color:${TIER_META[selectedSellWeapon.tier].color}">${WEAPONS[selectedSellWeapon.defId].name}·T${selectedSellWeapon.tier}</strong></span>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" type="button" data-sell="${selectedSellWeapon.uid}">出售 +${getWeaponSellPrice(selectedSellWeapon.defId, selectedSellWeapon.tier)} 金币</button>
+            <button id="btn-cancel-sell" class="btn btn-ghost" style="padding:5px 9px;font-size:11.5px;" type="button">取消</button>
+          </div>
+        </div>
+      `
+      : '';
+
+  const activeSynCount = engine.getSynergyStates().filter((s) => s.activeLevel > 0).length;
 
   // 右侧紧凑羁绊列表（已拥有的高亮显示效果，0/6 的折叠为低噪单行）
   const sortedSyns = [...engine.getSynergyStates()].sort((a, b) => b.count - a.count);
@@ -1353,20 +1381,48 @@ function renderShopOverlay(): void {
     `
     : '';
 
+  const statsSheetHtml = shopStatsOpen
+    ? `
+      <div class="mob-stats-backdrop" id="mob-stats-backdrop">
+        <div class="modal-card mob-stats-sheet">
+          <div class="topbar" style="padding-bottom:8px;flex-direction:row;align-items:center;">
+            <div class="brand-title" style="font-size:18px;">当前羁绊与战力属性</div>
+            <button id="btn-close-shop-stats" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+          </div>
+          <div class="side-section-title" style="margin-bottom:2px;">SYNERGY // 武器羁绊</div>
+          <div class="side-syn-list">${sideSynHtml}</div>
+          <div class="side-section-title" style="margin-top:6px;margin-bottom:2px;">TELEMETRY // 战力属性</div>
+          <div class="stats-grid">
+            <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
+            <div class="stat-cell"><span>伤害</span><strong>×${engine.stats.damageMult.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
+            <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor}</strong></div>
+            <div class="stat-cell"><span>闪避</span><strong>${Math.round(engine.getEffectiveDodgeChance() * 100)}%</strong></div>
+          </div>
+        </div>
+      </div>
+    `
+    : '';
+
   overlayRoot.innerHTML = `
-    <div class="screen-shell shop-shell">
+    <div class="screen-shell shop-shell" style="position:relative;">
       <div class="topbar shop-topbar">
         <div class="brand-block">
           <div class="brand-title" style="font-size:22px;">黑市军械库</div>
           <span class="brand-code">WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}</span>
+          <span class="shop-wave-chip">第 ${engine.waveIndex + 1} 波告捷</span>
         </div>
 
         <div class="topbar-right">
           <span class="pill gold-pill" style="font-size:16px;padding:6px 14px;">${ICONS.coin(16)} <strong>${engine.gold}</strong></span>
-          <button id="btn-reroll-gold" class="btn btn-ghost" style="padding:8px 14px;" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
+          <button id="btn-open-shop-stats" class="btn btn-ghost mob-only-btn" type="button">
+            属性·羁绊${activeSynCount > 0 ? ` (${activeSynCount})` : ''}
+          </button>
+          <button id="btn-reroll-gold" class="btn btn-ghost desktop-shop-action" data-reroll-gold="1" style="padding:8px 14px;" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
             ${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost}
           </button>
-          <button id="btn-reroll-ad" class="btn btn-ad" style="padding:8px 14px;" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
+          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
             ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
           </button>
         </div>
@@ -1379,12 +1435,13 @@ function renderShopOverlay(): void {
           <div class="armory-cards">${cardsHtml}</div>
           <div class="rack-box">
             <div class="rack-header">
-              <span>装备武器槽 (${engine.weapons.length}/${MAX_WEAPONS})</span>
-              <span style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#64748b'};">
-                ${engine.weapons.length >= MAX_WEAPONS ? '武器槽已满：点击下方武器出售换槽，或购买同名同阶武器直接合成' : '同名同阶武器购入时自动合成高阶'}
+              <span>装备武器 (${engine.weapons.length}/${MAX_WEAPONS})</span>
+              <span class="rack-header-tip" style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#64748b'};">
+                ${engine.weapons.length >= MAX_WEAPONS ? '槽位已满：点武器出售换槽，或同名同阶合成' : '点武器可出售 · 同名同阶自动合成'}
               </span>
             </div>
             <div class="rack-slots">${rackSlots.join('')}</div>
+            ${mobSellBarHtml}
           </div>
         </div>
 
@@ -1406,11 +1463,27 @@ function renderShopOverlay(): void {
             </div>
           </div>
 
-          <button id="btn-next-wave" class="btn btn-primary" style="width:100%;padding:13px 16px;font-size:15px;">
+          <button id="btn-next-wave" class="btn btn-primary" data-next-wave="1" style="width:100%;padding:13px 16px;font-size:15px;">
             进入第 ${nextWaveNum} 波 ${ICONS.arrowRight(15)}
           </button>
         </div>
       </div>
+
+      <div class="mob-shop-dock">
+        <div class="mob-shop-actions">
+          <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
+            ${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost}
+          </button>
+          <button class="btn btn-ad" data-reroll-ad="1" type="button" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
+            ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
+          </button>
+        </div>
+        <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">
+          进入第 ${nextWaveNum} 波 ${ICONS.arrowRight(15)}
+        </button>
+      </div>
+
+      ${statsSheetHtml}
     </div>
   `;
 
@@ -1420,6 +1493,43 @@ function renderShopOverlay(): void {
     sound.playUiClick();
     progressStore.markTutorialSeen('shop');
     renderShopOverlay();
+  });
+
+  document.getElementById('btn-open-shop-stats')?.addEventListener('click', () => {
+    sound.playUiClick();
+    shopStatsOpen = true;
+    renderShopOverlay();
+  });
+
+  document.getElementById('btn-close-shop-stats')?.addEventListener('click', () => {
+    sound.playUiClick();
+    shopStatsOpen = false;
+    renderShopOverlay();
+  });
+
+  document.getElementById('mob-stats-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      shopStatsOpen = false;
+      renderShopOverlay();
+    }
+  });
+
+  document.getElementById('btn-cancel-sell')?.addEventListener('click', () => {
+    sound.playUiClick();
+    selectedSellUid = null;
+    renderShopOverlay();
+  });
+
+  overlayRoot.querySelectorAll<HTMLElement>('[data-rack-pick]').forEach((slot) => {
+    slot.addEventListener('click', (ev) => {
+      if ((ev.target as HTMLElement | null)?.closest('[data-sell]')) return;
+      if (!canSell) return;
+      sound.playUiClick();
+      const uid = Number(slot.dataset.rackPick);
+      selectedSellUid = selectedSellUid === uid ? null : uid;
+      renderShopOverlay();
+    });
   });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
@@ -1440,37 +1550,46 @@ function renderShopOverlay(): void {
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((btn) => {
     btn.addEventListener('click', () => {
       engine.sellWeapon(Number(btn.dataset.sell));
+      selectedSellUid = null;
       renderShopOverlay();
     });
   });
 
-  document.getElementById('btn-reroll-gold')?.addEventListener('click', () => {
-    if (engine.rerollShop(false)) {
-      sound.playUiClick();
-      renderShopOverlay();
-    }
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-reroll-gold]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (engine.rerollShop(false)) {
+        sound.playUiClick();
+        renderShopOverlay();
+      }
+    });
   });
 
-  document.getElementById('btn-reroll-ad')?.addEventListener('click', async () => {
-    const ok = await adManager.showRewardedVideo('shop_refresh');
-    if (!ok) {
-      showToast('激励视频暂未就绪，请稍后再试', true);
-      return;
-    }
-    if (engine.rerollShop(true)) {
-      sound.playUiClick();
-      renderShopOverlay();
-    }
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-reroll-ad]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const ok = await adManager.showRewardedVideo('shop_refresh');
+      if (!ok) {
+        showToast('激励视频暂未就绪，请稍后再试', true);
+        return;
+      }
+      if (engine.rerollShop(true)) {
+        sound.playUiClick();
+        renderShopOverlay();
+      }
+    });
   });
 
-  document.getElementById('btn-next-wave')?.addEventListener('click', () => {
-    sound.playUiClick();
-    engine.enterNextWaveFromShop();
-    lastPhase = engine.phase;
-    syncMusicMode();
-    renderOverlay();
-    syncHud();
-    triggerBossWarningIfPresent();
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-next-wave]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      shopStatsOpen = false;
+      selectedSellUid = null;
+      engine.enterNextWaveFromShop();
+      lastPhase = engine.phase;
+      syncMusicMode();
+      renderOverlay();
+      syncHud();
+      triggerBossWarningIfPresent();
+    });
   });
 }
 
