@@ -28,6 +28,7 @@ fs.rmSync(outZip, { force: true });
 if (process.platform === 'win32') {
   // Use .NET ZipArchive with POSIX forward slashes so Linux unzip servers unpack directories cleanly
   const psScript = [
+    'Add-Type -AssemblyName System.IO.Compression;',
     'Add-Type -AssemblyName System.IO.Compression.FileSystem;',
     `$src = [System.IO.Path]::GetFullPath('${stagingRoot}');`,
     `$dst = [System.IO.Path]::GetFullPath('${outZip}');`,
