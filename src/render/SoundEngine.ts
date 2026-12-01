@@ -18,6 +18,9 @@ export class SoundEngine {
   private muted = false;
   private bgmEnabled = true;
   private adMuted = false;
+  private bgMuted = false;
+  private sfxVolume = 0.85;
+  private bgmVolume = 0.75;
   private lastAt = new Map<string, number>();
 
   private bgmMode: BgmMode = 'silent';
@@ -31,6 +34,19 @@ export class SoundEngine {
 
   public isBgmEnabled(): boolean {
     return this.bgmEnabled;
+  }
+
+  public getSfxVolume(): number {
+    return this.sfxVolume;
+  }
+
+  public getBgmVolume(): number {
+    return this.bgmVolume;
+  }
+
+  public setVolumes(bgmVol: number, sfxVol: number): void {
+    this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
   }
 
   public toggleMute(): boolean {
@@ -48,6 +64,16 @@ export class SoundEngine {
 
   public setAdMuted(flag: boolean): void {
     this.adMuted = flag;
+    this.syncBgmLoop();
+  }
+
+  /** 切后台/失焦时自动暂停音频与 BGM（满足 TapTap 审核“后台与退出”规范） */
+  public setBackgroundMuted(flag: boolean): void {
+    this.bgMuted = flag;
+    if (this.ctx) {
+      if (flag && this.ctx.state === 'running') void this.ctx.suspend();
+      else if (!flag && !this.muted && !this.adMuted && this.ctx.state === 'suspended') void this.ctx.resume();
+    }
     this.syncBgmLoop();
   }
 
@@ -73,7 +99,9 @@ export class SoundEngine {
       !this.unlocked ||
       this.muted ||
       this.adMuted ||
+      this.bgMuted ||
       !this.bgmEnabled ||
+      this.bgmVolume <= 0.01 ||
       this.bgmMode === 'silent' ||
       typeof window === 'undefined'
     ) {
@@ -84,12 +112,14 @@ export class SoundEngine {
   }
 
   private tickBgmStep(): void {
-    if (this.muted || this.adMuted || !this.bgmEnabled || this.bgmMode === 'silent') return;
+    if (this.muted || this.adMuted || this.bgMuted || !this.bgmEnabled || this.bgmMode === 'silent') return;
     const ctx = this.ensureCtx();
     if (!ctx || ctx.state !== 'running') return;
 
     const idx = this.bgmStep % 16;
     this.bgmStep += 1;
+    const vol = this.bgmVolume;
+    if (vol <= 0.01) return;
 
     const melody =
       this.bgmMode === 'boss' ? BOSS_MELODY : this.bgmMode === 'combat' ? COMBAT_MELODY : MENU_MELODY;
@@ -98,28 +128,28 @@ export class SoundEngine {
 
     // 电子国风五声主旋律拨弦
     if (leadFreq > 0) {
-      const leadGain = this.bgmMode === 'menu' ? 0.024 : 0.032;
+      const leadGain = (this.bgmMode === 'menu' ? 0.024 : 0.032) * vol;
       const leadWave: OscillatorType = this.bgmMode === 'boss' ? 'sawtooth' : 'triangle';
-      this.tone(leadFreq, leadFreq * 0.996, this.bgmMode === 'menu' ? 0.22 : 0.14, leadWave, leadGain);
+      this.tone(leadFreq, leadFreq * 0.996, this.bgmMode === 'menu' ? 0.22 : 0.14, leadWave, leadGain, 0, true);
     }
 
     // 赛博低音贝斯律动
     if (bassFreq > 0) {
-      const bassGain = this.bgmMode === 'menu' ? 0.022 : 0.04;
-      this.tone(bassFreq, bassFreq * 0.92, 0.16, 'sine', bassGain);
+      const bassGain = (this.bgmMode === 'menu' ? 0.022 : 0.04) * vol;
+      this.tone(bassFreq, bassFreq * 0.92, 0.16, 'sine', bassGain, 0, true);
     }
 
     // 战斗/Boss 模式加入电子底鼓节拍
     if (this.bgmMode !== 'menu' && idx % 4 === 0) {
-      this.tone(128, 44, 0.09, 'sine', this.bgmMode === 'boss' ? 0.06 : 0.045);
+      this.tone(128, 44, 0.09, 'sine', (this.bgmMode === 'boss' ? 0.06 : 0.045) * vol, 0, true);
     }
     if (this.bgmMode === 'boss' && idx % 4 === 2) {
-      this.tone(860, 260, 0.04, 'square', 0.018);
+      this.tone(860, 260, 0.04, 'square', 0.018 * vol, 0, true);
     }
   }
 
   private ensureCtx(): AudioContext | null {
-    if (this.muted || this.adMuted || typeof window === 'undefined') return null;
+    if (this.muted || this.adMuted || this.bgMuted || typeof window === 'undefined') return null;
     const Ctor =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
@@ -144,9 +174,13 @@ export class SoundEngine {
     type: OscillatorType,
     peak: number,
     delay = 0,
+    isBgm = false,
   ): void {
     const ctx = this.ensureCtx();
     if (!ctx) return;
+    const scaledPeak = isBgm ? peak : peak * this.sfxVolume;
+    if (scaledPeak <= 0.0005) return;
+
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -155,13 +189,25 @@ export class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.01);
+    gain.gain.linearRampToValueAtTime(scaledPeak, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
 
     osc.connect(gain);
     gain.connect(ctx.destination);
     osc.start(now);
     osc.stop(now + dur + 0.02);
+  }
+
+  public playUiClick(): void {
+    if (this.throttle('ui_click', 45)) {
+      this.tone(680, 920, 0.045, 'triangle', 0.045);
+    }
+  }
+
+  public playBossWarning(): void {
+    [220, 165, 220, 165].forEach((f, idx) => {
+      this.tone(f, f * 0.9, 0.22, 'sawtooth', 0.09, idx * 0.24);
+    });
   }
 
   public play(ev: SoundEvent): void {

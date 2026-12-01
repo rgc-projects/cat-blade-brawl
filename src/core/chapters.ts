@@ -175,10 +175,10 @@ export const BLESSINGS: BlessingDef[] = [
   },
   {
     id: 'blessing_greed',
-    name: '黄金血脉',
+    name: '黄金律动',
     tag: '续航经济',
     color: '#fbbf24',
-    description: '拾取金币回复 1 点生命，击杀金币收益 +25%',
+    description: '拾取金币回复 1 点生命，击败金币收益 +25%',
     effects: { healOnGold: true, goldBonusPct: 0.25 },
   },
   {
@@ -215,10 +215,10 @@ export const BLESSINGS: BlessingDef[] = [
   },
   {
     id: 'blessing_vamp',
-    name: '猩红契约',
-    tag: '吸血站撸',
+    name: '绯红契约',
+    tag: '续航站场',
     color: '#fb7185',
-    description: '暴击吸血 +3，生命上限 +25',
+    description: '暴击汲灵 +3，生命上限 +25',
     effects: { lifesteal: 3, maxHp: 25 },
   },
   {

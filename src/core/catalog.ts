@@ -139,11 +139,11 @@ export const WEAPONS: Record<string, WeaponDef> = {
     price: 16,
     visualLength: 28,
     swingArc: 1.75,
-    description: '极高攻速与高暴击率，贴身连斩爽感爆棚。',
+    description: '极高攻速与高暴击率，贴身连击爽感爆棚。',
   },
   scythe: {
     id: 'scythe',
-    name: '血月镰刀',
+    name: '绯月镰刀',
     style: 'slash',
     tags: ['blade', 'arcane'],
     color: '#f43f5e',
@@ -156,7 +156,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     price: 24,
     visualLength: 50,
     swingArc: 2.75,
-    description: '超大范围猩红镰弧横扫，割草清屏利器。',
+    description: '超大范围绯红镰弧横扫，群体清场利器。',
   },
   arc_coil: {
     id: 'arc_coil',
@@ -371,7 +371,7 @@ export const ITEMS: ItemDef[] = [
   },
   {
     id: 'fang',
-    name: '赤霄血牙',
+    name: '赤霄灵牙',
     icon: '🩸',
     price: 24,
     description: '攻击暴击命中回复 2 生命',
@@ -422,7 +422,7 @@ export const ITEMS: ItemDef[] = [
     name: '鎏金招财猫',
     icon: '🐱',
     price: 19,
-    description: '击杀金币收益 +22%',
+    description: '击败金币收益 +22%',
     effects: { goldBonusPct: 0.22 },
   },
   {
@@ -435,10 +435,10 @@ export const ITEMS: ItemDef[] = [
   },
   {
     id: 'vamp_ring',
-    name: '血月指环',
+    name: '绯月指环',
     icon: '💍',
     price: 25,
-    description: '暴击吸血 +2，暴击率 +6%',
+    description: '暴击汲灵 +2，暴击率 +6%',
     effects: { lifesteal: 2, critPct: 0.06 },
   },
   {

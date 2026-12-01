@@ -8,7 +8,14 @@ import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '
 import { ChapterId, HeroId, ItemDef, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
 import { DAILY_HERO_TRIAL_LIMIT, progressStore, QualityMode, RunUnlockResult } from '@platform/ProgressStore';
-import { HEALTH_GAME_NOTICE, tapPlatform } from '@platform/TapPlatform';
+import {
+  AGE_RATING_CONTENT,
+  AGE_RATING_TITLE,
+  HEALTH_GAME_NOTICE,
+  PRIVACY_POLICY_CONTENT,
+  PRIVACY_POLICY_TITLE,
+  tapPlatform,
+} from '@platform/TapPlatform';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
@@ -31,6 +38,10 @@ const bossBar = document.getElementById('hud-boss-bar')!;
 const bossNameEl = document.getElementById('hud-boss-name')!;
 const bossHpEl = document.getElementById('hud-boss-hp')!;
 const bossFillEl = document.getElementById('hud-boss-fill')!;
+const bossWarnEl = document.getElementById('hud-boss-warning')!;
+const bossWarnNameEl = document.getElementById('hud-boss-warning-name')!;
+const ftueCombatTipEl = document.getElementById('hud-ftue-tip')!;
+const dismissFtueBtn = document.getElementById('btn-dismiss-ftue')!;
 const hudSynergies = document.getElementById('hud-synergies')!;
 const weaponsBar = document.getElementById('hud-weapons-bar')!;
 const dashBtn = document.getElementById('btn-dash')!;
@@ -60,6 +71,8 @@ function applyQualityMode(mode: QualityMode): void {
   renderer.resizeDpr(mode === 'eco');
 }
 applyQualityMode(progressStore.getQualityMode());
+const initSnap = progressStore.getSnapshot();
+sound.setVolumes(initSnap.bgmVolume, initSnap.sfxVolume);
 
 let toastTimer: number | null = null;
 function showToast(msg: string, warn = false): void {
@@ -78,6 +91,63 @@ function showToast(msg: string, warn = false): void {
   }, 2400);
 }
 
+let bossWarnTimer: number | null = null;
+function triggerBossWarningIfPresent(): void {
+  const boss = engine.getActiveBoss();
+  if (!boss) return;
+  bossWarnNameEl.textContent = ENEMIES[boss.kind].name;
+  bossWarnEl.classList.remove('hidden');
+  sound.playBossWarning();
+  if (bossWarnTimer !== null) window.clearTimeout(bossWarnTimer);
+  bossWarnTimer = window.setTimeout(() => {
+    bossWarnEl.classList.add('hidden');
+  }, 2400);
+}
+
+let ftueCombatTimer: number | null = null;
+function maybeShowCombatFtue(): void {
+  if (progressStore.getSnapshot().tutorialSeenCombat) return;
+  ftueCombatTipEl.classList.remove('hidden');
+  if (ftueCombatTimer !== null) window.clearTimeout(ftueCombatTimer);
+  ftueCombatTimer = window.setTimeout(() => {
+    ftueCombatTipEl.classList.add('hidden');
+    progressStore.markTutorialSeen('combat');
+  }, 7000);
+}
+
+dismissFtueBtn.addEventListener('click', () => {
+  sound.playUiClick();
+  ftueCombatTipEl.classList.add('hidden');
+  progressStore.markTutorialSeen('combat');
+});
+
+// 切后台/切标签页自动暂停战斗并静音（满足 TapTap 审核“后台与退出”规范）
+function handleAppBackground(hidden: boolean): void {
+  sound.setBackgroundMuted(hidden);
+  if (hidden) {
+    keys.clear();
+    joystick.reset();
+    if (engine.phase === 'combat' && !engine.paused) {
+      engine.togglePause(true);
+      syncMusicMode();
+      renderOverlay();
+    }
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  handleAppBackground(document.hidden);
+});
+window.addEventListener('blur', () => {
+  if (engine.phase === 'combat' && !engine.paused) {
+    keys.clear();
+    joystick.reset();
+    engine.togglePause(true);
+    syncMusicMode();
+    renderOverlay();
+  }
+});
+
 const keys = new Set<string>();
 const input: InputState = {
   moveX: 0,
@@ -92,6 +162,7 @@ type CodexSubTab = 'weapons' | 'enemies' | 'blessings';
 let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
 let settingsOpen = false;
+let legalModal: 'age' | 'privacy' | null = null;
 let confirmResetPending = false;
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
@@ -243,6 +314,8 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   syncMusicMode();
   renderOverlay();
   syncHud();
+  maybeShowCombatFtue();
+  triggerBossWarningIfPresent();
 }
 
 // ===== 辅助：提取道具绿/红前置数值标签（《土豆兄弟》核心体验） =====
@@ -587,7 +660,7 @@ function renderLobbyOverlay(): void {
             (rec, idx) => `
           <div class="lb-row">
             <span><strong style="color:#fbbf24">#${idx + 1}</strong> ${rec.heroName} · ${rec.chapterName}</span>
-            <span style="font-family:var(--font-mono);color:#67e8f9;">第 ${rec.wave} 波 · ${rec.kills} 斩</span>
+            <span style="font-family:var(--font-mono);color:#67e8f9;">第 ${rec.wave} 波 · ${rec.kills} 击败</span>
           </div>
         `,
           )
@@ -719,10 +792,13 @@ function renderLobbyOverlay(): void {
             </div>
           `;
 
+  const bgmPct = Math.round(sound.getBgmVolume() * 100);
+  const sfxPct = Math.round(sound.getSfxVolume() * 100);
+
   const settingsModalHtml = settingsOpen
     ? `
       <div style="position:absolute;inset:0;background:rgba(4,7,16,0.78);display:flex;align-items:center;justify-content:center;z-index:40;">
-        <div class="modal-card" style="width:min(460px,92%);">
+        <div class="modal-card" style="width:min(500px,94%);">
           <div class="topbar" style="padding-bottom:8px;">
             <div class="brand-title" style="font-size:20px;">游戏设置与合规</div>
             <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
@@ -734,16 +810,29 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
-            <span>背景音乐（动态电子国风合成）</span>
-            <button id="btn-setting-bgm" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">
-              ${sound.isBgmEnabled() ? '已开启' : '已关闭'}
-            </button>
+            <span>背景音乐音量（<strong id="val-bgm-pct">${bgmPct}%</strong>）</span>
+            <div class="vol-control">
+              <input id="slider-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
+              <button id="btn-setting-bgm" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">
+                ${sound.isBgmEnabled() ? '开启' : '关闭'}
+              </button>
+            </div>
           </div>
           <div class="setting-row">
-            <span>战斗与交互音效</span>
-            <button id="btn-setting-sfx" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">
-              ${sound.isMuted() ? '已静音' : '已开启'}
-            </button>
+            <span>游戏音效音量（<strong id="val-sfx-pct">${sfxPct}%</strong>）</span>
+            <div class="vol-control">
+              <input id="slider-sfx" class="vol-slider" type="range" min="0" max="100" step="5" value="${sfxPct}" />
+              <button id="btn-setting-sfx" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">
+                ${sound.isMuted() ? '静音' : '开启'}
+              </button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <span>适龄提示与隐私合规</span>
+            <div style="display:flex;gap:6px;">
+              <button id="btn-open-age-from-settings" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">12+ 说明</button>
+              <button id="btn-open-privacy" class="btn btn-cyan" style="padding:5px 10px;font-size:11.5px;">查看《隐私政策》</button>
+            </div>
           </div>
           <div class="setting-row">
             <span>本地进度存档（${tapPlatform.isMiniGameEnv() ? 'TapTap 小游戏' : 'Web 本地'}）</span>
@@ -752,6 +841,24 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="health-notice">${HEALTH_GAME_NOTICE}</div>
+        </div>
+      </div>
+    `
+    : '';
+
+  const legalModalHtml = legalModal
+    ? `
+      <div style="position:absolute;inset:0;background:rgba(4,7,16,0.82);display:flex;align-items:center;justify-content:center;z-index:50;">
+        <div class="modal-card" style="width:min(520px,94%);">
+          <div class="topbar" style="padding-bottom:8px;">
+            <div class="brand-title" style="font-size:20px;">${legalModal === 'age' ? AGE_RATING_TITLE : PRIVACY_POLICY_TITLE}</div>
+            <button id="btn-close-legal" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
+          </div>
+          <div class="legal-body">
+            ${(legalModal === 'age' ? AGE_RATING_CONTENT : PRIVACY_POLICY_CONTENT)
+              .map((line) => `<div>${line}</div>`)
+              .join('')}
+          </div>
         </div>
       </div>
     `
@@ -777,12 +884,14 @@ function renderLobbyOverlay(): void {
         <div class="topbar-right">
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
           <span class="pill gold-pill">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
-          <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置">${ICONS.settings(14)}</button>
+          <button id="btn-cadpa-badge" class="cadpa-badge" type="button" title="CADPA 适龄提示 12+">12+</button>
+          <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置与合规">${ICONS.settings(14)}</button>
         </div>
       </div>
 
       ${mainContentHtml}
       ${settingsModalHtml}
+      ${legalModalHtml}
     </div>
   `;
 
@@ -792,24 +901,74 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      sound.playUiClick();
       codexSubTab = btn.dataset.codexTab as CodexSubTab;
       renderLobbyOverlay();
     });
   });
 
+  document.getElementById('btn-cadpa-badge')?.addEventListener('click', () => {
+    sound.playUiClick();
+    legalModal = 'age';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-age-from-settings')?.addEventListener('click', () => {
+    sound.playUiClick();
+    legalModal = 'age';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-privacy')?.addEventListener('click', () => {
+    sound.playUiClick();
+    legalModal = 'privacy';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-legal')?.addEventListener('click', () => {
+    sound.playUiClick();
+    legalModal = null;
+    renderLobbyOverlay();
+  });
+
   document.getElementById('btn-open-settings')?.addEventListener('click', () => {
+    sound.playUiClick();
     settingsOpen = true;
     confirmResetPending = false;
     renderLobbyOverlay();
   });
 
   document.getElementById('btn-close-settings')?.addEventListener('click', () => {
+    sound.playUiClick();
     settingsOpen = false;
     confirmResetPending = false;
     renderLobbyOverlay();
   });
 
+  document.getElementById('slider-bgm')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const label = document.getElementById('val-bgm-pct');
+    if (label) label.textContent = `${val}%`;
+    const bgmVol = val / 100;
+    sound.setVolumes(bgmVol, sound.getSfxVolume());
+    progressStore.setAudioVolumes(bgmVol, sound.getSfxVolume());
+  });
+
+  document.getElementById('slider-sfx')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const label = document.getElementById('val-sfx-pct');
+    if (label) label.textContent = `${val}%`;
+    const sfxVol = val / 100;
+    sound.setVolumes(sound.getBgmVolume(), sfxVol);
+    progressStore.setAudioVolumes(sound.getBgmVolume(), sfxVol);
+  });
+
+  document.getElementById('slider-sfx')?.addEventListener('change', () => {
+    sound.playUiClick();
+  });
+
   document.getElementById('btn-toggle-quality')?.addEventListener('click', () => {
+    sound.playUiClick();
     const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
     applyQualityMode(next);
     showToast(next === 'eco' ? '已切换至省电流畅模式 (60fps)' : '已切换至高特效画质');
@@ -817,6 +976,7 @@ function renderLobbyOverlay(): void {
   });
 
   document.getElementById('btn-setting-bgm')?.addEventListener('click', () => {
+    sound.playUiClick();
     sound.toggleBgm();
     syncTopHudButtons();
     renderLobbyOverlay();
@@ -824,22 +984,26 @@ function renderLobbyOverlay(): void {
 
   document.getElementById('btn-setting-sfx')?.addEventListener('click', () => {
     sound.toggleMute();
+    if (!sound.isMuted()) sound.playUiClick();
     syncTopHudButtons();
     renderLobbyOverlay();
   });
 
   document.getElementById('btn-reset-save')?.addEventListener('click', () => {
+    sound.playUiClick();
     if (!confirmResetPending) {
       confirmResetPending = true;
       renderLobbyOverlay();
       return;
     }
     progressStore.resetAllProgress();
+    sound.setVolumes(progressStore.getBgmVolume(), progressStore.getSfxVolume());
     inspectedHeroId = 'star_cat';
     inspectedSkinId = HEROES.star_cat.defaultSkinId;
     selectedChapterId = 'bamboo';
     selectedEndless = false;
     settingsOpen = false;
+    legalModal = null;
     confirmResetPending = false;
     showToast('已重置本地存档，回到初始星刃猫侠！');
     renderLobbyOverlay();
@@ -847,12 +1011,14 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lobby-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      sound.playUiClick();
       lobbyTab = btn.dataset.lobbyTab as LobbyTab;
       renderLobbyOverlay();
     });
   });
 
   document.getElementById('btn-back-heroes')?.addEventListener('click', () => {
+    sound.playUiClick();
     lobbyTab = 'heroes';
     renderLobbyOverlay();
   });
@@ -877,6 +1043,7 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLElement>('[data-select-hero]').forEach((card) => {
     card.addEventListener('click', () => {
+      sound.playUiClick();
       const hid = card.dataset.selectHero as HeroId;
       inspectedHeroId = hid;
       inspectedSkinId = progressStore.getSelectedSkinId(hid);
@@ -887,6 +1054,7 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLElement>('[data-select-skin]').forEach((card) => {
     card.addEventListener('click', () => {
+      sound.playUiClick();
       const sid = card.dataset.selectSkin!;
       inspectedSkinId = sid;
       if (progressStore.isSkinUnlocked(sid)) progressStore.selectSkin(inspectedHeroId, sid);
@@ -896,6 +1064,7 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-select-chapter]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      sound.playUiClick();
       const cid = btn.dataset.selectChapter as ChapterId;
       if (progressStore.selectChapter(cid)) {
         selectedChapterId = cid;
@@ -907,6 +1076,7 @@ function renderLobbyOverlay(): void {
 
   document.getElementById('btn-select-endless')?.addEventListener('click', () => {
     if (progressStore.isEndlessUnlocked()) {
+      sound.playUiClick();
       selectedEndless = true;
       renderLobbyOverlay();
     }
@@ -1096,6 +1266,16 @@ function renderShopOverlay(): void {
     })
     .join('');
 
+  const showShopFtue = !progressStore.getSnapshot().tutorialSeenShop;
+  const shopFtueHtml = showShopFtue
+    ? `
+      <div class="ftue-shop-strip">
+        <span>黑市贴士：购买同名同阶武器可自动合成高阶，金币不够可点卡片右上角 🔒 锁定留到下波！</span>
+        <button id="btn-dismiss-shop-ftue" class="ftue-close" type="button">知道了</button>
+      </div>
+    `
+    : '';
+
   overlayRoot.innerHTML = `
     <div class="screen-shell">
       <div class="topbar">
@@ -1114,6 +1294,8 @@ function renderShopOverlay(): void {
           </button>
         </div>
       </div>
+
+      ${shopFtueHtml}
 
       <div class="armory-layout">
         <div class="armory-main">
@@ -1157,6 +1339,12 @@ function renderShopOverlay(): void {
 
   paintWeaponThumbs(overlayRoot);
 
+  document.getElementById('btn-dismiss-shop-ftue')?.addEventListener('click', () => {
+    sound.playUiClick();
+    progressStore.markTutorialSeen('shop');
+    renderShopOverlay();
+  });
+
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
     btn.addEventListener('click', () => {
       engine.buyShopOffer(Number(btn.dataset.buy));
@@ -1166,6 +1354,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      sound.playUiClick();
       engine.toggleLockOffer(Number(btn.dataset.lock));
       renderShopOverlay();
     });
@@ -1179,7 +1368,10 @@ function renderShopOverlay(): void {
   });
 
   document.getElementById('btn-reroll-gold')?.addEventListener('click', () => {
-    if (engine.rerollShop(false)) renderShopOverlay();
+    if (engine.rerollShop(false)) {
+      sound.playUiClick();
+      renderShopOverlay();
+    }
   });
 
   document.getElementById('btn-reroll-ad')?.addEventListener('click', async () => {
@@ -1188,15 +1380,20 @@ function renderShopOverlay(): void {
       showToast('激励视频暂未就绪，请稍后再试', true);
       return;
     }
-    if (engine.rerollShop(true)) renderShopOverlay();
+    if (engine.rerollShop(true)) {
+      sound.playUiClick();
+      renderShopOverlay();
+    }
   });
 
   document.getElementById('btn-next-wave')?.addEventListener('click', () => {
+    sound.playUiClick();
     engine.enterNextWaveFromShop();
     lastPhase = engine.phase;
     syncMusicMode();
     renderOverlay();
     syncHud();
+    triggerBossWarningIfPresent();
   });
 }
 
@@ -1291,7 +1488,7 @@ function renderPauseOverlay(): void {
       <div class="topbar" style="padding-bottom:8px;">
         <div>
           <div class="brand-title" style="font-size:22px;">战斗暂停</div>
-          <div class="brand-code">${engine.getActiveHero().name} · ${engine.getActiveSkin().name} · 最高连斩 ${engine.maxCombo}</div>
+          <div class="brand-code">${engine.getActiveHero().name} · ${engine.getActiveSkin().name} · 最高连击 ${engine.maxCombo}</div>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">${synHtml}</div>
       </div>
@@ -1391,7 +1588,7 @@ function renderOverlay(): void {
     <div class="modal-card" style="text-align:center;">
       <div class="brand-title" style="font-size:32px;">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
       <div style="font-size:13px;color:#94a3b8;">
-        ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波 · 斩敌 ${engine.totalKills} 只 · 最高连斩 ${engine.maxCombo}
+        ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波 · 击败 ${engine.totalKills} 只 · 最高连击 ${engine.maxCombo}
       </div>
       ${
         mvp && mvp.damage > 0

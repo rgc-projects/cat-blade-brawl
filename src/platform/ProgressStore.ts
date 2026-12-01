@@ -63,6 +63,10 @@ export interface ProgressSnapshot {
   endlessRecords: EndlessRecord[];
   qualityMode: QualityMode;
   codex: CodexDiscoveryState;
+  bgmVolume: number;
+  sfxVolume: number;
+  tutorialSeenCombat: boolean;
+  tutorialSeenShop: boolean;
 }
 
 export interface UnlockProgressInfo {
@@ -191,6 +195,10 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
       enemies: [],
       blessings: [],
     },
+    bgmVolume: 0.75,
+    sfxVolume: 0.85,
+    tutorialSeenCombat: false,
+    tutorialSeenShop: false,
   };
 }
 
@@ -315,6 +323,12 @@ export class ProgressStore {
         endlessRecords,
         qualityMode,
         codex,
+        bgmVolume:
+          typeof parsed.bgmVolume === 'number' ? Math.max(0, Math.min(1, parsed.bgmVolume)) : 0.75,
+        sfxVolume:
+          typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : 0.85,
+        tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
+        tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
       };
     } catch {
       return base;
@@ -411,6 +425,26 @@ export class ProgressStore {
 
   public setQualityMode(mode: QualityMode): void {
     this.data.qualityMode = mode;
+    this.save();
+  }
+
+  public getBgmVolume(): number {
+    return this.data.bgmVolume;
+  }
+
+  public getSfxVolume(): number {
+    return this.data.sfxVolume;
+  }
+
+  public setAudioVolumes(bgmVol: number, sfxVol: number): void {
+    this.data.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+    this.data.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    this.save();
+  }
+
+  public markTutorialSeen(kind: 'combat' | 'shop'): void {
+    if (kind === 'combat') this.data.tutorialSeenCombat = true;
+    else this.data.tutorialSeenShop = true;
     this.save();
   }
 
@@ -515,7 +549,7 @@ export class ProgressStore {
       return {
         unlocked: false,
         ratio: cur / rule.killsRequired,
-        statusText: `斩敌 ${cur}/${rule.killsRequired}`,
+        statusText: `击败 ${cur}/${rule.killsRequired}`,
         adDone,
         adNeeded,
       };

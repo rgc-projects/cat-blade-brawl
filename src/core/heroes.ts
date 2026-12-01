@@ -57,7 +57,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     unlock: {
       killsRequired: 50,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 50 只',
+      progressLabel: '累计击败 50 只',
     },
   },
   mecha_cat: {
@@ -106,7 +106,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
       lifesteal: 2,
       critPct: 0.08,
     },
-    statBadges: ['伤害 +20%', '暴击吸血 +2', '开局双二阶'],
+    statBadges: ['伤害 +20%', '暴击汲灵 +2', '开局双二阶'],
     skill: {
       kind: 'shadow_twin_slash',
       icon: '🌌',
@@ -147,7 +147,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     unlock: {
       killsRequired: 120,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 120 只',
+      progressLabel: '累计击败 120 只',
     },
   },
   cyber_rabbit: {
@@ -261,7 +261,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 30,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 30 只',
+      progressLabel: '累计击败 30 只',
     },
   },
   {
@@ -367,7 +367,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 90,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 90 只',
+      progressLabel: '累计击败 90 只',
     },
   },
   {
@@ -473,7 +473,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 120,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 120 只',
+      progressLabel: '累计击败 120 只',
     },
   },
   {
@@ -509,7 +509,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       clearsRequired: 1,
       adWatchesRequired: 2,
-      progressLabel: '通关第 7 波',
+      progressLabel: '通关第 1 章',
     },
   },
 
@@ -579,13 +579,13 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 160,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 160 只',
+      progressLabel: '累计击败 160 只',
     },
   },
   {
     id: 'shadow_king_crimson',
     heroId: 'shadow_king',
-    name: '猩红血月',
+    name: '绯红残月',
     rarity: '传说',
     palette: {
       head: '#1c1917',
@@ -615,7 +615,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 220,
       adWatchesRequired: 2,
-      progressLabel: '累计斩敌 220 只',
+      progressLabel: '累计击败 220 只',
     },
   },
 
@@ -685,7 +685,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 180,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 180 只',
+      progressLabel: '累计击败 180 只',
     },
   },
   {
@@ -791,7 +791,7 @@ export const HERO_SKINS: HeroSkinDef[] = [
     unlock: {
       killsRequired: 200,
       adWatchesRequired: 1,
-      progressLabel: '累计斩敌 200 只',
+      progressLabel: '累计击败 200 只',
     },
   },
   {

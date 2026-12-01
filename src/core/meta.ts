@@ -135,10 +135,10 @@ export interface DailyQuestDef {
 }
 
 const DAILY_QUEST_POOL: DailyQuestDef[] = [
-  { id: 'dq_kills_40', title: '今日累计斩敌 40 只', metric: 'kills', target: 40, rewardStardust: 45 },
-  { id: 'dq_kills_85', title: '今日累计斩敌 85 只', metric: 'kills', target: 85, rewardStardust: 75 },
-  { id: 'dq_combo_15', title: '单局达成 15 连斩', metric: 'best_combo', target: 15, rewardStardust: 50 },
-  { id: 'dq_combo_30', title: '单局达成 30 连斩', metric: 'best_combo', target: 30, rewardStardust: 70 },
+  { id: 'dq_kills_40', title: '今日累计击败 40 只妖灵', metric: 'kills', target: 40, rewardStardust: 45 },
+  { id: 'dq_kills_85', title: '今日累计击败 85 只妖灵', metric: 'kills', target: 85, rewardStardust: 75 },
+  { id: 'dq_combo_15', title: '单局达成 15 连击', metric: 'best_combo', target: 15, rewardStardust: 50 },
+  { id: 'dq_combo_30', title: '单局达成 30 连击', metric: 'best_combo', target: 30, rewardStardust: 70 },
   { id: 'dq_wave_3', title: '单局突围抵达第 3 波', metric: 'best_wave', target: 3, rewardStardust: 55 },
   { id: 'dq_runs_2', title: '今日完成 2 场突围对局', metric: 'runs_played', target: 2, rewardStardust: 50 },
 ];

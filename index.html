@@ -26,11 +26,11 @@
             </span>
             <span class="pill">
               <svg class="ui-ico" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/></svg>
-              斩敌 <strong id="hud-kills">0</strong>
+              击败 <strong id="hud-kills">0</strong>
             </span>
           </div>
           <div id="hud-combo-box" class="combo-pill hidden">
-            <span><strong id="hud-combo-count">0</strong> 连斩</span>
+            <span><strong id="hud-combo-count">0</strong> 连击</span>
             <span id="hud-combo-bonus"></span>
           </div>
         </div>
@@ -46,6 +46,16 @@
             <span id="hud-boss-hp" class="hp-num">1250/1250</span>
           </div>
           <div class="boss-hud-track"><div id="hud-boss-fill" class="boss-hud-fill"></div></div>
+        </div>
+
+        <div id="hud-boss-warning" class="boss-warn-banner hidden">
+          <div class="boss-warn-sub">WARNING // 首领降临</div>
+          <div id="hud-boss-warning-name" class="boss-warn-title">竹林鬼武者</div>
+        </div>
+
+        <div id="hud-ftue-tip" class="ftue-combat-tip hidden">
+          <span>新手引导：武器会自动瞄准攻击，只需 <strong>WASD / 左手摇杆</strong> 走位，按 <strong>空格 / 右下键</strong> 释放专属大招！</span>
+          <button id="btn-dismiss-ftue" class="ftue-close" type="button">知道了</button>
         </div>
 
         <div class="hud-top-right">

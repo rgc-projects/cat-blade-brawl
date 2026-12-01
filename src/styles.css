@@ -1695,6 +1695,140 @@ body {
 }
 
 /* ============================================================================
+   CADPA 12+ 适龄徽标 + 隐私政策 + Boss 登场警报 + 新手引导 + 音量滑块
+   ============================================================================ */
+.cadpa-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 5px;
+  background: linear-gradient(180deg, #22c55e 0%, #15803d 100%);
+  border: 1.5px solid #bbf7d0;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  cursor: pointer;
+  box-shadow: 0 0 10px rgba(34, 197, 94, 0.35);
+}
+
+.cadpa-badge:hover {
+  filter: brightness(1.12);
+}
+
+.boss-warn-banner {
+  position: absolute;
+  top: 26%;
+  left: 0;
+  right: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(190, 18, 60, 0.88) 20%, rgba(159, 18, 57, 0.94) 80%, transparent 100%);
+  border-top: 2px solid #fbbf24;
+  border-bottom: 2px solid #fbbf24;
+  padding: 14px 20px;
+  text-align: center;
+  pointer-events: none;
+  z-index: 35;
+  animation: bossWarnPulse 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes bossWarnPulse {
+  from {
+    box-shadow: 0 0 18px rgba(244, 63, 94, 0.4);
+  }
+  to {
+    box-shadow: 0 0 38px rgba(251, 191, 36, 0.72);
+  }
+}
+
+.boss-warn-sub {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  letter-spacing: 3px;
+  color: #fde047;
+}
+
+.boss-warn-title {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  color: #ffffff;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.65);
+}
+
+.ftue-combat-tip {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(10, 18, 38, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.65);
+  clip-path: var(--cut-sm);
+  padding: 8px 14px;
+  font-size: 12px;
+  color: #e0f2fe;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: auto;
+  z-index: 30;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+
+.ftue-close {
+  border: none;
+  border-radius: 4px;
+  background: var(--cyan);
+  color: #060913;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 4px 10px;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.ftue-shop-strip {
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.2), rgba(251, 191, 36, 0.16));
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  clip-path: var(--cut-sm);
+  padding: 7px 12px;
+  font-size: 12px;
+  color: #e0f2fe;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.vol-control {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vol-slider {
+  width: 116px;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.legal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: #cbd5e1;
+  background: rgba(8, 13, 28, 0.84);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+
+/* ============================================================================
    5. 移动端左手浮动虚拟摇杆 + 窄屏自适应
    ============================================================================ */
 .touch-joy-base {

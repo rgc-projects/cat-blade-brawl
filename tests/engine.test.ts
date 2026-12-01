@@ -6,6 +6,14 @@ import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
 import { AdManager } from '@platform/AdManager';
 import { ProgressStore, StorageBackend } from '@platform/ProgressStore';
+import {
+  AGE_RATING_CONTENT,
+  AGE_RATING_TITLE,
+  HEALTH_GAME_NOTICE,
+  PRIVACY_POLICY_CONTENT,
+  PRIVACY_POLICY_TITLE,
+} from '@platform/TapPlatform';
+import { SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
   it('solves 2-bone IK preserving exact bone segment lengths', () => {
@@ -467,5 +475,56 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     reloaded.resetAllProgress();
     expect(reloaded.getQualityMode()).toBe('high');
     expect(reloaded.getSnapshot().codex.enemies).toHaveLength(0);
+  });
+});
+
+describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', () => {
+  it('persists independent audio volumes and FTUE flags and resets cleanly', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-01');
+    expect(store.getBgmVolume()).toBeCloseTo(0.75, 2);
+    expect(store.getSfxVolume()).toBeCloseTo(0.85, 2);
+    expect(store.getSnapshot().tutorialSeenCombat).toBe(false);
+    expect(store.getSnapshot().tutorialSeenShop).toBe(false);
+
+    store.setAudioVolumes(0.35, 1.5); // sfx clamps to 1
+    store.markTutorialSeen('combat');
+    store.markTutorialSeen('shop');
+
+    const reloaded = new ProgressStore(backend, () => '2026-12-01');
+    expect(reloaded.getBgmVolume()).toBeCloseTo(0.35, 2);
+    expect(reloaded.getSfxVolume()).toBeCloseTo(1, 2);
+    expect(reloaded.getSnapshot().tutorialSeenCombat).toBe(true);
+    expect(reloaded.getSnapshot().tutorialSeenShop).toBe(true);
+
+    reloaded.resetAllProgress();
+    expect(reloaded.getBgmVolume()).toBeCloseTo(0.75, 2);
+    expect(reloaded.getSnapshot().tutorialSeenCombat).toBe(false);
+    expect(reloaded.getSnapshot().tutorialSeenShop).toBe(false);
+  });
+
+  it('handles SoundEngine volume clamping, UI click, boss warning, and background mute safely in headless Node', () => {
+    const sound = new SoundEngine();
+    sound.setVolumes(-0.5, 1.8);
+    expect(sound.getBgmVolume()).toBe(0);
+    expect(sound.getSfxVolume()).toBe(1);
+    expect(() => sound.playUiClick()).not.toThrow();
+    expect(() => sound.playBossWarning()).not.toThrow();
+    expect(() => sound.setBackgroundMuted(true)).not.toThrow();
+    expect(() => sound.setBackgroundMuted(false)).not.toThrow();
+  });
+
+  it('exports TapTap compliance texts for CADPA 12+, Privacy Policy, and Health Notice', () => {
+    expect(AGE_RATING_TITLE).toContain('12+');
+    expect(AGE_RATING_CONTENT.length).toBeGreaterThanOrEqual(3);
+    expect(PRIVACY_POLICY_TITLE).toContain('隐私');
+    expect(PRIVACY_POLICY_CONTENT.length).toBeGreaterThanOrEqual(3);
+    expect(HEALTH_GAME_NOTICE).toContain('抵制不良游戏');
   });
 });
