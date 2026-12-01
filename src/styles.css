@@ -1914,9 +1914,11 @@ body {
   color: #060913;
   font-size: 11px;
   font-weight: 900;
-  padding: 4px 10px;
+  padding: 5px 10px;
   cursor: pointer;
   font-family: inherit;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .ftue-shop-strip {
@@ -2388,7 +2390,7 @@ body {
     right: 12px;
   }
 
-  /* 竖屏黑市军械库（顶栏避让胶囊 + 中间滚动 + 底部出战） */
+  /* 竖屏黑市军械库（顶栏避让胶囊 + 4 张完整商品卡不压缩 + 武器架文字完整 + 底部吸底开战） */
   .armory-layout {
     flex: 1;
     min-height: 0;
@@ -2397,15 +2399,52 @@ body {
     display: flex;
     flex-direction: column;
     gap: 10px;
+    padding-bottom: 4px;
+  }
+
+  .armory-main {
+    flex: 0 0 auto;
+    min-height: auto;
+    gap: 10px;
   }
 
   .armory-cards {
+    flex: none;
+    min-height: auto;
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
   }
 
+  .shop-card {
+    height: auto;
+    min-height: 214px;
+  }
+
+  .shop-card.sold {
+    min-height: 150px;
+  }
+
   .shop-card-art {
-    height: 70px;
+    height: 74px;
+    flex-shrink: 0;
+  }
+
+  .shop-weapon-canvas {
+    max-height: 66px;
+    width: auto;
+  }
+
+  .shop-card-body {
+    padding: 6px 8px 8px;
+    gap: 4px;
+  }
+
+  .shop-card-title {
+    font-size: 13px;
+  }
+
+  .delta-row {
+    font-size: 11px;
   }
 
   .shop-card-desc {
@@ -2415,11 +2454,25 @@ body {
   .shop-buy-btn {
     min-height: 38px;
     font-size: 12.5px;
+    flex-shrink: 0;
   }
 
   .shop-card-lock {
-    width: 34px;
-    height: 34px;
+    width: 32px;
+    height: 32px;
+    top: 8px;
+    right: 7px;
+  }
+
+  .rack-box {
+    padding: 8px 10px 10px;
+  }
+
+  .rack-header {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin-bottom: 7px;
   }
 
   .rack-slots {
@@ -2427,14 +2480,40 @@ body {
     gap: 6px;
   }
 
+  .rack-slot {
+    height: auto;
+    min-height: 94px;
+    padding: 6px 5px;
+    gap: 4px;
+  }
+
+  .rack-weapon-canvas {
+    width: 64px;
+    height: 34px;
+  }
+
+  .rack-weapon-name {
+    font-size: 10.5px;
+    line-height: 1.25;
+  }
+
   .rack-sell-btn {
-    min-height: 28px;
+    min-height: 26px;
     font-size: 11px;
   }
 
   .armory-side {
+    flex: 0 0 auto;
     gap: 10px;
-    padding-bottom: 4px;
+    padding: 10px;
+  }
+
+  #btn-next-wave {
+    position: sticky;
+    bottom: 0;
+    z-index: 6;
+    min-height: 46px;
+    box-shadow: 0 -6px 18px rgba(6, 9, 19, 0.9);
   }
 
   .talent-grid,
