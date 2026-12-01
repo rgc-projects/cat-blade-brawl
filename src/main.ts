@@ -3,12 +3,15 @@ import './styles.css';
 import { getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WAVES, WEAPONS } from '@core/catalog';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
+import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
 import { HeroId } from '@core/types';
 import { adManager } from '@platform/AdManager';
-import { progressStore, RunUnlockResult } from '@platform/ProgressStore';
+import { DAILY_HERO_TRIAL_LIMIT, progressStore, RunUnlockResult } from '@platform/ProgressStore';
 import { renderHeroPortrait, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
+import { TouchJoystick } from '@render/TouchJoystick';
 
+const stageRoot = document.getElementById('stage-root')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudLayer = document.getElementById('hud-layer')!;
 const overlayRoot = document.getElementById('overlay-root')!;
@@ -28,12 +31,14 @@ const dashSkillTitle = document.getElementById('dash-skill-title')!;
 const dashCdLabel = document.getElementById('dash-cd-label')!;
 const dashCdFill = document.getElementById('dash-cd-fill')!;
 const aimModeBtn = document.getElementById('btn-aim-mode')!;
+const bgmBtn = document.getElementById('btn-bgm')!;
 const muteBtn = document.getElementById('btn-mute')!;
 const pauseBtn = document.getElementById('btn-pause')!;
 
 const engine = new GameEngine();
 const renderer = new RigRenderer(canvas);
 const sound = new SoundEngine();
+const joystick = new TouchJoystick(stageRoot, () => engine.phase === 'combat' && !engine.paused);
 
 engine.onSound = (ev) => sound.play(ev);
 adManager.setHooks({
@@ -50,12 +55,33 @@ const input: InputState = {
   manualAim: false,
 };
 
-// 大厅当前正在检视/预览的英雄与皮肤（允许预览未解锁英雄/皮肤，点解锁或出战时校验）
+// 大厅当前页签 & 正在检视的英雄与皮肤
+type LobbyTab = 'heroes' | 'talents' | 'quests';
+let lobbyTab: LobbyTab = 'heroes';
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
 let lastPhase = engine.phase;
 let runRecorded = false;
-let lastRunUnlocks: RunUnlockResult = { newHeroes: [], newSkins: [] };
+let doubledStardustThisRun = false;
+let lastRunUnlocks: RunUnlockResult = { newHeroes: [], newSkins: [], stardustEarned: 0 };
+
+function syncMusicMode(): void {
+  if (engine.phase === 'combat') {
+    if (engine.paused) {
+      sound.setMusicMode('silent');
+    } else if (engine.getCurrentWaveSpec().hasBoss && engine.enemies.some((e) => e.isBoss)) {
+      sound.setMusicMode('boss');
+    } else {
+      sound.setMusicMode('combat');
+    }
+  } else {
+    sound.setMusicMode('menu');
+  }
+}
+
+// 首次用户交互解锁浏览器 Web Audio
+window.addEventListener('pointerdown', () => sound.unlockAudio(), { once: true });
+window.addEventListener('keydown', () => sound.unlockAudio(), { once: true });
 
 interface PortraitTarget {
   canvas: HTMLCanvasElement;
@@ -72,6 +98,8 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && !e.repeat && engine.phase === 'combat') {
     e.preventDefault();
     engine.togglePause();
+    joystick.reset();
+    syncMusicMode();
     renderOverlay();
     return;
   }
@@ -93,6 +121,11 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (engine.phase !== 'combat' || engine.paused || e.button !== 0) return;
+  // 触屏左半区交给浮动虚拟摇杆，仅鼠标或触屏右半区点击触发主动技
+  if (e.pointerType === 'touch') {
+    const rect = canvas.getBoundingClientRect();
+    if (e.clientX - rect.left <= rect.width * 0.55) return;
+  }
   const world = renderer.screenToWorld(e.clientX, e.clientY);
   input.aimWorldX = world.x;
   input.aimWorldY = world.y;
@@ -108,6 +141,11 @@ aimModeBtn.addEventListener('click', () => {
   aimModeBtn.textContent = input.manualAim ? '瞄准: 鼠标' : '瞄准: 自动';
 });
 
+bgmBtn.addEventListener('click', () => {
+  const on = sound.toggleBgm();
+  bgmBtn.textContent = on ? '🎵 音乐' : '🔇 音乐关';
+});
+
 muteBtn.addEventListener('click', () => {
   const muted = sound.toggleMute();
   muteBtn.textContent = muted ? '🔇 静音' : '🔊 音效';
@@ -116,6 +154,8 @@ muteBtn.addEventListener('click', () => {
 pauseBtn.addEventListener('click', () => {
   if (engine.phase !== 'combat') return;
   engine.togglePause();
+  joystick.reset();
+  syncMusicMode();
   renderOverlay();
 });
 
@@ -126,24 +166,35 @@ function pollMoveInput(): void {
   if (keys.has('KeyD') || keys.has('ArrowRight')) x += 1;
   if (keys.has('KeyW') || keys.has('ArrowUp')) y -= 1;
   if (keys.has('KeyS') || keys.has('ArrowDown')) y += 1;
+  if (x === 0 && y === 0 && joystick.active) {
+    x = joystick.moveX;
+    y = joystick.moveY;
+  }
   input.moveX = x;
   input.moveY = y;
 }
 
-function launchRunWith(heroId: HeroId, skinId: string): void {
-  const finalHero = progressStore.isHeroUnlocked(heroId) ? heroId : progressStore.getSelectedHeroId();
-  const finalSkin = progressStore.isSkinUnlocked(skinId)
-    ? skinId
-    : progressStore.getSelectedSkinId(finalHero);
-  progressStore.selectHero(finalHero);
-  progressStore.selectSkin(finalHero, finalSkin);
+function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
+  const finalHero =
+    isTrial || progressStore.isHeroUnlocked(heroId) ? heroId : progressStore.getSelectedHeroId();
+  const finalSkin =
+    isTrial || progressStore.isSkinUnlocked(skinId)
+      ? skinId
+      : progressStore.getSelectedSkinId(finalHero);
+  if (!isTrial) {
+    progressStore.selectHero(finalHero);
+    progressStore.selectSkin(finalHero, finalSkin);
+  }
   inspectedHeroId = finalHero;
   inspectedSkinId = finalSkin;
   runRecorded = false;
-  lastRunUnlocks = { newHeroes: [], newSkins: [] };
+  doubledStardustThisRun = false;
+  lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0 };
 
-  engine.startNewRun(finalHero, finalSkin);
+  engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels());
+  joystick.reset();
   lastPhase = engine.phase;
+  syncMusicMode();
   renderOverlay();
   syncHud();
 }
@@ -328,6 +379,7 @@ function renderLobbyOverlay(): void {
     .map((sw) => `${WEAPONS[sw.defId].name}(${TIER_META[sw.tier].label})`)
     .join(' + ');
 
+  const remainingTrials = progressStore.getRemainingHeroTrials();
   let primaryCtaHtml = '';
   if (heroUnlocked && skinUnlocked) {
     primaryCtaHtml = `
@@ -338,11 +390,16 @@ function renderLobbyOverlay(): void {
   } else if (!heroUnlocked) {
     const fallbackHero = HEROES[progressStore.getSelectedHeroId()];
     primaryCtaHtml = `
-      <button id="btn-cta-ad-hero" class="btn btn-ad" style="font-size:14px;padding:11px 22px;">
+      <button id="btn-cta-ad-hero" class="btn btn-ad" style="font-size:13.5px;padding:10px 18px;">
         ▶ 看广告激活「${activeHero.name}」(${heroInfo.adDone}/${heroInfo.adNeeded})
       </button>
-      <button id="btn-start-fallback" class="btn btn-cyan" style="font-size:14px;padding:11px 18px;">
-        ⚔️ 用 ${fallbackHero.name} 直接出战
+      ${
+        remainingTrials > 0
+          ? `<button id="btn-hero-trial" class="btn btn-cyan" style="font-size:13.5px;padding:10px 16px;">🎬 广告试玩 1 局 (${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT})</button>`
+          : ''
+      }
+      <button id="btn-start-fallback" class="btn btn-ghost" style="font-size:13px;padding:10px 14px;">
+        用 ${fallbackHero.name} 出战
       </button>
     `;
   } else {
@@ -356,41 +413,146 @@ function renderLobbyOverlay(): void {
     `;
   }
 
+  // 星魂天赋树面板 HTML
+  const talentsHtml = TALENT_LIST.map((td) => {
+    const lv = progressStore.getTalentLevel(td.id);
+    const maxed = lv >= td.maxLevel;
+    const cost = getTalentUpgradeCost(td.id, lv);
+    const canUp = progressStore.canUpgradeTalent(td.id);
+    const curBonus = lv > 0 ? formatTalentBonus(td, lv) : '未激活';
+    const nextBonus = !maxed ? formatTalentBonus(td, lv + 1) : '已满级';
+    return `
+      <div class="talent-card ${maxed ? 'maxed' : ''}">
+        <div class="talent-top">
+          <span>${td.icon} ${td.name}</span>
+          <span style="color:${maxed ? '#fbbf24' : '#7dd3fc'};font-size:12px;">Lv.${lv}/${td.maxLevel}</span>
+        </div>
+        <div class="talent-bonus">当前：${curBonus} ${!maxed ? `→ ${nextBonus}` : ''}</div>
+        <div class="talent-desc">${td.description}</div>
+        <div class="prog-track"><div class="prog-fill" style="width:${Math.round((lv / td.maxLevel) * 100)}%"></div></div>
+        <button class="btn ${maxed ? 'btn-ghost' : 'btn-cyan'}" style="padding:7px;font-size:12px;margin-top:auto;" type="button" data-upgrade-talent="${td.id}" ${canUp ? '' : 'disabled'}>
+          ${maxed ? '✦ 已满级' : `✨ ${cost} 星尘强化`}
+        </button>
+      </div>
+    `;
+  }).join('');
+
+  // 每日悬赏面板 HTML
+  const questItems = progressStore.getDailyQuestStates();
+  const unclaimedCount = progressStore.getUnclaimedQuestCount();
+  const questsHtml = questItems
+    .map((q) => {
+      const pct = Math.round((q.current / q.def.target) * 100);
+      return `
+        <div class="quest-card ${q.completed && !q.claimed ? 'ready' : ''}">
+          <div class="quest-info">
+            <div class="quest-title">${q.def.title}</div>
+            <div class="prog-row">
+              <span>进度 ${q.current}/${q.def.target}</span>
+              <span style="color:#e9d5ff;">奖励 ✨ ${q.def.rewardStardust} 星尘</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
+          </div>
+          <button class="btn ${q.claimed ? 'btn-ghost' : q.completed ? 'btn-ad' : 'btn-ghost'}" type="button" data-claim-quest="${q.def.id}" ${q.completed && !q.claimed ? '' : 'disabled'}>
+            ${q.claimed ? '✓ 已领取' : q.completed ? `✨ 领取 +${q.def.rewardStardust}` : '进行中'}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+
+  const bodyHtml =
+    lobbyTab === 'heroes'
+      ? `
+        <div class="hero-grid">${heroCardsHtml}</div>
+        <div class="wardrobe-bar">
+          <div class="hero-detail">
+            <div class="hero-detail-title">${activeHero.name} · <span style="color:#7dd3fc;">${activeSkin.name}</span></div>
+            <div class="hero-detail-skill">
+              <strong>${activeHero.skill.icon} 专属主动技「${activeHero.skill.name}」</strong>（冷却 ${activeHero.skill.cooldownSec}s）：${activeHero.skill.description}
+            </div>
+            <div class="hero-detail-weapons">开局武器：${starterWeaponsText}</div>
+          </div>
+          <div class="skin-strip">${skinsHtml}</div>
+        </div>
+      `
+      : lobbyTab === 'talents'
+        ? `
+          <div style="font-size:12.5px;color:#cbd5e1;">每局结算均可获得 <strong style="color:#e9d5ff;">✨ 星尘</strong>（当前持有 <strong>${snap.stardust}</strong>），永久强化所有英雄基础战力：</div>
+          <div class="talent-grid">${talentsHtml}</div>
+        `
+        : `
+          <div style="font-size:12.5px;color:#cbd5e1;">每日悬赏（${snap.daily.dateKey} 自动刷新）· 今日剩余强力英雄免费试玩：<strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
+          <div class="quest-list">${questsHtml}</div>
+        `;
+
   overlayRoot.innerHTML = `
     <div class="panel lobby-panel">
       <div class="lobby-header">
         <div class="lobby-title-wrap">
           <div class="lobby-title">猫刃突围</div>
-          <div class="lobby-sub">4 大差异化英雄 × 12 套主题皮肤 · 纯进度或激励广告双轨解锁</div>
+          <div class="lobby-sub">12 武器 × 5 羁绊 · 4 英雄 × 12 皮肤 · 手机触屏/键鼠双适配</div>
         </div>
         <div class="career-pills">
-          <span class="pill">⚔️ 累计斩敌 <strong>${snap.totalKills}</strong></span>
-          <span class="pill">🏆 最高波次 <strong>${snap.bestWave}/${WAVES.length}</strong></span>
-          <span class="pill gold-pill">👑 通关 <strong>${snap.totalClears}</strong> 次</span>
+          <span class="pill stardust-pill">✨ 星尘 <strong>${snap.stardust}</strong></span>
+          <span class="pill">⚔️ 斩敌 <strong>${snap.totalKills}</strong></span>
+          <span class="pill">🏆 最高 <strong>${snap.bestWave}/${WAVES.length}</strong>波</span>
+          <span class="pill gold-pill">👑 通关 <strong>${snap.totalClears}</strong></span>
         </div>
       </div>
 
-      <div class="hero-grid">${heroCardsHtml}</div>
-
-      <div class="wardrobe-bar">
-        <div class="hero-detail">
-          <div class="hero-detail-title">${activeHero.name} · <span style="color:#7dd3fc;">${activeSkin.name}</span></div>
-          <div class="hero-detail-skill">
-            <strong>${activeHero.skill.icon} 专属主动技「${activeHero.skill.name}」</strong>（冷却 ${activeHero.skill.cooldownSec}s）：${activeHero.skill.description}
-          </div>
-          <div class="hero-detail-weapons">开局武器：${starterWeaponsText}</div>
-        </div>
-        <div class="skin-strip">${skinsHtml}</div>
+      <div class="lobby-tabs">
+        <button class="lobby-tab ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">⚔️ 英雄与皮肤</button>
+        <button class="lobby-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">✨ 星魂天赋</button>
+        <button class="lobby-tab ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
+          📜 每日悬赏${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
+        </button>
       </div>
+
+      ${bodyHtml}
 
       <div class="lobby-footer">
-        <div class="controls-tip">WASD / 方向键移动 · <strong>空格 / 左键</strong> 释放专属主动技 · 每波黑市自动合成武器</div>
+        <div class="controls-tip">桌面端：WASD 走位 + 空格/左键放技能 · 手机端：左手滑动悬浮摇杆 + 右手大招键</div>
         <div class="btn-row">${primaryCtaHtml}</div>
       </div>
     </div>
   `;
 
-  bindPortraitCanvases();
+  if (lobbyTab === 'heroes') {
+    bindPortraitCanvases();
+  } else {
+    portraitTargets = [];
+  }
+
+  // 页签切换
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lobby-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      lobbyTab = btn.dataset.lobbyTab as LobbyTab;
+      renderLobbyOverlay();
+    });
+  });
+
+  // 天赋升级按钮
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-upgrade-talent]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tid = btn.dataset.upgradeTalent as TalentId;
+      if (progressStore.upgradeTalent(tid)) {
+        sound.play('merge');
+        renderLobbyOverlay();
+      }
+    });
+  });
+
+  // 悬赏领奖按钮
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-claim-quest]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const qid = btn.dataset.claimQuest!;
+      if (progressStore.claimDailyQuest(qid) > 0) {
+        sound.play('gold');
+        renderLobbyOverlay();
+      }
+    });
+  });
 
   // 英雄卡点击切换预览/出战
   overlayRoot.querySelectorAll<HTMLElement>('[data-select-hero]').forEach((card) => {
@@ -450,6 +612,13 @@ function renderLobbyOverlay(): void {
 
   document.getElementById('btn-start-run')?.addEventListener('click', () => {
     launchRunWith(inspectedHeroId, inspectedSkinId);
+  });
+
+  document.getElementById('btn-hero-trial')?.addEventListener('click', async () => {
+    const ok = await adManager.showRewardedVideo('hero_trial');
+    if (ok && progressStore.consumeHeroTrial()) {
+      launchRunWith(inspectedHeroId, HEROES[inspectedHeroId].defaultSkinId, true);
+    }
   });
 
   document.getElementById('btn-cta-ad-hero')?.addEventListener('click', async () => {
@@ -542,6 +711,7 @@ function renderPauseOverlay(): void {
 
   document.getElementById('btn-resume')?.addEventListener('click', () => {
     engine.togglePause(false);
+    syncMusicMode();
     renderOverlay();
   });
 
@@ -549,8 +719,10 @@ function renderPauseOverlay(): void {
     engine.paused = false;
     engine.phase = 'menu';
     lastPhase = 'menu';
+    joystick.reset();
     inspectedHeroId = progressStore.getSelectedHeroId();
     inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
+    syncMusicMode();
     renderOverlay();
     syncHud();
   });
@@ -732,6 +904,7 @@ function renderOverlay(): void {
     document.getElementById('btn-next-wave')?.addEventListener('click', () => {
       engine.enterNextWaveFromShop();
       lastPhase = engine.phase;
+      syncMusicMode();
       renderOverlay();
       syncHud();
     });
@@ -742,7 +915,12 @@ function renderOverlay(): void {
   const isWin = engine.phase === 'victory';
   if (!runRecorded) {
     runRecorded = true;
-    lastRunUnlocks = progressStore.recordRunResult(engine.totalKills, engine.waveIndex + 1, isWin);
+    lastRunUnlocks = progressStore.recordRunResult(
+      engine.totalKills,
+      engine.waveIndex + 1,
+      isWin,
+      engine.maxCombo,
+    );
   }
   const snap = progressStore.getSnapshot();
   const unlockedLabels = [
@@ -750,6 +928,7 @@ function renderOverlay(): void {
     ...lastRunUnlocks.newSkins.map((sid) => `皮肤「${SKIN_BY_ID[sid].name}」`),
   ];
   const mvp = engine.getDamageBreakdown()[0];
+  const earnedDust = lastRunUnlocks.stardustEarned;
 
   overlayRoot.innerHTML = `
     <div class="panel menu-panel">
@@ -757,9 +936,12 @@ function renderOverlay(): void {
       <div class="subtitle-main">${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}/${WAVES.length} 波 · 斩敌 ${engine.totalKills} 只 · 最高连斩 ${engine.maxCombo}</div>
       ${
         mvp && mvp.damage > 0
-          ? `<div style="font-size:12.5px;color:#cbd5e1;">🏆 本局 MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（贡献 ${mvp.damage} 伤害 · ${Math.round(mvp.share * 100)}%） · 累计斩敌 ${snap.totalKills}</div>`
+          ? `<div style="font-size:12.5px;color:#cbd5e1;">🏆 本局 MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（贡献 ${mvp.damage} 伤害 · ${Math.round(mvp.share * 100)}%）</div>`
           : ''
       }
+      <div class="stardust-reward-box">
+        ✨ 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（当前总星尘 ${snap.stardust}，可在大厅升级星魂天赋）
+      </div>
       ${
         unlockedLabels.length > 0
           ? `<div class="unlock-banner">🎉 进度达成！免费解锁：${unlockedLabels.join('、')}</div>`
@@ -767,21 +949,38 @@ function renderOverlay(): void {
       }
       <div class="btn-row" style="margin-top:8px;">
         ${
+          !doubledStardustThisRun && earnedDust > 0
+            ? `<button id="btn-double-stardust" class="btn btn-ad">▶ 看广告：双倍星尘 (+✨${earnedDust})</button>`
+            : ''
+        }
+        ${
           !isWin && !engine.revivedThisRun
             ? `<button id="btn-revive-ad" class="btn btn-ad">▶ 看广告：星阵续命（满血复活 + 清退妖群）</button>`
             : ''
         }
-        <button id="btn-back-lobby" class="btn btn-ghost">🏠 切换英雄 / 皮肤</button>
+        <button id="btn-back-lobby" class="btn btn-ghost">🏠 回大厅 / 点天赋</button>
         <button id="btn-restart" class="btn btn-primary">⚔️ 再来一局</button>
       </div>
     </div>
   `;
 
+  document.getElementById('btn-double-stardust')?.addEventListener('click', async () => {
+    const ok = await adManager.showRewardedVideo('double_stardust');
+    if (ok && !doubledStardustThisRun) {
+      doubledStardustThisRun = true;
+      progressStore.grantBonusStardust(earnedDust);
+      sound.play('merge');
+      renderOverlay();
+    }
+  });
+
   document.getElementById('btn-revive-ad')?.addEventListener('click', async () => {
     const ok = await adManager.showRewardedVideo('revive');
     if (ok && engine.reviveWithAd()) {
       runRecorded = false;
+      doubledStardustThisRun = false;
       lastPhase = engine.phase;
+      syncMusicMode();
       renderOverlay();
       syncHud();
     }
@@ -790,8 +989,10 @@ function renderOverlay(): void {
   document.getElementById('btn-back-lobby')?.addEventListener('click', () => {
     engine.phase = 'menu';
     lastPhase = 'menu';
+    joystick.reset();
     inspectedHeroId = progressStore.getSelectedHeroId();
     inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
+    syncMusicMode();
     renderOverlay();
     syncHud();
   });
@@ -812,6 +1013,8 @@ function loop(now: number): void {
 
   if (engine.phase !== lastPhase) {
     lastPhase = engine.phase;
+    joystick.reset();
+    syncMusicMode();
     renderOverlay();
   }
 
@@ -823,5 +1026,6 @@ function loop(now: number): void {
 
 // 初始化大厅舞台并渲染出战台
 engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
+syncMusicMode();
 renderOverlay();
 requestAnimationFrame(loop);

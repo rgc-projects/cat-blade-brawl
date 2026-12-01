@@ -1,25 +1,121 @@
 import { SoundEvent } from '@core/GameEngine';
 
+export type BgmMode = 'silent' | 'menu' | 'combat' | 'boss';
+
+// D 小调五声音阶电子国风旋律（Hz）：D4 F4 G4 A4 C5 D5 F5 A5
+const MENU_MELODY = [293.66, 0, 349.23, 440, 523.25, 0, 440, 392, 349.23, 0, 440, 587.33, 523.25, 0, 440, 349.23];
+const COMBAT_MELODY = [293.66, 440, 523.25, 587.33, 523.25, 440, 392, 440, 349.23, 440, 587.33, 698.46, 587.33, 523.25, 440, 392];
+const BOSS_MELODY = [293.66, 293.66, 440, 587.33, 698.46, 587.33, 523.25, 440, 349.23, 523.25, 698.46, 880, 698.46, 587.33, 523.25, 440];
+const BASS_PATTERN = [73.42, 0, 73.42, 0, 87.31, 0, 87.31, 0, 98.0, 0, 98.0, 0, 110.0, 0, 87.31, 0];
+
 /**
- * 零外部 mp3 依赖的 Web Audio 动作音效合成器（带节流与广告自动静音）
+ * 零外部 mp3 依赖的 Web Audio 动作音效 + 动态电子国风合成 BGM 引擎
+ * - 极轻包体（零音频文件），完美契合小游戏首包体积限制
+ * - 支持音效/音乐独立开关与激励视频广告自动静音钩子
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
   private muted = false;
+  private bgmEnabled = true;
   private adMuted = false;
   private lastAt = new Map<string, number>();
+
+  private bgmMode: BgmMode = 'silent';
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
+  private unlocked = false;
 
   public isMuted(): boolean {
     return this.muted;
   }
 
+  public isBgmEnabled(): boolean {
+    return this.bgmEnabled;
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    this.syncBgmLoop();
     return this.muted;
+  }
+
+  public toggleBgm(): boolean {
+    this.bgmEnabled = !this.bgmEnabled;
+    if (this.bgmEnabled) this.unlockAudio();
+    this.syncBgmLoop();
+    return this.bgmEnabled;
   }
 
   public setAdMuted(flag: boolean): void {
     this.adMuted = flag;
+    this.syncBgmLoop();
+  }
+
+  public unlockAudio(): void {
+    this.unlocked = true;
+    this.ensureCtx();
+    this.syncBgmLoop();
+  }
+
+  public setMusicMode(mode: BgmMode): void {
+    if (this.bgmMode === mode) return;
+    this.bgmMode = mode;
+    this.bgmStep = 0;
+    this.syncBgmLoop();
+  }
+
+  private syncBgmLoop(): void {
+    if (this.bgmTimer !== null) {
+      window.clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
+    }
+    if (
+      !this.unlocked ||
+      this.muted ||
+      this.adMuted ||
+      !this.bgmEnabled ||
+      this.bgmMode === 'silent' ||
+      typeof window === 'undefined'
+    ) {
+      return;
+    }
+    const stepMs = this.bgmMode === 'boss' ? 140 : this.bgmMode === 'combat' ? 165 : 240;
+    this.bgmTimer = window.setInterval(() => this.tickBgmStep(), stepMs);
+  }
+
+  private tickBgmStep(): void {
+    if (this.muted || this.adMuted || !this.bgmEnabled || this.bgmMode === 'silent') return;
+    const ctx = this.ensureCtx();
+    if (!ctx || ctx.state !== 'running') return;
+
+    const idx = this.bgmStep % 16;
+    this.bgmStep += 1;
+
+    const melody =
+      this.bgmMode === 'boss' ? BOSS_MELODY : this.bgmMode === 'combat' ? COMBAT_MELODY : MENU_MELODY;
+    const leadFreq = melody[idx];
+    const bassFreq = BASS_PATTERN[idx];
+
+    // 电子国风五声主旋律拨弦
+    if (leadFreq > 0) {
+      const leadGain = this.bgmMode === 'menu' ? 0.024 : 0.032;
+      const leadWave: OscillatorType = this.bgmMode === 'boss' ? 'sawtooth' : 'triangle';
+      this.tone(leadFreq, leadFreq * 0.996, this.bgmMode === 'menu' ? 0.22 : 0.14, leadWave, leadGain);
+    }
+
+    // 赛博低音贝斯律动
+    if (bassFreq > 0) {
+      const bassGain = this.bgmMode === 'menu' ? 0.022 : 0.04;
+      this.tone(bassFreq, bassFreq * 0.92, 0.16, 'sine', bassGain);
+    }
+
+    // 战斗/Boss 模式加入电子底鼓节拍
+    if (this.bgmMode !== 'menu' && idx % 4 === 0) {
+      this.tone(128, 44, 0.09, 'sine', this.bgmMode === 'boss' ? 0.06 : 0.045);
+    }
+    if (this.bgmMode === 'boss' && idx % 4 === 2) {
+      this.tone(860, 260, 0.04, 'square', 0.018);
+    }
   }
 
   private ensureCtx(): AudioContext | null {

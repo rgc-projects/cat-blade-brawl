@@ -271,3 +271,74 @@ describe('Milestone 1: 12 Weapons, 5 Synergies, Shop Lock/Sell, Pause & DPS', ()
     expect(engine.sellWeapon(engine.weapons[0].uid)).toBe(0);
   });
 });
+
+describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
+  it('grants stardust on run end, upgrades permanent talents, and applies them to GameEngine', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+
+    const store = new ProgressStore(backend, () => '2026-12-01');
+    const res = store.recordRunResult(45, 3, false, 18);
+    expect(res.stardustEarned).toBeGreaterThanOrEqual(40);
+    expect(store.getSnapshot().stardust).toBe(res.stardustEarned);
+
+    // 升级强韧心核 + 招财嗅觉
+    expect(store.upgradeTalent('vitality')).toBe(true);
+    expect(store.upgradeTalent('fortune')).toBe(true);
+    expect(store.getTalentLevel('vitality')).toBe(1);
+    expect(store.getTalentLevel('fortune')).toBe(1);
+
+    // 天赋生效于新对局
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, store.getTalentLevels());
+    expect(engine.stats.maxHp).toBe(108);
+    expect(engine.gold).toBe(17);
+
+    // 广告双倍星尘加成
+    const before = store.getSnapshot().stardust;
+    store.grantBonusStardust(res.stardustEarned);
+    expect(store.getSnapshot().stardust).toBe(before + res.stardustEarned);
+  });
+
+  it('tracks daily quests, claims rewards once, enforces 2 hero trials/day, and resets next day', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    let day = '2026-12-01';
+    const store = new ProgressStore(backend, () => day);
+
+    // 每日试玩额度 2 次
+    expect(store.getRemainingHeroTrials()).toBe(2);
+    expect(store.consumeHeroTrial()).toBe(true);
+    expect(store.consumeHeroTrial()).toBe(true);
+    expect(store.consumeHeroTrial()).toBe(false);
+
+    // 完成高斩敌/高连斩/高波次对局 -> 推进并领奖每日悬赏
+    store.recordRunResult(100, 4, false, 35);
+    const quests = store.getDailyQuestStates();
+    expect(quests).toHaveLength(3);
+    const ready = quests.filter((q) => q.completed && !q.claimed);
+    expect(ready.length).toBeGreaterThanOrEqual(2);
+
+    const dustBefore = store.getSnapshot().stardust;
+    const reward = store.claimDailyQuest(ready[0].def.id);
+    expect(reward).toBe(ready[0].def.rewardStardust);
+    expect(store.getSnapshot().stardust).toBe(dustBefore + reward);
+    // 不可重复领取
+    expect(store.claimDailyQuest(ready[0].def.id)).toBe(0);
+
+    // 次日自动重置试玩次数与悬赏进度
+    day = '2026-12-02';
+    expect(store.getRemainingHeroTrials()).toBe(2);
+    expect(store.getDailyQuestStates().every((q) => q.current === 0 && !q.claimed)).toBe(true);
+  });
+});

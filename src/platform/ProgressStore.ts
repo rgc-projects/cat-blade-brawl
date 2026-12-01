@@ -1,9 +1,29 @@
 import { HERO_LIST, HERO_SKINS, HEROES, SKIN_BY_ID } from '@core/heroes';
+import {
+  calculateRunStardust,
+  DailyQuestDef,
+  getDailyQuestsForDate,
+  getTalentUpgradeCost,
+  getTodayDateKey,
+  TalentId,
+  TalentLevels,
+  TALENTS,
+} from '@core/meta';
 import { HeroId, UnlockRule } from '@core/types';
 
 export interface StorageBackend {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+}
+
+export interface DailyProgressState {
+  dateKey: string;
+  killsToday: number;
+  bestComboToday: number;
+  bestWaveToday: number;
+  runsToday: number;
+  claimedQuestIds: string[];
+  trialsUsedToday: number;
 }
 
 export interface ProgressSnapshot {
@@ -17,6 +37,9 @@ export interface ProgressSnapshot {
   totalKills: number;
   bestWave: number;
   totalClears: number;
+  stardust: number;
+  talents: TalentLevels;
+  daily: DailyProgressState;
 }
 
 export interface UnlockProgressInfo {
@@ -30,8 +53,17 @@ export interface UnlockProgressInfo {
 export interface RunUnlockResult {
   newHeroes: HeroId[];
   newSkins: string[];
+  stardustEarned: number;
 }
 
+export interface DailyQuestProgressItem {
+  def: DailyQuestDef;
+  current: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export const DAILY_HERO_TRIAL_LIMIT = 2;
 const STORAGE_KEY = 'cat_blade_brawl_progress_v1';
 
 interface MiniGameStorageRuntime {
@@ -92,9 +124,21 @@ function createDefaultBackend(): StorageBackend {
   };
 }
 
-function createInitialSnapshot(): ProgressSnapshot {
+function createFreshDaily(dateKey: string): DailyProgressState {
   return {
-    version: 1,
+    dateKey,
+    killsToday: 0,
+    bestComboToday: 0,
+    bestWaveToday: 0,
+    runsToday: 0,
+    claimedQuestIds: [],
+    trialsUsedToday: 0,
+  };
+}
+
+function createInitialSnapshot(dateKey: string): ProgressSnapshot {
+  return {
+    version: 2,
     selectedHeroId: 'star_cat',
     selectedSkinByHero: {
       star_cat: HEROES.star_cat.defaultSkinId,
@@ -109,24 +153,39 @@ function createInitialSnapshot(): ProgressSnapshot {
     totalKills: 0,
     bestWave: 0,
     totalClears: 0,
+    stardust: 0,
+    talents: {},
+    daily: createFreshDaily(dateKey),
   };
 }
 
 /**
- * 角色/皮肤永久成长与双轨解锁存档层（自动适配 TapTap/微信小游戏 Storage 与 Web localStorage）
+ * 角色/皮肤/星魂天赋/每日悬赏永久存档层（自动适配 TapTap/微信小游戏 Storage 与 Web localStorage）
  */
 export class ProgressStore {
   private data: ProgressSnapshot;
   private readonly backend: StorageBackend;
+  private readonly dateProvider: () => string;
 
-  constructor(backend?: StorageBackend) {
+  constructor(backend?: StorageBackend, dateProvider: () => string = getTodayDateKey) {
     this.backend = backend ?? createDefaultBackend();
+    this.dateProvider = dateProvider;
     this.data = this.load();
+    this.ensureToday();
     this.syncProgressUnlocks();
   }
 
+  private ensureToday(): void {
+    const today = this.dateProvider();
+    if (!this.data.daily || this.data.daily.dateKey !== today) {
+      this.data.daily = createFreshDaily(today);
+      this.save();
+    }
+  }
+
   private load(): ProgressSnapshot {
-    const base = createInitialSnapshot();
+    const today = this.dateProvider();
+    const base = createInitialSnapshot(today);
     const raw = this.backend.getItem(STORAGE_KEY);
     if (!raw) return base;
     try {
@@ -158,8 +217,31 @@ export class ProgressStore {
         }
       }
 
+      const talents: TalentLevels = {};
+      if (parsed.talents && typeof parsed.talents === 'object') {
+        for (const tid of Object.keys(TALENTS) as TalentId[]) {
+          const lv = Number(parsed.talents[tid]) || 0;
+          if (lv > 0) talents[tid] = Math.min(TALENTS[tid].maxLevel, Math.floor(lv));
+        }
+      }
+
+      const daily =
+        parsed.daily && parsed.daily.dateKey === today
+          ? {
+              dateKey: today,
+              killsToday: Math.max(0, Number(parsed.daily.killsToday) || 0),
+              bestComboToday: Math.max(0, Number(parsed.daily.bestComboToday) || 0),
+              bestWaveToday: Math.max(0, Number(parsed.daily.bestWaveToday) || 0),
+              runsToday: Math.max(0, Number(parsed.daily.runsToday) || 0),
+              claimedQuestIds: Array.isArray(parsed.daily.claimedQuestIds)
+                ? parsed.daily.claimedQuestIds.filter((q): q is string => typeof q === 'string')
+                : [],
+              trialsUsedToday: Math.max(0, Number(parsed.daily.trialsUsedToday) || 0),
+            }
+          : createFreshDaily(today);
+
       return {
-        version: 1,
+        version: 2,
         selectedHeroId,
         selectedSkinByHero,
         unlockedHeroIds: Array.from(unlockedHeroes),
@@ -169,6 +251,9 @@ export class ProgressStore {
         totalKills: Math.max(0, Number(parsed.totalKills) || 0),
         bestWave: Math.max(0, Number(parsed.bestWave) || 0),
         totalClears: Math.max(0, Number(parsed.totalClears) || 0),
+        stardust: Math.max(0, Math.floor(Number(parsed.stardust) || 0)),
+        talents,
+        daily,
       };
     } catch {
       return base;
@@ -180,6 +265,7 @@ export class ProgressStore {
   }
 
   public getSnapshot(): Readonly<ProgressSnapshot> {
+    this.ensureToday();
     return this.data;
   }
 
@@ -219,6 +305,84 @@ export class ProgressStore {
     this.save();
     return true;
   }
+
+  // ===== 星魂天赋树 =====
+
+  public getTalentLevel(id: TalentId): number {
+    return this.data.talents[id] ?? 0;
+  }
+
+  public getTalentLevels(): TalentLevels {
+    return { ...this.data.talents };
+  }
+
+  public canUpgradeTalent(id: TalentId): boolean {
+    const def = TALENTS[id];
+    const lv = this.getTalentLevel(id);
+    if (lv >= def.maxLevel) return false;
+    return this.data.stardust >= getTalentUpgradeCost(id, lv);
+  }
+
+  public upgradeTalent(id: TalentId): boolean {
+    if (!this.canUpgradeTalent(id)) return false;
+    const lv = this.getTalentLevel(id);
+    const cost = getTalentUpgradeCost(id, lv);
+    this.data.stardust -= cost;
+    this.data.talents[id] = lv + 1;
+    this.save();
+    return true;
+  }
+
+  public grantBonusStardust(amount: number): number {
+    const add = Math.max(0, Math.floor(amount));
+    this.data.stardust += add;
+    this.save();
+    return this.data.stardust;
+  }
+
+  // ===== 每日悬赏 & 强力英雄试玩 =====
+
+  public getDailyQuestStates(): DailyQuestProgressItem[] {
+    this.ensureToday();
+    const defs = getDailyQuestsForDate(this.data.daily.dateKey);
+    return defs.map((def) => {
+      let current = 0;
+      if (def.metric === 'kills') current = this.data.daily.killsToday;
+      else if (def.metric === 'best_combo') current = this.data.daily.bestComboToday;
+      else if (def.metric === 'best_wave') current = this.data.daily.bestWaveToday;
+      else if (def.metric === 'runs_played') current = this.data.daily.runsToday;
+      const completed = current >= def.target;
+      const claimed = this.data.daily.claimedQuestIds.includes(def.id);
+      return { def, current: Math.min(current, def.target), completed, claimed };
+    });
+  }
+
+  public getUnclaimedQuestCount(): number {
+    return this.getDailyQuestStates().filter((q) => q.completed && !q.claimed).length;
+  }
+
+  public claimDailyQuest(questId: string): number {
+    const item = this.getDailyQuestStates().find((q) => q.def.id === questId);
+    if (!item || !item.completed || item.claimed) return 0;
+    this.data.daily.claimedQuestIds.push(questId);
+    this.data.stardust += item.def.rewardStardust;
+    this.save();
+    return item.def.rewardStardust;
+  }
+
+  public getRemainingHeroTrials(): number {
+    this.ensureToday();
+    return Math.max(0, DAILY_HERO_TRIAL_LIMIT - this.data.daily.trialsUsedToday);
+  }
+
+  public consumeHeroTrial(): boolean {
+    if (this.getRemainingHeroTrials() <= 0) return false;
+    this.data.daily.trialsUsedToday += 1;
+    this.save();
+    return true;
+  }
+
+  // ===== 角色/皮肤双轨解锁 =====
 
   private meetsProgressRule(rule: UnlockRule): boolean {
     if (rule.free) return true;
@@ -284,9 +448,6 @@ export class ProgressStore {
     );
   }
 
-  /**
-   * 观看激励视频推进英雄解锁（次数达标后立即永久解锁并自动选中）
-   */
   public recordHeroAdWatch(heroId: HeroId): { unlocked: boolean; done: number; needed: number } {
     const hero = HEROES[heroId];
     const needed = hero.unlock.adWatchesRequired ?? 1;
@@ -305,9 +466,6 @@ export class ProgressStore {
     return { unlocked, done: Math.min(done, needed), needed };
   }
 
-  /**
-   * 观看激励视频推进皮肤解锁（次数达标后立即永久解锁并自动穿戴）
-   */
   public recordSkinAdWatch(skinId: string): { unlocked: boolean; done: number; needed: number } {
     const skin = SKIN_BY_ID[skinId];
     const needed = skin.unlock.adWatchesRequired ?? 1;
@@ -327,18 +485,37 @@ export class ProgressStore {
   }
 
   /**
-   * 对局结束（胜利/战败）结算累计进度，并自动解锁达标的英雄与皮肤
+   * 对局结束（胜利/战败）结算累计进度、每日悬赏、发放星尘，并自动解锁达标的英雄与皮肤
    */
-  public recordRunResult(killsThisRun: number, waveReached: number, cleared: boolean): RunUnlockResult {
-    this.data.totalKills += Math.max(0, Math.floor(killsThisRun));
-    this.data.bestWave = Math.max(this.data.bestWave, Math.max(0, Math.floor(waveReached)));
+  public recordRunResult(
+    killsThisRun: number,
+    waveReached: number,
+    cleared: boolean,
+    maxCombo = 0,
+  ): RunUnlockResult {
+    this.ensureToday();
+    const kills = Math.max(0, Math.floor(killsThisRun));
+    const wave = Math.max(0, Math.floor(waveReached));
+    const combo = Math.max(0, Math.floor(maxCombo));
+
+    this.data.totalKills += kills;
+    this.data.bestWave = Math.max(this.data.bestWave, wave);
     if (cleared) this.data.totalClears += 1;
-    const res = this.syncProgressUnlocks();
+
+    this.data.daily.killsToday += kills;
+    this.data.daily.bestWaveToday = Math.max(this.data.daily.bestWaveToday, wave);
+    this.data.daily.bestComboToday = Math.max(this.data.daily.bestComboToday, combo);
+    this.data.daily.runsToday += 1;
+
+    const stardustEarned = calculateRunStardust(kills, wave, cleared);
+    this.data.stardust += stardustEarned;
+
+    const unlocks = this.syncProgressUnlocks();
     this.save();
-    return res;
+    return { ...unlocks, stardustEarned };
   }
 
-  private syncProgressUnlocks(): RunUnlockResult {
+  private syncProgressUnlocks(): { newHeroes: HeroId[]; newSkins: string[] } {
     const newHeroes: HeroId[] = [];
     const newSkins: string[] = [];
 

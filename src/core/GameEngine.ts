@@ -10,6 +10,7 @@ import {
 } from './catalog';
 import { HEROES, resolveHeroSkin } from './heroes';
 import { lerpAngle, PhysicsChain } from './ik';
+import { TalentLevels, TALENTS } from './meta';
 import {
   ActiveSynergyState,
   AfterimageEntity,
@@ -295,7 +296,11 @@ export class GameEngine {
     }
   }
 
-  public startNewRun(heroId: HeroId = this.activeHeroId, skinId: string = this.activeSkinId): void {
+  public startNewRun(
+    heroId: HeroId = this.activeHeroId,
+    skinId: string = this.activeSkinId,
+    talents: TalentLevels = {},
+  ): void {
     const hero = HEROES[heroId];
     const skin = resolveHeroSkin(heroId, skinId);
     this.activeHeroId = hero.id;
@@ -304,10 +309,12 @@ export class GameEngine {
 
     this.stats = this.createDefaultStats();
     this.applyItemEffects(hero.statBonuses);
+    this.applyTalentBonuses(talents);
+
     this.ownedItems = [];
     this.weapons = [];
     this.shopOffers = [];
-    this.gold = 12;
+    this.gold = 12 + (talents.fortune ?? 0) * TALENTS.fortune.perLevelValue;
     this.totalKills = 0;
     this.waveIndex = 0;
     this.revivedThisRun = false;
@@ -325,6 +332,25 @@ export class GameEngine {
     }
 
     this.startWave(0);
+  }
+
+  private applyTalentBonuses(talents: TalentLevels): void {
+    const vit = talents.vitality ?? 0;
+    const might = talents.might ?? 0;
+    const agi = talents.agility ?? 0;
+    const focus = talents.focus ?? 0;
+    const haste = talents.haste ?? 0;
+
+    if (vit > 0) this.stats.maxHp += vit * TALENTS.vitality.perLevelValue;
+    if (might > 0) this.stats.damageMult += might * TALENTS.might.perLevelValue;
+    if (agi > 0) this.stats.moveSpeed *= 1 + agi * TALENTS.agility.perLevelValue;
+    if (focus > 0) this.stats.critBonus += focus * TALENTS.focus.perLevelValue;
+    if (haste > 0) {
+      this.stats.skillCdMult = Math.max(
+        0.4,
+        this.stats.skillCdMult * (1 - haste * TALENTS.haste.perLevelValue),
+      );
+    }
   }
 
   public startWave(index: number): void {
