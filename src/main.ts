@@ -830,7 +830,7 @@ function renderLobbyOverlay(): void {
       : lobbyTab === 'talents'
         ? `
           <div class="talent-grid">${talentsHtml}</div>
-          <div class="launch-dock">
+          <div class="launch-dock subpage-back-dock">
             <div class="launch-hint">每局结算自动发放 <strong style="color:#f3e8ff;">星尘</strong>，永久强化全体出战英雄属性</div>
             <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
           </div>
@@ -838,12 +838,12 @@ function renderLobbyOverlay(): void {
         : lobbyTab === 'codex'
           ? `
             <div class="codex-bar">
-              <div class="nav-tabs">
+              <div class="nav-tabs codex-subtabs">
                 <button class="nav-tab ${codexSubTab === 'weapons' ? 'active' : ''}" type="button" data-codex-tab="weapons">武器 (${codexWeaponsCount}/${WEAPON_LIST.length})</button>
                 <button class="nav-tab ${codexSubTab === 'enemies' ? 'active' : ''}" type="button" data-codex-tab="enemies">妖灵 (${codexEnemiesCount}/${codexEnemyKeys.length})</button>
-                <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">金色祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
+                <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
               </div>
-              <span class="pill">总图鉴进度 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
+              <span class="pill">图鉴 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
             </div>
             <div class="codex-grid">${codexCardsHtml}</div>
           `
@@ -853,7 +853,7 @@ function renderLobbyOverlay(): void {
               <div class="side-section-title" style="margin-bottom:2px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
               ${endlessLbHtml}
             </div>
-            <div class="launch-dock">
+            <div class="launch-dock subpage-back-dock">
               <div class="launch-hint">每日悬赏按自然日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
               <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
             </div>
@@ -864,9 +864,9 @@ function renderLobbyOverlay(): void {
 
   const settingsModalHtml = settingsOpen
     ? `
-      <div style="position:absolute;inset:0;background:rgba(4,7,16,0.78);display:flex;align-items:center;justify-content:center;z-index:40;">
+      <div class="modal-backdrop">
         <div class="modal-card" style="width:min(500px,94%);">
-          <div class="topbar" style="padding-bottom:8px;">
+          <div class="modal-header">
             <div class="brand-title" style="font-size:20px;">游戏设置与合规</div>
             <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
           </div>
@@ -915,10 +915,10 @@ function renderLobbyOverlay(): void {
 
   const legalModalHtml = legalModal
     ? `
-      <div style="position:absolute;inset:0;background:rgba(4,7,16,0.82);display:flex;align-items:center;justify-content:center;z-index:50;">
+      <div class="modal-backdrop" style="z-index:50;">
         <div class="modal-card" style="width:min(520px,94%);">
-          <div class="topbar" style="padding-bottom:8px;">
-            <div class="brand-title" style="font-size:20px;">${legalModal === 'age' ? AGE_RATING_TITLE : PRIVACY_POLICY_TITLE}</div>
+          <div class="modal-header">
+            <div class="brand-title" style="font-size:19px;">${legalModal === 'age' ? AGE_RATING_TITLE : PRIVACY_POLICY_TITLE}</div>
             <button id="btn-close-legal" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
           </div>
           <div class="legal-body">
@@ -1257,11 +1257,11 @@ function renderShopOverlay(): void {
                 <span>伤害 <strong>${effDmg}</strong></span>
                 <span>间隔 <strong>${effCd.toFixed(2)}s</strong></span>
               </div>
-              <div class="delta-list weapon-delta-full">
-                <div class="delta-row"><span>单次伤害</span><span class="delta-val">${effDmg}</span></div>
-                <div class="delta-row"><span>攻击间隔</span><span class="delta-val">${effCd.toFixed(2)}s</span></div>
-                <div class="delta-row"><span>暴击几率</span><span class="delta-pos">${Math.round((def.critChance + engine.getEffectiveCritBonus()) * 100)}%</span></div>
-                <div class="delta-row"><span>攻击射程</span><span class="delta-val">${def.range}</span></div>
+              <div class="weapon-stat-grid weapon-delta-full">
+                <div class="wstat-cell"><span>伤害</span><strong>${effDmg}</strong></div>
+                <div class="wstat-cell"><span>间隔</span><strong>${effCd.toFixed(2)}s</strong></div>
+                <div class="wstat-cell"><span>暴击</span><strong class="delta-pos">${Math.round((def.critChance + engine.getEffectiveCritBonus()) * 100)}%</strong></div>
+                <div class="wstat-cell"><span>射程</span><strong>${def.range}</strong></div>
               </div>
               <div class="shop-card-desc">${def.description}</div>
             </div>
@@ -1358,14 +1358,14 @@ function renderShopOverlay(): void {
         `;
       }
       return `
-        <div>
+        <div title="${curTier ? `已激活：${curTier.summary}` : `差 ${nextTier!.threshold - s.count} 件激活：${nextTier!.summary}`}">
           <div class="side-syn-row ${s.activeLevel > 0 ? 'active' : ''}" style="border-left-color:${s.def.color}">
             <span class="side-syn-name" style="color:${s.activeLevel > 0 ? s.def.color : '#e2e8f0'}">
               ${getSynergyIconSvg(s.def.tag, 13)} ${s.def.name}
             </span>
             <span class="side-syn-pips" style="color:${s.activeLevel > 0 ? '#fef08a' : '#94a3b8'}">${s.count} / ${nextTier ? nextTier.threshold : 6}</span>
           </div>
-          <div class="side-syn-tip">${curTier ? `已激活：${curTier.summary}` : `差 ${nextTier!.threshold - s.count} 件激活：${nextTier!.summary}`}</div>
+          ${curTier ? `<div class="side-syn-tip">✓ ${curTier.summary}</div>` : ''}
         </div>
       `;
     })
@@ -1548,9 +1548,15 @@ function renderShopOverlay(): void {
   });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      engine.sellWeapon(Number(btn.dataset.sell));
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const uid = Number(btn.dataset.sell);
+      const targetW = engine.weapons.find((w) => w.uid === uid);
+      const refund = engine.sellWeapon(uid);
       selectedSellUid = null;
+      if (refund > 0 && targetW) {
+        showToast(`已出售 ${WEAPONS[targetW.defId].name}·T${targetW.tier}，返还 +${refund} 金币`);
+      }
       renderShopOverlay();
     });
   });
@@ -1612,9 +1618,9 @@ function renderBlessingOverlay(): void {
 
   overlayRoot.innerHTML = `
     <div class="modal-card blessing-modal">
-      <div class="topbar" style="padding-bottom:8px;">
+      <div class="modal-header">
         <div>
-          <div class="brand-title" style="font-size:24px;">星辰宝箱 · 金色祝福</div>
+          <div class="brand-title" style="font-size:22px;">星辰宝箱 · 金色祝福</div>
           <div class="brand-code">ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项</div>
         </div>
         ${
@@ -1681,7 +1687,7 @@ function renderPauseOverlay(): void {
 
   overlayRoot.innerHTML = `
     <div class="modal-card">
-      <div class="topbar" style="padding-bottom:8px;">
+      <div class="modal-header">
         <div>
           <div class="brand-title" style="font-size:22px;">战斗暂停</div>
           <div class="brand-code">${engine.getActiveHero().name} · ${engine.getActiveSkin().name} · 最高连击 ${engine.maxCombo}</div>

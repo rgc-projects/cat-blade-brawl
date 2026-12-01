@@ -1062,18 +1062,44 @@ body {
 }
 
 .shop-card-art {
-  height: 134px;
+  height: 98px;
   display: flex;
   align-items: center;
   justify-content: center;
   position: relative;
+  flex-shrink: 0;
   background: radial-gradient(circle at 50% 52%, rgba(36, 54, 96, 0.58), transparent 74%);
 }
 
 .shop-weapon-canvas {
-  width: 148px;
-  height: 98px;
+  width: 132px;
+  height: 86px;
   display: block;
+}
+
+.weapon-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px 6px;
+  margin-top: 2px;
+}
+
+.wstat-cell {
+  background: rgba(9, 14, 28, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 4px;
+  padding: 3px 6px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.wstat-cell strong {
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
 }
 
 .shop-card-desc {
@@ -1252,7 +1278,7 @@ body {
 
 .rack-slot {
   position: relative;
-  height: 92px;
+  height: 96px;
   border-radius: 7px;
   background: rgba(15, 23, 44, 0.9);
   border: 1.5px solid rgba(148, 163, 184, 0.28);
@@ -1260,8 +1286,20 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 5px 4px 6px;
+  padding: 5px 5px 5px;
   overflow: hidden;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+}
+
+.rack-slot:not(.empty):hover {
+  border-color: var(--cyan);
+  transform: translateY(-1px);
+}
+
+.rack-slot.picked {
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.45);
+  background: rgba(251, 191, 36, 0.12);
 }
 
 .rack-slot.empty {
@@ -1272,12 +1310,14 @@ body {
   color: #475569;
   font-size: 11px;
   font-weight: 700;
+  cursor: default;
 }
 
 .rack-weapon-canvas {
-  width: 78px;
-  height: 46px;
+  width: 72px;
+  height: 38px;
   display: block;
+  flex-shrink: 0;
 }
 
 .rack-weapon-name {
@@ -1287,57 +1327,71 @@ body {
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  line-height: 1.2;
 }
 
 .rack-sell-btn {
   width: 100%;
+  min-height: 22px;
   border: none;
   border-radius: 4px;
-  background: rgba(244, 63, 94, 0.16);
-  color: #fda4af;
-  font-size: 10px;
+  background: rgba(244, 63, 94, 0.22);
+  color: #fecdd3;
+  font-size: 10.5px;
   font-weight: 800;
-  padding: 2px 0;
+  padding: 3px 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 3px;
   cursor: pointer;
   font-family: inherit;
+  position: relative;
+  z-index: 3;
+  flex-shrink: 0;
   transition: background 0.12s ease, color 0.12s ease;
 }
 
 .rack-sell-btn:hover {
-  background: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.6);
   color: #ffffff;
 }
 
-/* 右侧战术侧栏（精简羁绊 + 整齐双列属性表 + 开战大按钮） */
+/* 右侧战术侧栏（精简羁绊 + 整齐双列属性表 + 开战大按钮，防垂直溢出） */
 .armory-side {
   background: linear-gradient(180deg, rgba(14, 21, 44, 0.94), rgba(9, 13, 28, 0.96));
   border: 1px solid rgba(56, 189, 248, 0.28);
   clip-path: var(--cut-md);
-  padding: 14px;
+  padding: 12px 13px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .side-section-title {
   font-family: var(--font-mono);
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 800;
   letter-spacing: 1.2px;
   color: #64748b;
   text-transform: uppercase;
-  margin-bottom: 6px;
+  margin-bottom: 5px;
 }
 
 .side-syn-list {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
+  max-height: 230px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.side-syn-list::-webkit-scrollbar {
+  display: none;
 }
 
 .side-syn-row {
@@ -1494,18 +1548,42 @@ body {
 }
 
 /* ============================================================================
-   4. 暂停 DPS 面板 & 结算面板
+   4. 暂停 DPS 面板、设置与合规弹窗、宝箱与结算面板（全端安全滚动防裁切）
    ============================================================================ */
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(4, 7, 16, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+  padding: 12px;
+}
+
+.modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+  flex-shrink: 0;
+}
+
 .modal-card {
   width: min(640px, 94%);
+  max-height: calc(100% - 20px);
+  overflow-y: auto;
+  touch-action: pan-y;
   background: linear-gradient(170deg, rgba(15, 23, 46, 0.97), rgba(8, 12, 26, 0.98));
   border: 1.5px solid rgba(56, 189, 248, 0.45);
   clip-path: var(--cut-md);
-  padding: 22px 26px;
+  padding: 20px 24px;
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.8);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .dps-list {
@@ -2015,9 +2093,22 @@ body {
 .shop-card-compact-stat,
 .rack-tier-badge,
 .rack-empty-plus,
-.shop-wave-chip,
-.mob-sell-bar {
+.shop-wave-chip {
   display: none;
+}
+
+/* 全端统一出售确认条（桌面 / 横屏 / 竖屏点任意武器格均弹出，确保 100% 可出售且防误触） */
+.mob-sell-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: rgba(244, 63, 94, 0.16);
+  border: 1px solid rgba(244, 63, 94, 0.48);
+  font-size: 12px;
+  color: #f8fafc;
 }
 
 .mob-stats-backdrop {
@@ -2663,6 +2754,28 @@ body {
     gap: 8px;
   }
 
+  .subpage-back-dock {
+    display: none;
+  }
+
+  .codex-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .codex-subtabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+  }
+
+  .codex-subtabs .nav-tab {
+    justify-content: center;
+    padding: 6px 4px;
+    font-size: 11px;
+  }
+
   .blessing-grid {
     grid-template-columns: 1fr;
     gap: 10px;
@@ -2948,47 +3061,142 @@ body {
     font-size: 10px;
   }
 
-  /* 横屏黑市军械库紧凑布局 */
+  /* 横屏黑市军械库清爽一屏布局（绝不垂直溢出，所有 4 卡+6 槽+侧栏一屏收齐） */
+  .shop-shell .ftue-shop-strip,
+  .shop-card-desc,
+  .weapon-delta-full,
+  .side-syn-tip {
+    display: none;
+  }
+
+  .shop-card-compact-stat {
+    display: flex;
+    justify-content: space-between;
+    font-size: 10px;
+    color: #94a3b8;
+  }
+
+  .shop-card-compact-stat strong {
+    color: #f8fafc;
+    font-family: var(--font-mono);
+  }
+
   .armory-layout {
-    grid-template-columns: 1fr 216px;
-    gap: 10px;
+    grid-template-columns: 1fr 204px;
+    gap: 8px;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .armory-main {
+    gap: 6px;
+    min-height: 0;
   }
 
   .armory-cards {
     grid-template-columns: repeat(4, 1fr);
-    gap: 7px;
+    gap: 6px;
+    min-height: 0;
   }
 
   .shop-card-art {
-    height: 62px;
+    height: 48px;
   }
 
   .shop-weapon-canvas {
-    max-height: 56px;
+    max-height: 44px;
     width: auto;
+  }
+
+  .shop-item-emblem {
+    width: 34px;
+    height: 34px;
   }
 
   .shop-card-body {
-    padding: 6px 8px;
-    gap: 4px;
+    padding: 4px 6px;
+    gap: 3px;
   }
 
-  .shop-card-desc {
-    display: none;
-  }
-
-  .shop-buy-btn {
-    padding: 7px 6px;
+  .shop-card-title {
     font-size: 11.5px;
   }
 
+  .tag-pill {
+    font-size: 9px;
+    padding: 1px 4px;
+  }
+
+  .delta-row {
+    font-size: 10px;
+  }
+
+  .shop-buy-btn {
+    padding: 5px 4px;
+    font-size: 11px;
+  }
+
   .rack-box {
-    padding: 6px 8px;
+    padding: 5px 7px;
+    flex-shrink: 0;
+  }
+
+  .rack-header {
+    margin-bottom: 4px;
+    font-size: 10.5px;
+  }
+
+  .rack-slots {
+    gap: 5px;
+  }
+
+  .rack-slot {
+    height: 66px;
+    padding: 3px 3px 4px;
   }
 
   .rack-weapon-canvas {
-    height: 30px;
-    width: auto;
+    width: 48px;
+    height: 24px;
+  }
+
+  .rack-weapon-name {
+    font-size: 9.5px;
+  }
+
+  .rack-sell-btn {
+    min-height: 18px;
+    font-size: 9.5px;
+    padding: 1px 0;
+  }
+
+  .armory-side {
+    padding: 8px;
+    gap: 6px;
+  }
+
+  .side-syn-list {
+    max-height: 110px;
+    gap: 3px;
+  }
+
+  .side-syn-row {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+
+  .stats-grid {
+    gap: 4px;
+  }
+
+  .stat-cell {
+    padding: 3px 5px;
+    font-size: 10px;
+  }
+
+  #btn-next-wave {
+    padding: 8px 10px !important;
+    font-size: 13px !important;
   }
 
   /* 横屏战斗 HUD 紧凑锚定 */
