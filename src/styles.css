@@ -718,18 +718,19 @@ body {
 .roster-grid {
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
+  gap: 9px;
   flex: 1;
+  min-height: 0;
 }
 
 .roster-card {
   background: linear-gradient(155deg, rgba(17, 25, 48, 0.9), rgba(10, 15, 30, 0.95));
   border: 1.5px solid rgba(148, 163, 184, 0.24);
   clip-path: var(--cut-md);
-  padding: 12px 14px;
+  padding: 8px 11px;
   display: grid;
-  grid-template-columns: 96px 1fr;
-  gap: 12px;
+  grid-template-columns: 74px 1fr;
+  gap: 10px;
   align-items: center;
   cursor: pointer;
   transition: border-color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
@@ -752,8 +753,8 @@ body {
 }
 
 .roster-thumb {
-  width: 96px;
-  height: 92px;
+  width: 74px;
+  height: 70px;
   border-radius: 6px;
   background: radial-gradient(circle at 50% 58%, rgba(30, 41, 59, 0.85), rgba(8, 12, 24, 0.65));
   display: block;
@@ -1599,6 +1600,98 @@ body {
   padding: 5px 8px;
   border-radius: 4px;
   background: rgba(15, 23, 42, 0.85);
+}
+
+/* ============================================================================
+   图鉴系统 + 设置弹窗 + 全局 Toast 提示
+   ============================================================================ */
+.codex-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.codex-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  align-content: start;
+}
+
+.codex-card {
+  background: rgba(14, 21, 42, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  clip-path: var(--cut-sm);
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.codex-card.undiscovered {
+  opacity: 0.42;
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.codex-title {
+  font-size: 13px;
+  font-weight: 900;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.codex-desc {
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(10, 15, 30, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.health-notice {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.5;
+  text-align: center;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.toast-banner {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: rgba(12, 20, 42, 0.96);
+  border: 1.5px solid var(--cyan-bright);
+  clip-path: var(--cut-sm);
+  padding: 8px 18px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.toast-banner.warn {
+  border-color: var(--gold);
+  color: var(--gold-bright);
 }
 
 /* ============================================================================

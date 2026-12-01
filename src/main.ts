@@ -1,13 +1,14 @@
 import './styles.css';
 
-import { ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPONS } from '@core/catalog';
-import { CHAPTER_LIST, CHAPTERS } from '@core/chapters';
+import { ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPON_LIST, WEAPONS } from '@core/catalog';
+import { BLESSINGS, CHAPTER_LIST, CHAPTERS } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
 import { ChapterId, HeroId, ItemDef, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
-import { DAILY_HERO_TRIAL_LIMIT, progressStore, RunUnlockResult } from '@platform/ProgressStore';
+import { DAILY_HERO_TRIAL_LIMIT, progressStore, QualityMode, RunUnlockResult } from '@platform/ProgressStore';
+import { HEALTH_GAME_NOTICE, tapPlatform } from '@platform/TapPlatform';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
@@ -47,10 +48,35 @@ const sound = new SoundEngine();
 const joystick = new TouchJoystick(stageRoot, () => engine.phase === 'combat' && !engine.paused);
 
 engine.onSound = (ev) => sound.play(ev);
+engine.onDiscover = (kind, id) => progressStore.recordDiscovery(kind, id);
 adManager.setHooks({
   onBeforeShow: () => sound.setAdMuted(true),
   onAfterClose: () => sound.setAdMuted(false),
 });
+
+function applyQualityMode(mode: QualityMode): void {
+  progressStore.setQualityMode(mode);
+  engine.ecoMode = mode === 'eco';
+  renderer.resizeDpr(mode === 'eco');
+}
+applyQualityMode(progressStore.getQualityMode());
+
+let toastTimer: number | null = null;
+function showToast(msg: string, warn = false): void {
+  let el = stageRoot.querySelector<HTMLDivElement>('.toast-banner');
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'toast-banner';
+    stageRoot.appendChild(el);
+  }
+  el.textContent = msg;
+  el.classList.toggle('warn', warn);
+  el.classList.remove('hidden');
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    el?.classList.add('hidden');
+  }, 2400);
+}
 
 const keys = new Set<string>();
 const input: InputState = {
@@ -61,8 +87,12 @@ const input: InputState = {
   manualAim: false,
 };
 
-type LobbyTab = 'heroes' | 'talents' | 'quests';
+type LobbyTab = 'heroes' | 'talents' | 'quests' | 'codex';
+type CodexSubTab = 'weapons' | 'enemies' | 'blessings';
 let lobbyTab: LobbyTab = 'heroes';
+let codexSubTab: CodexSubTab = 'weapons';
+let settingsOpen = false;
+let confirmResetPending = false;
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
 let selectedChapterId: ChapterId = progressStore.getSelectedChapterId();
@@ -430,23 +460,23 @@ function renderLobbyOverlay(): void {
 
     return `
       <div class="roster-card ${isSelected ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-select-hero="${hero.id}">
-        <canvas class="roster-thumb" data-portrait-hero="${hero.id}" data-portrait-skin="${displaySkin}" data-portrait-scale="1.15" data-w="96" data-h="92"></canvas>
+        <canvas class="roster-thumb" data-portrait-hero="${hero.id}" data-portrait-skin="${displaySkin}" data-portrait-scale="0.92" data-w="74" data-h="70"></canvas>
         <div class="roster-info">
           <div class="roster-head">
-            <span class="roster-name">${hero.name}</span>
+            <span class="roster-name" style="font-size:14.5px;">${hero.name}</span>
             <span class="roster-status ${unlocked ? '' : 'locked'}">
-              ${unlocked ? `${ICONS.check(12)} 已拥有` : `${ICONS.lock(11)} 未解锁`}
+              ${unlocked ? `${ICONS.check(11)} 已拥有` : `${ICONS.lock(11)} 未解锁`}
             </span>
           </div>
           <div class="roster-chips">
             <span class="stat-chip" style="color:#fef08a;border-color:rgba(251,191,36,0.35)">${hero.skill.name}</span>
-            ${hero.statBadges.slice(0, 2).map((b) => `<span class="stat-chip">${b}</span>`).join('')}
+            ${hero.statBadges.slice(0, 1).map((b) => `<span class="stat-chip">${b}</span>`).join('')}
           </div>
           ${
             unlocked
-              ? `<div style="font-size:11px;color:#7dd3fc;">${hero.tagline}</div>`
+              ? `<div style="font-size:10.5px;color:#7dd3fc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${hero.tagline}</div>`
               : `
-                <div class="prog-row"><span>${info.statusText}</span><span>${Math.round(info.ratio * 100)}%</span></div>
+                <div class="prog-row" style="font-size:10px;"><span>${info.statusText}</span><span>${Math.round(info.ratio * 100)}%</span></div>
                 <div class="prog-track"><div class="prog-fill" style="width:${Math.round(info.ratio * 100)}%"></div></div>
               `
           }
@@ -564,6 +594,59 @@ function renderLobbyOverlay(): void {
           .join('')
       : `<div style="font-size:12px;color:#64748b;">暂无无尽突围记录（通关第 1 章后即可解锁无尽模式冲榜）</div>`;
 
+  const codexWeaponsCount = snap.codex.weapons.length;
+  const codexEnemyKeys = Object.keys(ENEMIES).filter((k) => k !== 'boss');
+  const codexEnemiesCount = codexEnemyKeys.filter((k) => snap.codex.enemies.includes(k)).length;
+  const codexBlessingsCount = snap.codex.blessings.length;
+  const codexTotalDiscovered = codexWeaponsCount + codexEnemiesCount + codexBlessingsCount;
+  const codexTotalAll = WEAPON_LIST.length + codexEnemyKeys.length + BLESSINGS.length;
+
+  const codexCardsHtml =
+    codexSubTab === 'weapons'
+      ? WEAPON_LIST.map((w) => {
+          const seen = snap.codex.weapons.includes(w.id);
+          return `
+            <div class="codex-card ${seen ? '' : 'undiscovered'}">
+              <div style="height:56px;display:flex;align-items:center;justify-content:center;">
+                <canvas data-weapon-thumb="${w.id}" data-weapon-tier="2" data-w="94" data-h="54"></canvas>
+              </div>
+              <div class="codex-title" style="color:${seen ? w.color : '#64748b'}">
+                <span>${seen ? w.name : '???'}</span>
+                <span style="font-size:10px;">伤害 ${w.baseDamage}</span>
+              </div>
+              <div class="codex-desc">${seen ? w.description : '在黑市购买或装备后解锁收录'}</div>
+            </div>
+          `;
+        }).join('')
+      : codexSubTab === 'enemies'
+        ? codexEnemyKeys
+            .map((k) => {
+              const def = ENEMIES[k as keyof typeof ENEMIES];
+              const seen = snap.codex.enemies.includes(k);
+              return `
+                <div class="codex-card ${seen ? '' : 'undiscovered'}">
+                  <div class="codex-title" style="color:${seen ? def.color : '#64748b'}">
+                    <span>${seen ? def.name : '未知妖灵'}</span>
+                    <span style="font-size:10px;color:${def.isBoss ? '#fbbf24' : '#94a3b8'}">${def.isBoss ? 'BOSS' : '普通'}</span>
+                  </div>
+                  <div class="codex-desc">生命 ${def.baseHp} · 攻击 ${def.damage} · 赏金 ${def.goldDrop}</div>
+                </div>
+              `;
+            })
+            .join('')
+        : BLESSINGS.map((b) => {
+            const seen = snap.codex.blessings.includes(b.id);
+            return `
+              <div class="codex-card ${seen ? '' : 'undiscovered'}" style="border-color:${seen ? b.color : 'rgba(148,163,184,0.18)'}">
+                <div class="codex-title" style="color:${seen ? b.color : '#64748b'}">
+                  <span>${seen ? b.name : '未知祝福'}</span>
+                  <span style="font-size:10px;">${b.tag}</span>
+                </div>
+                <div class="codex-desc">${seen ? b.description : '击败金冠精英拾取星辰宝箱后解锁'}</div>
+              </div>
+            `;
+          }).join('');
+
   const mainContentHtml =
     lobbyTab === 'heroes'
       ? `
@@ -612,20 +695,70 @@ function renderLobbyOverlay(): void {
             <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
           </div>
         `
-        : `
-          <div class="quest-list">${questsHtml}</div>
-          <div class="lb-panel">
-            <div class="side-section-title" style="margin-bottom:2px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
-            ${endlessLbHtml}
+        : lobbyTab === 'codex'
+          ? `
+            <div class="codex-bar">
+              <div class="nav-tabs">
+                <button class="nav-tab ${codexSubTab === 'weapons' ? 'active' : ''}" type="button" data-codex-tab="weapons">武器 (${codexWeaponsCount}/${WEAPON_LIST.length})</button>
+                <button class="nav-tab ${codexSubTab === 'enemies' ? 'active' : ''}" type="button" data-codex-tab="enemies">妖灵 (${codexEnemiesCount}/${codexEnemyKeys.length})</button>
+                <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">金色祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
+              </div>
+              <span class="pill">总图鉴进度 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
+            </div>
+            <div class="codex-grid">${codexCardsHtml}</div>
+          `
+          : `
+            <div class="quest-list">${questsHtml}</div>
+            <div class="lb-panel">
+              <div class="side-section-title" style="margin-bottom:2px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
+              ${endlessLbHtml}
+            </div>
+            <div class="launch-dock">
+              <div class="launch-hint">每日悬赏按自然日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
+              <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
+            </div>
+          `;
+
+  const settingsModalHtml = settingsOpen
+    ? `
+      <div style="position:absolute;inset:0;background:rgba(4,7,16,0.78);display:flex;align-items:center;justify-content:center;z-index:40;">
+        <div class="modal-card" style="width:min(460px,92%);">
+          <div class="topbar" style="padding-bottom:8px;">
+            <div class="brand-title" style="font-size:20px;">游戏设置与合规</div>
+            <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
           </div>
-          <div class="launch-dock">
-            <div class="launch-hint">每日悬赏按自然日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
-            <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
+          <div class="setting-row">
+            <span>画面表现档位（低端机推荐省电）</span>
+            <button id="btn-toggle-quality" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;">
+              ${snap.qualityMode === 'eco' ? '省电流畅 (60fps)' : '高特效画质'}
+            </button>
           </div>
-        `;
+          <div class="setting-row">
+            <span>背景音乐（动态电子国风合成）</span>
+            <button id="btn-setting-bgm" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">
+              ${sound.isBgmEnabled() ? '已开启' : '已关闭'}
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>战斗与交互音效</span>
+            <button id="btn-setting-sfx" class="btn btn-ghost" style="padding:6px 12px;font-size:12px;">
+              ${sound.isMuted() ? '已静音' : '已开启'}
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>本地进度存档（${tapPlatform.isMiniGameEnv() ? 'TapTap 小游戏' : 'Web 本地'}）</span>
+            <button id="btn-reset-save" class="btn ${confirmResetPending ? 'btn-primary' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
+              ${confirmResetPending ? '再次点击确认清空' : '重置存档'}
+            </button>
+          </div>
+          <div class="health-notice">${HEALTH_GAME_NOTICE}</div>
+        </div>
+      </div>
+    `
+    : '';
 
   overlayRoot.innerHTML = `
-    <div class="screen-shell">
+    <div class="screen-shell" style="position:relative;">
       <div class="topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
@@ -636,22 +769,81 @@ function renderLobbyOverlay(): void {
           <button class="nav-tab ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(14)} 英雄出战</button>
           <button class="nav-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(14)} 星魂天赋</button>
           <button class="nav-tab ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
-            ${ICONS.scroll(14)} 悬赏与榜单${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
+            ${ICONS.scroll(14)} 悬赏榜单${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
           </button>
+          <button class="nav-tab ${lobbyTab === 'codex' ? 'active' : ''}" type="button" data-lobby-tab="codex">${ICONS.book(14)} 图鉴</button>
         </div>
 
         <div class="topbar-right">
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
           <span class="pill gold-pill">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
+          <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置">${ICONS.settings(14)}</button>
         </div>
       </div>
 
       ${mainContentHtml}
+      ${settingsModalHtml}
     </div>
   `;
 
   if (lobbyTab === 'heroes') bindPortraitCanvases();
   else portraitTargets = [];
+  if (lobbyTab === 'codex' && codexSubTab === 'weapons') paintWeaponThumbs(overlayRoot);
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      codexSubTab = btn.dataset.codexTab as CodexSubTab;
+      renderLobbyOverlay();
+    });
+  });
+
+  document.getElementById('btn-open-settings')?.addEventListener('click', () => {
+    settingsOpen = true;
+    confirmResetPending = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-settings')?.addEventListener('click', () => {
+    settingsOpen = false;
+    confirmResetPending = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-toggle-quality')?.addEventListener('click', () => {
+    const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
+    applyQualityMode(next);
+    showToast(next === 'eco' ? '已切换至省电流畅模式 (60fps)' : '已切换至高特效画质');
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-setting-bgm')?.addEventListener('click', () => {
+    sound.toggleBgm();
+    syncTopHudButtons();
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-setting-sfx')?.addEventListener('click', () => {
+    sound.toggleMute();
+    syncTopHudButtons();
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-reset-save')?.addEventListener('click', () => {
+    if (!confirmResetPending) {
+      confirmResetPending = true;
+      renderLobbyOverlay();
+      return;
+    }
+    progressStore.resetAllProgress();
+    inspectedHeroId = 'star_cat';
+    inspectedSkinId = HEROES.star_cat.defaultSkinId;
+    selectedChapterId = 'bamboo';
+    selectedEndless = false;
+    settingsOpen = false;
+    confirmResetPending = false;
+    showToast('已重置本地存档，回到初始星刃猫侠！');
+    renderLobbyOverlay();
+  });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lobby-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -917,8 +1109,8 @@ function renderShopOverlay(): void {
           <button id="btn-reroll-gold" class="btn btn-ghost" style="padding:8px 14px;" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
             ${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost}
           </button>
-          <button id="btn-reroll-ad" class="btn btn-ad" style="padding:8px 14px;">
-            ${ICONS.play(12)} 免费刷新
+          <button id="btn-reroll-ad" class="btn btn-ad" style="padding:8px 14px;" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
+            ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
           </button>
         </div>
       </div>
@@ -992,7 +1184,11 @@ function renderShopOverlay(): void {
 
   document.getElementById('btn-reroll-ad')?.addEventListener('click', async () => {
     const ok = await adManager.showRewardedVideo('shop_refresh');
-    if (ok && engine.rerollShop(true)) renderShopOverlay();
+    if (!ok) {
+      showToast('激励视频暂未就绪，请稍后再试', true);
+      return;
+    }
+    if (engine.rerollShop(true)) renderShopOverlay();
   });
 
   document.getElementById('btn-next-wave')?.addEventListener('click', () => {
@@ -1178,6 +1374,9 @@ function renderOverlay(): void {
         heroName: engine.getActiveHero().name,
       },
     );
+    if (engine.endlessMode) {
+      tapPlatform.submitEndlessScore(engine.waveIndex + 1, engine.totalKills);
+    }
   }
   const snap = progressStore.getSnapshot();
   const unlockedLabels = [

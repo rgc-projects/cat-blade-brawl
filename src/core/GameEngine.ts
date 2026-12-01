@@ -104,6 +104,10 @@ export class GameEngine {
   public playerBodyLean = 0;
   public playerDashTimer = 0;
   public playerSpeedBoostTimer = 0;
+  public playerOverdriveTimer = 0;
+  public ecoMode = false;
+  public shopFreeRerollsUsed = 0;
+  public readonly maxFreeRerollsPerWave = 2;
   /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
   public playerAttackPhase: 'none' | 'windup' | 'strike' = 'none';
   public playerAttackAnim = 0;
@@ -137,8 +141,9 @@ export class GameEngine {
   public hitstopTimer = 0;
   public elapsedSec = 0;
 
-  // 音效回调（由表现层注入，内核无音频 API 依赖）
+  // 音效 & 图鉴发现回调（由表现层注入，内核无 DOM/音频依赖）
   public onSound?: (event: SoundEvent) => void;
+  public onDiscover?: (kind: 'weapon' | 'enemy' | 'blessing', id: string) => void;
 
   private prevWalkSin = 0;
   private spawnTimer = 0;
@@ -220,7 +225,8 @@ export class GameEngine {
     const swiftLv = this.getSynergyLevel('swift');
     const gunBonus = isRanged && gunLv >= 4 ? 0.2 : 0;
     const swiftBonus = swiftLv >= 6 ? (this.getEffectiveMoveSpeed() * 0.25) / 235 : 0;
-    return Math.max(0.35, this.stats.attackSpeedMult + gunBonus + swiftBonus);
+    const overdriveBonus = this.playerOverdriveTimer > 0 ? 0.55 : 0;
+    return Math.max(0.35, this.stats.attackSpeedMult + gunBonus + swiftBonus + overdriveBonus);
   }
 
   public getEffectiveSkillCooldown(): number {
@@ -345,6 +351,8 @@ export class GameEngine {
     this.maxCombo = 0;
     this.skillDamageDealt = 0;
     this.playerSpeedBoostTimer = 0;
+    this.playerOverdriveTimer = 0;
+    this.shopFreeRerollsUsed = 0;
     this.playerHp = this.stats.maxHp;
 
     // 按当前出战英雄装配初始武器（允许双持同名 1 阶武器，如赤焰狐忍的双匕首）
@@ -457,6 +465,7 @@ export class GameEngine {
     if (idx < 0) return false;
     const chosen = this.pendingBlessings.splice(idx, 1)[0];
     this.ownedBlessings.push(chosen.id);
+    this.onDiscover?.('blessing', chosen.id);
     this.applyBlessingEffects(chosen);
     this.blessingPicksRemaining -= 1;
     this.onSound?.('buy');
@@ -540,6 +549,7 @@ export class GameEngine {
       damageDealt: 0,
       shotsFired: 0,
     });
+    this.onDiscover?.('weapon', defId);
     return 'equipped';
   }
 
@@ -617,7 +627,10 @@ export class GameEngine {
 
   public rerollShop(freeViaAd = false): boolean {
     if (this.phase !== 'shop') return false;
-    if (!freeViaAd) {
+    if (freeViaAd) {
+      if (this.shopFreeRerollsUsed >= this.maxFreeRerollsPerWave) return false;
+      this.shopFreeRerollsUsed += 1;
+    } else {
       if (this.gold < this.shopRerollCost) return false;
       this.gold -= this.shopRerollCost;
       this.shopRerollCost += 3;
@@ -760,6 +773,85 @@ export class GameEngine {
       }
     }
     const skillKind = hero.skill.kind;
+
+    if (skillKind === 'frost_nova') {
+      // ❄️ 绝对零度：210px 冰晶新星爆裂 + 全场命中敌人冰冻减速 65%（持续 2.4 秒）
+      const cx = this.playerX;
+      const cy = this.playerY;
+      const radius = 210 * skillScale;
+      this.playerDashTimer = 0.25;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.38);
+
+      this.emitRing(cx, cy, primaryCol, radius);
+      this.emitRing(cx, cy, secondaryCol, radius * 0.65);
+      this.slashBursts.push({
+        x: cx,
+        y: cy,
+        angle: this.elapsedSec,
+        radius: radius * 0.88,
+        spread: Math.PI * 1.96,
+        color: primaryCol,
+        life: 0.28,
+        maxLife: 0.28,
+      });
+      this.spawnBurstParticles(cx, cy, secondaryCol, 18);
+
+      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult * skillScale);
+      let hitAny = false;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.hypot(e.x - cx, e.y - cy) < radius + e.radius) {
+          hitAny = true;
+          e.slowTimer = Math.max(e.slowTimer ?? 0, 2.4);
+          this.damageEnemy(e, dmg, true, cx, cy, 190, 'skill');
+        }
+      }
+      this.hitstopTimer = hitAny ? 0.036 : 0;
+      this.triggerShake(0.18, hitAny ? 6 : 3);
+      this.onSound?.('merge');
+      return true;
+    }
+
+    if (skillKind === 'bullet_barrage') {
+      // 🔫 弹幕过载：向四周齐射 12 发穿透星弹 + 2 秒攻速超频 (+55%)
+      const cx = this.playerX;
+      const cy = this.playerY;
+      this.playerDashTimer = 0.22;
+      this.playerOverdriveTimer = 2.0;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.25);
+
+      const shotCount = arcaneLv >= 4 ? 16 : 12;
+      const baseDmg = Math.round((20 + this.waveIndex * 6) * this.stats.damageMult * skillScale);
+      for (let k = 0; k < shotCount; k++) {
+        const a = (k / shotCount) * Math.PI * 2 + this.elapsedSec * 0.6;
+        const spd = 620;
+        this.projectiles.push({
+          id: this.nextId++,
+          fromEnemy: false,
+          x: cx + Math.cos(a) * 18,
+          y: cy + Math.sin(a) * 18,
+          prevX: cx,
+          prevY: cy,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          angle: a,
+          damage: baseDmg,
+          radius: 6,
+          color: k % 2 === 0 ? primaryCol : secondaryCol,
+          pierceLeft: 2 + this.stats.bonusPierce,
+          hitIds: new Set(),
+          lifeSec: 0.72,
+          knockback: 140,
+          critChance: 0.25 + this.getEffectiveCritBonus(),
+          shape: 'bolt',
+        });
+      }
+      this.emitRing(cx, cy, primaryCol, 110);
+      this.spawnBurstParticles(cx, cy, secondaryCol, 14);
+      this.triggerShake(0.14, 4.5);
+      this.onSound?.('shotgun');
+      return true;
+    }
 
     if (skillKind === 'flame_whirlwind') {
       // 🔥 烈焰旋风斩：360° 双环烈焰斩 + 疾风移速爆发
@@ -961,6 +1053,7 @@ export class GameEngine {
     if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
     if (this.playerSpeedBoostTimer > 0) this.playerSpeedBoostTimer = Math.max(0, this.playerSpeedBoostTimer - dt);
+    if (this.playerOverdriveTimer > 0) this.playerOverdriveTimer = Math.max(0, this.playerOverdriveTimer - dt);
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer <= 0) this.comboCount = 0;
@@ -1147,6 +1240,7 @@ export class GameEngine {
       isElite,
     };
     this.enemies.push(enemy);
+    this.onDiscover?.('enemy', kind);
     return enemy;
   }
 
@@ -1561,6 +1655,7 @@ export class GameEngine {
       if (e.flashTimer > 0) e.flashTimer = Math.max(0, e.flashTimer - dt);
       if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt * 6.5);
       if (e.attackSwing > 0) e.attackSwing = Math.max(0, e.attackSwing - dt * 4.5);
+      if (e.slowTimer && e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
 
       const dx = this.playerX - e.x;
       const dy = this.playerY - e.y;
@@ -1569,8 +1664,9 @@ export class GameEngine {
       const ny = dy / dist;
       if (Math.abs(dx) > 4) e.facingX = dx > 0 ? 1 : -1;
 
-      // 分物种智能动作状态机
-      let moveSpeed = e.speed;
+      // 分物种智能动作状态机（冰冻减速期间移动速度降至 35%）
+      const slowFactor = e.slowTimer && e.slowTimer > 0 ? 0.35 : 1;
+      let moveSpeed = e.speed * slowFactor;
       if (e.kind === 'wolf') {
         e.aiTimer -= dt;
         if (e.aiState === 'chase' && e.aiTimer <= 0 && dist < 290) {
@@ -2227,6 +2323,7 @@ export class GameEngine {
 
     this.gold += 14 + this.waveIndex * 4 + this.stats.waveBonusGold;
     this.shopRerollCost = 6;
+    this.shopFreeRerollsUsed = 0;
     this.generateShopOffers(true);
     this.phase = 'shop';
   }
@@ -2301,8 +2398,10 @@ export class GameEngine {
   }
 
   private spawnBurstParticles(x: number, y: number, color: string, count: number): void {
-    if (this.particles.length > 280) return;
-    for (let i = 0; i < count; i++) {
+    const cap = this.ecoMode ? 110 : 280;
+    const actualCount = this.ecoMode ? Math.max(2, Math.ceil(count * 0.45)) : count;
+    if (this.particles.length > cap) return;
+    for (let i = 0; i < actualCount; i++) {
       const a = this.rng() * Math.PI * 2;
       const spd = 60 + this.rng() * 170;
       this.particles.push({

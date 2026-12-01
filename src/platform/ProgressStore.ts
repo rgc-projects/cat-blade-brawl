@@ -35,6 +35,14 @@ export interface DailyProgressState {
   trialsUsedToday: number;
 }
 
+export type QualityMode = 'high' | 'eco';
+
+export interface CodexDiscoveryState {
+  weapons: string[];
+  enemies: string[];
+  blessings: string[];
+}
+
 export interface ProgressSnapshot {
   version: number;
   selectedHeroId: HeroId;
@@ -53,6 +61,8 @@ export interface ProgressSnapshot {
   clearedChapters: ChapterId[];
   bestEndlessWave: number;
   endlessRecords: EndlessRecord[];
+  qualityMode: QualityMode;
+  codex: CodexDiscoveryState;
 }
 
 export interface UnlockProgressInfo {
@@ -151,13 +161,15 @@ function createFreshDaily(dateKey: string): DailyProgressState {
 
 function createInitialSnapshot(dateKey: string): ProgressSnapshot {
   return {
-    version: 2,
+    version: 4,
     selectedHeroId: 'star_cat',
     selectedSkinByHero: {
       star_cat: HEROES.star_cat.defaultSkinId,
       flame_fox: HEROES.flame_fox.defaultSkinId,
       mecha_cat: HEROES.mecha_cat.defaultSkinId,
       shadow_king: HEROES.shadow_king.defaultSkinId,
+      frost_blade: HEROES.frost_blade.defaultSkinId,
+      cyber_rabbit: HEROES.cyber_rabbit.defaultSkinId,
     },
     unlockedHeroIds: ['star_cat'],
     unlockedSkinIds: HERO_SKINS.filter((s) => s.unlock.free).map((s) => s.id),
@@ -173,6 +185,12 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     clearedChapters: [],
     bestEndlessWave: 0,
     endlessRecords: [],
+    qualityMode: 'high',
+    codex: {
+      weapons: ['katana', 'crossbow'],
+      enemies: [],
+      blessings: [],
+    },
   };
 }
 
@@ -268,8 +286,17 @@ export class ProgressStore {
         ? parsed.endlessRecords.slice(0, 8)
         : [];
 
+      const qualityMode: QualityMode = parsed.qualityMode === 'eco' ? 'eco' : 'high';
+      const codex: CodexDiscoveryState = {
+        weapons: Array.isArray(parsed.codex?.weapons)
+          ? Array.from(new Set(['katana', 'crossbow', ...parsed.codex.weapons]))
+          : ['katana', 'crossbow'],
+        enemies: Array.isArray(parsed.codex?.enemies) ? Array.from(new Set(parsed.codex.enemies)) : [],
+        blessings: Array.isArray(parsed.codex?.blessings) ? Array.from(new Set(parsed.codex.blessings)) : [],
+      };
+
       return {
-        version: 3,
+        version: 4,
         selectedHeroId,
         selectedSkinByHero,
         unlockedHeroIds: Array.from(unlockedHeroes),
@@ -286,6 +313,8 @@ export class ProgressStore {
         clearedChapters,
         bestEndlessWave: Math.max(0, Number(parsed.bestEndlessWave) || 0),
         endlessRecords,
+        qualityMode,
+        codex,
       };
     } catch {
       return base;
@@ -359,6 +388,35 @@ export class ProgressStore {
     this.data.selectedChapterId = chapterId;
     this.save();
     return true;
+  }
+
+  // ===== 图鉴收集 / 画质档位 / 重置存档 =====
+
+  public recordDiscovery(kind: 'weapon' | 'enemy' | 'blessing', id: string): boolean {
+    const list =
+      kind === 'weapon'
+        ? this.data.codex.weapons
+        : kind === 'enemy'
+          ? this.data.codex.enemies
+          : this.data.codex.blessings;
+    if (list.includes(id)) return false;
+    list.push(id);
+    this.save();
+    return true;
+  }
+
+  public getQualityMode(): QualityMode {
+    return this.data.qualityMode;
+  }
+
+  public setQualityMode(mode: QualityMode): void {
+    this.data.qualityMode = mode;
+    this.save();
+  }
+
+  public resetAllProgress(): void {
+    this.data = createInitialSnapshot(this.dateProvider());
+    this.save();
   }
 
   // ===== 星魂天赋树 =====

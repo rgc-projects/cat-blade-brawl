@@ -25,8 +25,8 @@ export class RigRenderer {
     this.resizeDpr();
   }
 
-  public resizeDpr(): void {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+  public resizeDpr(ecoMode = false): void {
+    const dpr = ecoMode ? 1 : Math.min(2, window.devicePixelRatio || 1);
     this.canvas.width = VIEW_W * dpr;
     this.canvas.height = VIEW_H * dpr;
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -499,7 +499,8 @@ export class RigRenderer {
     const def = ENEMIES[e.kind];
     const r = e.radius;
     const isHit = e.flashTimer > 0;
-    const bodyCol = isHit ? '#ffffff' : def.color;
+    const isSlowed = Boolean(e.slowTimer && e.slowTimer > 0);
+    const bodyCol = isHit ? '#ffffff' : isSlowed ? '#7dd3fc' : def.color;
 
     ctx.save();
     ctx.translate(e.x, e.y);
@@ -1500,11 +1501,12 @@ function drawHeroHoverRing(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // 赤焰狐忍：4 颗环绕狐火珠；影皇灵猫：4 颗环绕星芒菱形
-    if (heroId === 'flame_fox' || heroId === 'shadow_king') {
+    // 赤焰狐忍：4 颗环绕狐火珠；影皇灵猫：4 颗星芒；霜月剑猫：6 枚冰晶节点
+    if (heroId === 'flame_fox' || heroId === 'shadow_king' || heroId === 'frost_blade') {
+      const orbCount = heroId === 'frost_blade' ? 6 : 4;
       ctx.fillStyle = pal.skillSecondary;
-      for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI) / 2;
+      for (let i = 0; i < orbCount; i++) {
+        const a = (i * Math.PI * 2) / orbCount;
         const ox = Math.cos(a) * 32;
         const oy = Math.sin(a) * 32;
         ctx.beginPath();
@@ -1584,8 +1586,18 @@ function drawHeroTail(
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = 1;
     ctx.stroke();
+  } else if (heroId === 'cyber_rabbit') {
+    // 星穹双枪兔：蓬松发光绒球能量尾
+    const bob = Math.sin(t * (moving ? 14 : 6)) * 2.5;
+    ctx.fillStyle = pal.tail;
+    ctx.beginPath();
+    ctx.arc(bodyX - facing * 13, bodyY + 6 + bob, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = pal.tailTip;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
   } else {
-    // 星刃猫侠 & 影皇灵猫：流线灵动猫尾
+    // 星刃猫侠 / 霜月剑猫 / 影皇灵猫：流线灵动猫尾
     const tipX = bodyX - facing * 23;
     const tipY = bodyY - 4 + wag * 1.15;
     ctx.strokeStyle = pal.tail;
@@ -1616,6 +1628,26 @@ function drawHeroBodyAndHead(
   const pal = skin.palette;
   const r = 18;
   const earTwitch = moving ? Math.sin(t * 16) * 1.4 : Math.sin(t * 3.5) * 0.5;
+
+  // === 霜月剑猫专属：背后悬浮双枚冰晶莲瓣 ===
+  if (heroId === 'frost_blade') {
+    const floatA = Math.sin(t * 5) * 3;
+    for (const sign of [-1, 1]) {
+      ctx.save();
+      ctx.fillStyle = pal.skillPrimary;
+      ctx.globalAlpha = 0.58;
+      ctx.beginPath();
+      ctx.moveTo(sign * 10, -4 + floatA);
+      ctx.lineTo(sign * 24, -14 - floatA);
+      ctx.lineTo(sign * 20, 4 + floatA);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
 
   // === 影皇灵猫专属：背后双翼能量飘带 ===
   if (heroId === 'shadow_king') {
@@ -1772,6 +1804,13 @@ function drawHeroBodyAndHead(
       ctx.moveTo(sign * r * 0.16, -r * 1.06);
       ctx.lineTo(sign * r * 0.98, -r * 1.88 + earTwitch);
       ctx.lineTo(sign * r * 0.82, -r * 0.78);
+    } else if (heroId === 'cyber_rabbit') {
+      // 星穹双枪兔：修长灵动赛博兔耳（右耳轻微俏皮折角）
+      const tilt = sign > 0 ? 4 : -2;
+      ctx.moveTo(sign * r * 0.16, -r * 1.05);
+      ctx.lineTo(sign * r * 0.42 + tilt, -r * 2.25 + earTwitch);
+      ctx.lineTo(sign * r * 0.78 + tilt * 0.6, -r * 2.02 + earTwitch);
+      ctx.lineTo(sign * r * 0.64, -r * 0.92);
     } else if (heroId === 'mecha_cat') {
       // 棱角机甲猫耳 + 天线切角
       ctx.moveTo(sign * r * 0.22, -r * 1.12);
@@ -1959,6 +1998,26 @@ function drawSkinAccessory(
     ctx.arc(2.5, -1, 4.8, Math.PI * 1.85, 0.35, true);
     ctx.closePath();
     ctx.fill();
+  } else if (accessory === 'frost_lotus') {
+    // 霜月冰莲额冠
+    ctx.translate(0, -29 + floatY);
+    ctx.fillStyle = primary;
+    for (const ang of [-0.5, 0, 0.5]) {
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.beginPath();
+      ctx.ellipse(0, -3, 2.6, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (accessory === 'cyber_visor_ear') {
+    // 赛博兔耳发光环套
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(6, -28);
+    ctx.lineTo(13, -26);
+    ctx.stroke();
   }
   ctx.restore();
 }

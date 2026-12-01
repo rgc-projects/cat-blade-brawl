@@ -112,9 +112,9 @@ describe('GameEngine Combat, Weapons & Shop Loop', () => {
 });
 
 describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
-  it('provides 4 distinct heroes and 12 skins with unique starter loadouts and active skills', () => {
-    expect(HERO_LIST).toHaveLength(4);
-    expect(HERO_SKINS).toHaveLength(12);
+  it('provides 6 distinct heroes and 18 skins with unique starter loadouts and active skills', () => {
+    expect(HERO_LIST).toHaveLength(6);
+    expect(HERO_SKINS).toHaveLength(18);
 
     const idleInput = { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
 
@@ -416,5 +416,56 @@ describe('Milestone 3: 3 Chapters, New Enemies/Bosses, Elite Blessings & Endless
     store.recordRunResult(260, 14, false, 52, { chapterId: 'bamboo', endless: true, heroName: '赤焰狐忍' });
     expect(store.getSnapshot().bestEndlessWave).toBe(14);
     expect(store.getSnapshot().endlessRecords[0].wave).toBe(14);
+  });
+});
+
+describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', () => {
+  it('triggers Frost Nova slow and Cyber Rabbit 12-shot barrage + overdrive', () => {
+    const input = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    const frost = new GameEngine(() => 0.5);
+    frost.startNewRun('frost_blade', 'frost_blade_aurora');
+    const target = frost.spawnEnemyAt('golem', frost.playerX + 100, frost.playerY);
+    expect(frost.triggerActiveSkill(input)).toBe(true);
+    expect(target.slowTimer).toBeGreaterThan(2);
+
+    const rabbit = new GameEngine(() => 0.5);
+    rabbit.startNewRun('cyber_rabbit', 'cyber_rabbit_neon');
+    expect(rabbit.triggerActiveSkill(input)).toBe(true);
+    expect(rabbit.projectiles.length).toBeGreaterThanOrEqual(12);
+    expect(rabbit.playerOverdriveTimer).toBeGreaterThan(1.5);
+  });
+
+  it('enforces max 2 free ad shop rerolls per wave and persists codex, quality mode, and save reset', () => {
+    const engine = new GameEngine(() => 0.4);
+    engine.startNewRun('star_cat');
+    engine.waveTimeLeft = 0.01;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('shop');
+
+    expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.rerollShop(true)).toBe(false);
+
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-01');
+    expect(store.recordDiscovery('weapon', 'scythe')).toBe(true);
+    expect(store.recordDiscovery('enemy', 'boss_fox')).toBe(true);
+    store.setQualityMode('eco');
+    expect(store.getQualityMode()).toBe('eco');
+
+    const reloaded = new ProgressStore(backend, () => '2026-12-01');
+    expect(reloaded.getSnapshot().codex.weapons).toContain('scythe');
+    expect(reloaded.getQualityMode()).toBe('eco');
+
+    reloaded.resetAllProgress();
+    expect(reloaded.getQualityMode()).toBe('high');
+    expect(reloaded.getSnapshot().codex.enemies).toHaveLength(0);
   });
 });

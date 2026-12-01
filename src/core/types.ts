@@ -27,8 +27,20 @@ export interface ActiveSynergyState {
   activeLevel: 0 | 2 | 4 | 6;
 }
 
-export type HeroId = 'star_cat' | 'flame_fox' | 'mecha_cat' | 'shadow_king';
-export type HeroSkillKind = 'dash_slash' | 'flame_whirlwind' | 'emp_shockwave' | 'shadow_twin_slash';
+export type HeroId =
+  | 'star_cat'
+  | 'flame_fox'
+  | 'mecha_cat'
+  | 'shadow_king'
+  | 'frost_blade'
+  | 'cyber_rabbit';
+export type HeroSkillKind =
+  | 'dash_slash'
+  | 'flame_whirlwind'
+  | 'emp_shockwave'
+  | 'shadow_twin_slash'
+  | 'frost_nova'
+  | 'bullet_barrage';
 export type SkinAccessory =
   | 'none'
   | 'sakura_ribbon'
@@ -37,7 +49,9 @@ export type SkinAccessory =
   | 'shrine_bell'
   | 'volt_horns'
   | 'astral_halo'
-  | 'blood_moon';
+  | 'blood_moon'
+  | 'frost_lotus'
+  | 'cyber_visor_ear';
 
 export interface UnlockRule {
   /** 是否默认免费解锁 */
@@ -102,6 +116,8 @@ export interface HeroDef {
     lifesteal?: number;
     armor?: number;
     pickupRangePct?: number;
+    dodgePct?: number;
+    bonusPierce?: number;
   };
   statBadges: string[];
   skill: {
@@ -298,6 +314,7 @@ export interface EnemyEntity {
   attackSwing: number;
   isBoss: boolean;
   isElite?: boolean;
+  slowTimer?: number;
 }
 
 export interface ProjectileEntity {
