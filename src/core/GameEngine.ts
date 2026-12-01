@@ -533,8 +533,8 @@ export class GameEngine {
       this.playerWalkPhase += freq * dt;
       const currSin = Math.sin(this.playerWalkPhase);
       if ((this.prevWalkSin < 0 && currSin >= 0) || (this.prevWalkSin > 0 && currSin <= 0)) {
-        // 脚掌蹬地瞬间冒出柔和步尘
-        this.spawnFootstepDust(this.playerX, this.playerY + 18);
+        // 脚下星阵高速掠过时泛出轻盈青蓝悬浮微尘
+        this.spawnFootstepDust(this.playerX, this.playerY + 14);
       }
       this.prevWalkSin = currSin;
 
@@ -1292,12 +1292,12 @@ export class GameEngine {
     if (this.particles.length > 260) return;
     for (let i = 0; i < 2; i++) {
       this.particles.push({
-        x: x + (this.rng() - 0.5) * 8,
-        y: y + (this.rng() - 0.5) * 4,
-        vx: (this.rng() - 0.5) * 32,
-        vy: -12 - this.rng() * 18,
-        size: 3 + this.rng() * 2.5,
-        color: 'rgba(148, 163, 184, 0.55)',
+        x: x + (this.rng() - 0.5) * 14,
+        y: y + (this.rng() - 0.5) * 5,
+        vx: -this.playerVx * 0.14 + (this.rng() - 0.5) * 24,
+        vy: -this.playerVy * 0.12 - 6 - this.rng() * 12,
+        size: 2.6 + this.rng() * 2.2,
+        color: i === 0 ? 'rgba(56, 189, 248, 0.42)' : 'rgba(244, 63, 94, 0.28)',
         life: 0.28,
         maxLife: 0.28,
         shape: 'dust',
