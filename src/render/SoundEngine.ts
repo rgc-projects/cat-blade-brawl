@@ -24,7 +24,7 @@ export class SoundEngine {
   private lastAt = new Map<string, number>();
 
   private bgmMode: BgmMode = 'silent';
-  private bgmTimer: number | null = null;
+  private bgmTimer: ReturnType<typeof setInterval> | null = null;
   private bgmStep = 0;
   private unlocked = false;
 
@@ -92,7 +92,7 @@ export class SoundEngine {
 
   private syncBgmLoop(): void {
     if (this.bgmTimer !== null) {
-      window.clearInterval(this.bgmTimer);
+      globalThis.clearInterval(this.bgmTimer);
       this.bgmTimer = null;
     }
     if (
@@ -102,13 +102,12 @@ export class SoundEngine {
       this.bgMuted ||
       !this.bgmEnabled ||
       this.bgmVolume <= 0.01 ||
-      this.bgmMode === 'silent' ||
-      typeof window === 'undefined'
+      this.bgmMode === 'silent'
     ) {
       return;
     }
     const stepMs = this.bgmMode === 'boss' ? 140 : this.bgmMode === 'combat' ? 165 : 240;
-    this.bgmTimer = window.setInterval(() => this.tickBgmStep(), stepMs);
+    this.bgmTimer = globalThis.setInterval(() => this.tickBgmStep(), stepMs);
   }
 
   private tickBgmStep(): void {
@@ -149,12 +148,23 @@ export class SoundEngine {
   }
 
   private ensureCtx(): AudioContext | null {
-    if (this.muted || this.adMuted || this.bgMuted || typeof window === 'undefined') return null;
-    const Ctor =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!Ctor) return null;
-    if (!this.ctx) this.ctx = new Ctor();
+    if (this.muted || this.adMuted || this.bgMuted) return null;
+    if (!this.ctx) {
+      const g = globalThis as unknown as {
+        tap?: { createWebAudioContext?: () => AudioContext };
+        wx?: { createWebAudioContext?: () => AudioContext };
+        AudioContext?: typeof AudioContext;
+        webkitAudioContext?: typeof AudioContext;
+      };
+      const miniRt = g.tap ?? g.wx;
+      if (miniRt?.createWebAudioContext) {
+        this.ctx = miniRt.createWebAudioContext();
+      } else {
+        const Ctor = g.AudioContext || g.webkitAudioContext;
+        if (!Ctor) return null;
+        this.ctx = new Ctor();
+      }
+    }
     if (this.ctx.state === 'suspended') void this.ctx.resume();
     return this.ctx;
   }

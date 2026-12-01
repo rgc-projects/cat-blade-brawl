@@ -65,12 +65,44 @@ adManager.setHooks({
   onAfterClose: () => sound.setAdMuted(false),
 });
 
+const isTouchMode = tapPlatform.isTouchDevice();
+
+function applySafeAreaCssVars(): void {
+  const insets = tapPlatform.getSafeInsets();
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty('--mini-safe-top', `${insets.top}px`);
+  rootStyle.setProperty('--mini-safe-bottom', `${insets.bottom}px`);
+  rootStyle.setProperty('--mini-safe-left', `${insets.left}px`);
+  rootStyle.setProperty('--mini-safe-right', `${insets.right}px`);
+  rootStyle.setProperty('--mini-capsule-right', `${insets.capsuleRight}px`);
+}
+
+function syncStageViewport(): void {
+  applySafeAreaCssVars();
+  const cw = stageRoot.clientWidth || window.innerWidth;
+  const ch = stageRoot.clientHeight || window.innerHeight;
+  const vp = renderer.syncViewport(cw, ch, progressStore.getQualityMode() === 'eco');
+  const portrait = vp.orientation === 'portrait';
+  document.documentElement.classList.toggle('is-portrait', portrait);
+  document.documentElement.classList.toggle('is-landscape', !portrait);
+  document.documentElement.classList.toggle('is-touch', isTouchMode);
+  aimModeBtn.classList.toggle('hidden', isTouchMode);
+}
+
 function applyQualityMode(mode: QualityMode): void {
   progressStore.setQualityMode(mode);
   engine.ecoMode = mode === 'eco';
-  renderer.resizeDpr(mode === 'eco');
+  syncStageViewport();
 }
 applyQualityMode(progressStore.getQualityMode());
+window.addEventListener('resize', () => syncStageViewport());
+window.addEventListener('orientationchange', () => {
+  window.setTimeout(() => syncStageViewport(), 80);
+});
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(() => syncStageViewport()).observe(stageRoot);
+}
+
 const initSnap = progressStore.getSnapshot();
 sound.setVolumes(initSnap.bgmVolume, initSnap.sfxVolume);
 
@@ -137,6 +169,10 @@ function handleAppBackground(hidden: boolean): void {
 
 document.addEventListener('visibilitychange', () => {
   handleAppBackground(document.hidden);
+});
+tapPlatform.bindMiniLifecycle({
+  onHide: () => handleAppBackground(true),
+  onShow: () => handleAppBackground(false),
 });
 window.addEventListener('blur', () => {
   if (engine.phase === 'combat' && !engine.paused) {
@@ -236,17 +272,26 @@ canvas.addEventListener('pointermove', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   if (engine.phase !== 'combat' || engine.paused || e.button !== 0) return;
-  if (e.pointerType === 'touch') {
-    const rect = canvas.getBoundingClientRect();
-    if (e.clientX - rect.left <= rect.width * 0.55) return;
-  }
+  // 触屏端避免右手轻碰画布误放技能，统一通过右下角专属大招键释放
+  if (e.pointerType === 'touch') return;
   const world = renderer.screenToWorld(e.clientX, e.clientY);
   input.aimWorldX = world.x;
   input.aimWorldY = world.y;
   engine.triggerActiveSkill(input);
 });
 
+let lastDashPointerTrigger = 0;
+dashBtn.addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'touch') return;
+  e.preventDefault();
+  e.stopPropagation();
+  lastDashPointerTrigger = performance.now();
+  sound.unlockAudio();
+  if (engine.phase === 'combat' && !engine.paused) engine.triggerActiveSkill(input);
+});
+
 dashBtn.addEventListener('click', () => {
+  if (performance.now() - lastDashPointerTrigger < 320) return;
   if (engine.phase === 'combat' && !engine.paused) engine.triggerActiveSkill(input);
 });
 
@@ -333,7 +378,7 @@ function formatItemDeltas(item: ItemDef): string {
   }
   if (eff.moveSpeedPct) rows.push({ label: '移动速度', text: `+${Math.round(eff.moveSpeedPct * 100)}%` });
   if (eff.critPct) rows.push({ label: '暴击率', text: `+${Math.round(eff.critPct * 100)}%` });
-  if (eff.lifesteal) rows.push({ label: '暴击吸血', text: `+${eff.lifesteal}` });
+  if (eff.lifesteal) rows.push({ label: '暴击汲灵', text: `+${eff.lifesteal}` });
   if (eff.armor) rows.push({ label: '护甲减伤', text: `+${eff.armor}` });
   if (eff.dodgePct) rows.push({ label: '闪避率', text: `+${Math.round(eff.dodgePct * 100)}%` });
   if (eff.skillCdPct) rows.push({ label: '技能冷却', text: `-${Math.round(eff.skillCdPct * 100)}%` });
@@ -412,7 +457,11 @@ function syncHud(): void {
 
   const ready = engine.dashCooldown <= 0;
   dashBtn.classList.toggle('ready', ready);
-  dashCdLabel.textContent = ready ? '就绪 [空格]' : `${engine.dashCooldown.toFixed(1)}s`;
+  dashCdLabel.textContent = ready
+    ? isTouchMode
+      ? '就绪 [点击释放]'
+      : '就绪 [空格]'
+    : `${engine.dashCooldown.toFixed(1)}s`;
   const maxCd = engine.getEffectiveSkillCooldown();
   dashCdFill.style.width = `${ready ? 100 : Math.max(0, (1 - engine.dashCooldown / maxCd) * 100)}%`;
 }

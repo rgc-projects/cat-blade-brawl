@@ -10,6 +10,36 @@ export interface PlatformUser {
   platform: 'taptap-minigame' | 'web-local';
 }
 
+export interface SafeInsets {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+  capsuleRight: number;
+  capsuleTop: number;
+  capsuleBottom: number;
+}
+
+interface MiniRect {
+  left: number;
+  right: number;
+  top: number;
+  bottom: number;
+  width: number;
+  height: number;
+}
+
+interface MiniWindowInfo {
+  platform?: string;
+  pixelRatio?: number;
+  screenWidth?: number;
+  screenHeight?: number;
+  windowWidth?: number;
+  windowHeight?: number;
+  statusBarHeight?: number;
+  safeArea?: MiniRect;
+}
+
 interface TapMiniRuntime {
   login?(opts: { success?: (res: { code?: string }) => void; fail?: () => void }): void;
   setUserCloudStorage?(opts: {
@@ -17,7 +47,11 @@ interface TapMiniRuntime {
     success?: () => void;
     fail?: () => void;
   }): void;
-  getSystemInfoSync?(): { platform?: string; pixelRatio?: number; screenWidth?: number; screenHeight?: number };
+  getWindowInfo?(): MiniWindowInfo;
+  getSystemInfoSync?(): MiniWindowInfo;
+  getMenuButtonBoundingClientRect?(): MiniRect;
+  onHide?(cb: () => void): void;
+  onShow?(cb: () => void): void;
   showToast?(opts: { title: string; icon?: string; duration?: number }): void;
 }
 
@@ -46,6 +80,62 @@ export class TapPlatformAdapter {
 
   public isMiniGameEnv(): boolean {
     return this.getRuntime() !== null;
+  }
+
+  public isTouchDevice(): boolean {
+    if (this.isMiniGameEnv()) return true;
+    if (typeof window === 'undefined') return false;
+    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+    const touchPoints = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+    return coarse || touchPoints;
+  }
+
+  /**
+   * 计算刘海屏/挖孔/底部黑条与微信/TapTap 右上角系统胶囊按钮的避让边距（px）
+   */
+  public getSafeInsets(): SafeInsets {
+    const zero: SafeInsets = {
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      capsuleRight: 0,
+      capsuleTop: 0,
+      capsuleBottom: 0,
+    };
+    const rt = this.getRuntime();
+    if (!rt) return zero;
+    try {
+      const info = rt.getWindowInfo?.() ?? rt.getSystemInfoSync?.();
+      const winW = info?.windowWidth ?? info?.screenWidth ?? 0;
+      const winH = info?.windowHeight ?? info?.screenHeight ?? 0;
+      const sa = info?.safeArea;
+      const top = sa ? Math.max(0, sa.top) : Math.max(0, info?.statusBarHeight ?? 0);
+      const bottom = sa && winH > 0 ? Math.max(0, winH - sa.bottom) : 0;
+      const left = sa ? Math.max(0, sa.left) : 0;
+      const right = sa && winW > 0 ? Math.max(0, winW - sa.right) : 0;
+
+      let capsuleRight = right;
+      let capsuleTop = top;
+      let capsuleBottom = top;
+      const cap = rt.getMenuButtonBoundingClientRect?.();
+      if (cap && winW > 0 && cap.width > 0) {
+        capsuleRight = Math.max(right, Math.round(winW - cap.left + 8));
+        capsuleTop = Math.max(top, Math.round(cap.top));
+        capsuleBottom = Math.max(top, Math.round(cap.bottom + 6));
+      }
+      return { top, right, bottom, left, capsuleRight, capsuleTop, capsuleBottom };
+    } catch {
+      return zero;
+    }
+  }
+
+  /** 绑定小游戏原生前后台切换生命周期（wx.onHide / tap.onHide） */
+  public bindMiniLifecycle(handlers: { onHide?: () => void; onShow?: () => void }): void {
+    const rt = this.getRuntime();
+    if (!rt) return;
+    if (handlers.onHide && rt.onHide) rt.onHide(handlers.onHide);
+    if (handlers.onShow && rt.onShow) rt.onShow(handlers.onShow);
   }
 
   public async login(): Promise<PlatformUser> {

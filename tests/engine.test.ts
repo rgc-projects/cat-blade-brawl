@@ -12,7 +12,9 @@ import {
   HEALTH_GAME_NOTICE,
   PRIVACY_POLICY_CONTENT,
   PRIVACY_POLICY_TITLE,
+  TapPlatformAdapter,
 } from '@platform/TapPlatform';
+import { computeLogicalViewport } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
@@ -526,5 +528,48 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
     expect(PRIVACY_POLICY_TITLE).toContain('隐私');
     expect(PRIVACY_POLICY_CONTENT.length).toBeGreaterThanOrEqual(3);
     expect(HEALTH_GAME_NOTICE).toContain('抵制不良游戏');
+  });
+
+  it('computes distortion-free logical viewports for desktop, phone portrait, and phone landscape', () => {
+    const desktop = computeLogicalViewport(1120, 720);
+    expect(desktop).toEqual({ viewW: 1120, viewH: 720, orientation: 'landscape' });
+
+    const portrait = computeLogicalViewport(390, 844);
+    expect(portrait.orientation).toBe('portrait');
+    expect(Math.abs(portrait.viewW / portrait.viewH - 390 / 844)).toBeLessThan(0.01);
+
+    const landscape = computeLogicalViewport(844, 390);
+    expect(landscape.orientation).toBe('landscape');
+    expect(Math.abs(landscape.viewW / landscape.viewH - 844 / 390)).toBeLessThan(0.01);
+  });
+
+  it('calculates safe-area and top-right capsule avoidance when mini-game runtime APIs exist', () => {
+    const g = globalThis as unknown as { wx?: unknown };
+    const prev = g.wx;
+    g.wx = {
+      getWindowInfo: () => ({
+        windowWidth: 390,
+        windowHeight: 844,
+        statusBarHeight: 47,
+        safeArea: { left: 0, right: 390, top: 47, bottom: 810, width: 390, height: 763 },
+      }),
+      getMenuButtonBoundingClientRect: () => ({
+        left: 296,
+        right: 383,
+        top: 51,
+        bottom: 83,
+        width: 87,
+        height: 32,
+      }),
+    };
+    try {
+      const adapter = new TapPlatformAdapter();
+      const insets = adapter.getSafeInsets();
+      expect(insets.top).toBe(47);
+      expect(insets.bottom).toBe(34);
+      expect(insets.capsuleRight).toBeGreaterThanOrEqual(94);
+    } finally {
+      g.wx = prev;
+    }
   });
 });

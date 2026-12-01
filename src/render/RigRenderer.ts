@@ -7,6 +7,34 @@ import { ChapterId, EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccess
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
 
+export interface LogicalViewport {
+  viewW: number;
+  viewH: number;
+  orientation: 'landscape' | 'portrait';
+}
+
+/**
+ * 按真实屏幕宽高比动态计算逻辑视野尺寸，彻底杜绝横/竖屏与全面屏画面拉伸变形。
+ * - 桌面 1120×720 保持经典 1120×720
+ * - 手机横屏（如 844×390）保持舒适放大倍率并自然扩展左右视野
+ * - 手机竖屏（如 390×844）以 520 宽为基准自然扩展上下视野，角色清晰不细长
+ */
+export function computeLogicalViewport(cssW: number, cssH: number): LogicalViewport {
+  const safeW = Math.max(1, cssW);
+  const safeH = Math.max(1, cssH);
+  const aspect = safeW / safeH;
+
+  if (aspect >= 1) {
+    const baseH = safeH <= 520 ? 620 : VIEW_H;
+    const viewW = Math.max(640, Math.round(baseH * aspect));
+    return { viewW, viewH: baseH, orientation: 'landscape' };
+  }
+
+  const baseW = safeW <= 540 ? 520 : 680;
+  const viewH = Math.max(640, Math.round(baseW / aspect));
+  return { viewW: baseW, viewH, orientation: 'portrait' };
+}
+
 /**
  * 纯代码多关节程序化骨骼渲染器（零外部生图依赖）
  * - 2-Bone IK 双腿迈步 / 四足狼奔跑 / 二段折翼机械蝠
@@ -15,6 +43,10 @@ export const VIEW_H = 720;
  */
 export class RigRenderer {
   private ctx: CanvasRenderingContext2D;
+  public viewW = VIEW_W;
+  public viewH = VIEW_H;
+  public orientation: 'landscape' | 'portrait' = 'landscape';
+  private ecoMode = false;
   public camX = ARENA_W / 2 - VIEW_W / 2;
   public camY = ARENA_H / 2 - VIEW_H / 2;
 
@@ -22,29 +54,57 @@ export class RigRenderer {
     const c = canvas.getContext('2d');
     if (!c) throw new Error('Failed to get 2D canvas context');
     this.ctx = c;
-    this.resizeDpr();
+    this.syncViewport(canvas.clientWidth || VIEW_W, canvas.clientHeight || VIEW_H, false);
+  }
+
+  public syncViewport(cssW: number, cssH: number, ecoMode?: boolean): LogicalViewport {
+    if (typeof ecoMode === 'boolean') this.ecoMode = ecoMode;
+    const vp = computeLogicalViewport(cssW, cssH);
+    this.viewW = vp.viewW;
+    this.viewH = vp.viewH;
+    this.orientation = vp.orientation;
+    this.applyCanvasResolution();
+    return vp;
   }
 
   public resizeDpr(ecoMode = false): void {
-    const dpr = ecoMode ? 1 : Math.min(2, window.devicePixelRatio || 1);
-    this.canvas.width = VIEW_W * dpr;
-    this.canvas.height = VIEW_H * dpr;
+    this.ecoMode = ecoMode;
+    const cw = this.canvas.clientWidth || this.viewW;
+    const ch = this.canvas.clientHeight || this.viewH;
+    this.syncViewport(cw, ch, ecoMode);
+  }
+
+  private applyCanvasResolution(): void {
+    const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const dpr = this.ecoMode ? 1 : Math.min(2, rawDpr);
+    const targetW = Math.round(this.viewW * dpr);
+    const targetH = Math.round(this.viewH * dpr);
+    if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
+      this.canvas.width = targetW;
+      this.canvas.height = targetH;
+    }
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
   public screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
     const rect = this.canvas.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * VIEW_W;
-    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * VIEW_H;
+    const sx = ((clientX - rect.left) / Math.max(1, rect.width)) * this.viewW;
+    const sy = ((clientY - rect.top) / Math.max(1, rect.height)) * this.viewH;
     return { x: sx + this.camX, y: sy + this.camY };
   }
 
   public render(engine: GameEngine, dt: number): void {
     const ctx = this.ctx;
 
-    // 平滑镜头跟随（带轻微朝移动方向的前瞻偏移）
-    const targetCamX = Math.max(0, Math.min(ARENA_W - VIEW_W, engine.playerX + engine.playerVx * 0.14 - VIEW_W / 2));
-    const targetCamY = Math.max(0, Math.min(ARENA_H - VIEW_H, engine.playerY + engine.playerVy * 0.14 - VIEW_H / 2));
+    // 平滑镜头跟随（支持竖屏/超宽屏视野大于竞技场时自动居中）
+    const targetCamX =
+      this.viewW >= ARENA_W
+        ? (ARENA_W - this.viewW) / 2
+        : Math.max(0, Math.min(ARENA_W - this.viewW, engine.playerX + engine.playerVx * 0.14 - this.viewW / 2));
+    const targetCamY =
+      this.viewH >= ARENA_H
+        ? (ARENA_H - this.viewH) / 2
+        : Math.max(0, Math.min(ARENA_H - this.viewH, engine.playerY + engine.playerVy * 0.14 - this.viewH / 2));
     const camLerp = Math.min(1, dt * 8.5);
     this.camX += (targetCamX - this.camX) * camLerp;
     this.camY += (targetCamY - this.camY) * camLerp;
@@ -58,7 +118,7 @@ export class RigRenderer {
 
     ctx.save();
     ctx.fillStyle = '#090d1a';
-    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     // 切入世界坐标
     ctx.translate(-Math.round(this.camX) + shakeX, -Math.round(this.camY) + shakeY);
@@ -90,11 +150,20 @@ export class RigRenderer {
     if (engine.playerHurtFlash > 0) {
       ctx.save();
       const alpha = (engine.playerHurtFlash / 0.22) * 0.35;
-      const vig = ctx.createRadialGradient(VIEW_W / 2, VIEW_H / 2, VIEW_H * 0.28, VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.65);
+      const minDim = Math.min(this.viewW, this.viewH);
+      const maxDim = Math.max(this.viewW, this.viewH);
+      const vig = ctx.createRadialGradient(
+        this.viewW / 2,
+        this.viewH / 2,
+        minDim * 0.28,
+        this.viewW / 2,
+        this.viewH / 2,
+        maxDim * 0.65,
+      );
       vig.addColorStop(0, 'rgba(244,63,94,0)');
       vig.addColorStop(1, `rgba(244,63,94,${alpha})`);
       ctx.fillStyle = vig;
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
       ctx.restore();
     }
   }
@@ -142,9 +211,9 @@ export class RigRenderer {
 
     const tile = 72;
     const startX = Math.max(0, Math.floor(this.camX / tile) * tile);
-    const endX = Math.min(ARENA_W, this.camX + VIEW_W + tile);
+    const endX = Math.min(ARENA_W, this.camX + this.viewW + tile);
     const startY = Math.max(0, Math.floor(this.camY / tile) * tile);
-    const endY = Math.min(ARENA_H, this.camY + VIEW_H + tile);
+    const endY = Math.min(ARENA_H, this.camY + this.viewH + tile);
 
     for (let x = startX; x < endX; x += tile) {
       for (let y = startY; y < endY; y += tile) {
@@ -212,7 +281,7 @@ export class RigRenderer {
     for (let i = 0; i < 18; i++) {
       const fx = ((i * 197 + t * (10 + (i % 4) * 4)) % (ARENA_W - 80)) + 40;
       const fy = ((i * 311 + Math.sin(t * 0.9 + i) * 35) % (ARENA_H - 80)) + 40;
-      if (fx < this.camX - 20 || fx > this.camX + VIEW_W + 20 || fy < this.camY - 20 || fy > this.camY + VIEW_H + 20) {
+      if (fx < this.camX - 20 || fx > this.camX + this.viewW + 20 || fy < this.camY - 20 || fy > this.camY + this.viewH + 20) {
         continue;
       }
       ctx.fillStyle = i % 3 === 0 ? theme.moteA : theme.moteB;
