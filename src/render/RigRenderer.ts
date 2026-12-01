@@ -1,7 +1,8 @@
 import { ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
+import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
-import { EnemyEntity, EquippedWeapon } from '@core/types';
+import { EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory } from '@core/types';
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
@@ -184,11 +185,8 @@ export class RigRenderer {
   }
 
   /**
-   * 渲染主角「星刃猫侠（第一版经典悬浮打磨版）」
-   * - 100% 保留第一版标志性外观与轻盈悬浮移动：一体渐变青蓝发光护目镜 + 白色斜反光条 + 额头青纹 +
-   *   暗银/深绯红双猫耳 + 深靛紫战甲 + 青蓝菱形胸核 + 脚下双环赛博星阵 + 宽幅物理赤红披风（不强行加腿）
-   * - 无缝接入完整战斗动作框架：身体蓄力后拉与挥劈前冲扭身、悬浮赛博猫爪握持多武器 3 阶段挥砍/射击后坐、
-   *   攻击瞬间护目镜爆亮与 5 节物理惯性红披风甩尾！
+   * 渲染当前出战英雄与穿戴皮肤（4 套独立悬浮骨骼轮廓 × 12 套主题配色与头饰配件）
+   * - 保留第一版标志性轻盈悬浮移动风格，接入身体蓄力/挥劈前冲、悬浮猫爪握持多武器与 5 节物理披风
    */
   private drawPlayerWithWeapons(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const px = engine.playerX;
@@ -197,25 +195,12 @@ export class RigRenderer {
     const moving = engine.playerMoving;
     const dashing = engine.playerDashTimer > 0;
     const t = engine.elapsedSec;
+    const heroId = engine.activeHeroId;
+    const skin = engine.getActiveSkin();
+    const pal = skin.palette;
 
-    // 1. 脚下第一版标志性双环赛博星阵（紧贴战甲下方，冲刺时金青爆亮加速旋转）
-    ctx.save();
-    ctx.translate(px, py + 14);
-    ctx.scale(1, 0.45);
-    ctx.rotate(t * (dashing ? 5.2 : 1.5));
-    ctx.strokeStyle = dashing ? 'rgba(253, 224, 71, 0.85)' : 'rgba(0, 240, 255, 0.46)';
-    ctx.lineWidth = dashing ? 2.8 : 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, 25, 0, Math.PI * 2);
-    ctx.stroke();
-
-    ctx.strokeStyle = 'rgba(255, 70, 120, 0.38)';
-    ctx.setLineDash([6, 6]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 32, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
+    // 1. 脚下英雄专属悬浮星阵（冲刺时金青爆亮加速旋转）
+    drawHeroHoverRing(ctx, px, py + 14, heroId, skin, t, dashing);
 
     // 柔和悬浮地面暗影（随起伏轻微缩放，增强轻盈漂浮感）
     const hoverWave = moving ? Math.sin(t * 14) : Math.sin(t * 4.2);
@@ -226,13 +211,13 @@ export class RigRenderer {
     ctx.ellipse(px, py + 16, 15 * shadowScale, 5.2 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. 第一版宽幅波浪赤红披风（由 5 节物理链实时驱动，兼具经典饱满剪影与真实惯性甩尾）
-    this.drawPhysicsScarf(ctx, engine);
+    // 2. 5 节物理惯性宽幅披风（随皮肤切换颜色与描边）
+    this.drawPhysicsScarf(ctx, engine, skin);
 
     const strobe =
       engine.playerInvincibleTimer > 0 && Math.floor(t * 18) % 2 === 0 ? 0.48 : 1;
 
-    // 攻击蓄力/挥劈前冲动态（让无腿悬浮猫侠挥刀/射击同样拳拳到肉）
+    // 攻击蓄力/挥劈前冲动态
     let lungeX = 0;
     let lungeY = 0;
     let attackTilt = 0;
@@ -259,154 +244,51 @@ export class RigRenderer {
     ctx.save();
     ctx.globalAlpha = strobe;
 
-    // 背后第一版青红霓虹氛围光晕
+    // 背后皮肤氛围光晕
     const glow = ctx.createRadialGradient(bodyX, bodyY - 2, 2, bodyX, bodyY - 2, 38);
-    glow.addColorStop(0, dashing ? 'rgba(253, 224, 71, 0.4)' : 'rgba(0, 240, 255, 0.35)');
-    glow.addColorStop(0.6, 'rgba(255, 45, 117, 0.12)');
-    glow.addColorStop(1, 'rgba(0, 240, 255, 0)');
+    glow.addColorStop(0, dashing ? 'rgba(253, 224, 71, 0.44)' : pal.glowInner);
+    glow.addColorStop(0.6, pal.glowOuter);
+    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = glow;
     ctx.beginPath();
     ctx.arc(bodyX, bodyY - 2, 38, 0, Math.PI * 2);
     ctx.fill();
 
-    // === 3. 灵动摇摆猫尾 ===
-    const tailWag = Math.sin(t * (moving ? 14 : 5.5)) * 5.5;
-    ctx.strokeStyle = '#475569';
-    ctx.lineWidth = 4;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(bodyX - facing * 6, bodyY + 6);
-    ctx.quadraticCurveTo(
-      bodyX - facing * 19,
-      bodyY + 8 + tailWag,
-      bodyX - facing * 23,
-      bodyY - 4 + tailWag * 1.15,
-    );
-    ctx.stroke();
+    // === 3. 英雄专属尾巴（猫尾 / 蓬松狐尾 / 雷霆机械尾 / 影皇灵尾） ===
+    drawHeroTail(ctx, bodyX, bodyY, facing, heroId, skin, t, moving);
 
-    // === 4. 第一版经典星刃猫侠躯干与头部（随速度、悬浮起伏与攻击自然倾斜缩放） ===
-    ctx.save();
-    ctx.translate(bodyX, bodyY);
-    ctx.rotate(engine.playerBodyLean + attackTilt);
+    // === 4. 英雄躯干、头部、护目镜与皮肤专属头饰 ===
     const hoverSquash = moving ? hoverWave * 0.045 : 0;
     const sx = (dashing ? 1.22 : 1 - hoverSquash) * attackSx;
     const sy = (dashing ? 0.82 : 1 + hoverSquash) * attackSy;
-    ctx.scale(facing * sx, sy);
-
-    const r = 18;
-
-    // 深靛紫战甲 + 青蓝能量描边
-    ctx.fillStyle = '#1e1b4b';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.62, -2, r * 1.24, r * 0.9, 6);
-    ctx.fill();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-
-    // 胸口第一版标志性青蓝菱形核心
-    ctx.fillStyle = '#38bdf8';
-    ctx.beginPath();
-    ctx.moveTo(0, 1);
-    ctx.lineTo(4.4, 5.6);
-    ctx.lineTo(0, 10.2);
-    ctx.lineTo(-4.4, 5.6);
-    ctx.closePath();
-    ctx.fill();
-
-    // 第一版暗银黑猫头部 (#475569)
-    ctx.fillStyle = '#475569';
-    ctx.beginPath();
-    ctx.arc(0, -r * 0.5, r * 0.72, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 1.7;
-    ctx.stroke();
-
-    // 第一版额头青蓝赛博电路微纹
-    ctx.strokeStyle = '#22d3ee';
-    ctx.lineWidth = 1.3;
-    ctx.beginPath();
-    ctx.moveTo(0, -r * 1.14);
-    ctx.lineTo(0, -r * 0.8);
-    ctx.stroke();
-
-    // 第一版双尖猫耳（外暗银灰 #475569 / 内深绯红 #be123c，移动时微抖）
-    const earTwitch = moving ? Math.sin(t * 16) * 1.4 : Math.sin(t * 3.5) * 0.5;
-    for (const sign of [-1, 1]) {
-      ctx.fillStyle = '#475569';
-      ctx.beginPath();
-      ctx.moveTo(sign * r * 0.2, -r * 1.06);
-      ctx.lineTo(sign * r * 0.76, -r * 1.66 + earTwitch);
-      ctx.lineTo(sign * r * 0.78, -r * 0.78);
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#0f172a';
-      ctx.lineWidth = 1.5;
-      ctx.stroke();
-
-      ctx.fillStyle = '#be123c';
-      ctx.beginPath();
-      ctx.moveTo(sign * r * 0.34, -r * 1.03);
-      ctx.lineTo(sign * r * 0.66, -r * 1.42 + earTwitch);
-      ctx.lineTo(sign * r * 0.66, -r * 0.88);
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // 第一版最经典的一体渐变青蓝发光护目镜条（微随瞄准方向偏移，挥砍瞬间爆亮！）
     const aimLocalX = Math.cos(engine.playerLookAngle) * facing * 2.2;
     const aimLocalY = Math.sin(engine.playerLookAngle) * 1.4;
-    ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.54 + aimLocalX * 0.5, -r * 0.76 + aimLocalY * 0.4, r * 1.24, r * 0.44, 4);
-    ctx.fill();
 
-    const visorGrad = ctx.createLinearGradient(-r * 0.5, 0, r * 0.65, 0);
-    if (engine.playerAttackPhase === 'strike' || dashing) {
-      visorGrad.addColorStop(0, '#22d3ee');
-      visorGrad.addColorStop(0.5, '#ffffff');
-      visorGrad.addColorStop(1, '#38bdf8');
-    } else {
-      visorGrad.addColorStop(0, '#06b6d4');
-      visorGrad.addColorStop(0.5, '#67e8f9');
-      visorGrad.addColorStop(1, '#38bdf8');
-    }
-    ctx.fillStyle = visorGrad;
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.44 + aimLocalX * 0.5, -r * 0.68 + aimLocalY * 0.4, r * 1.05, r * 0.28, 3);
-    ctx.fill();
-
-    // 标志性白色斜反光条
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.beginPath();
-    ctx.moveTo(1.5 + aimLocalX * 0.6, -r * 0.67 + aimLocalY * 0.4);
-    ctx.lineTo(6 + aimLocalX * 0.6, -r * 0.67 + aimLocalY * 0.4);
-    ctx.lineTo(2.5 + aimLocalX * 0.6, -r * 0.41 + aimLocalY * 0.4);
-    ctx.lineTo(-2 + aimLocalX * 0.6, -r * 0.41 + aimLocalY * 0.4);
-    ctx.closePath();
-    ctx.fill();
-
-    // 第一版围巾领结
-    ctx.fillStyle = '#f43f5e';
-    ctx.beginPath();
-    ctx.roundRect(-r * 0.62, -r * 0.1, r * 1.24, r * 0.26, 4);
-    ctx.fill();
-
+    ctx.save();
+    ctx.translate(bodyX, bodyY);
+    ctx.rotate(engine.playerBodyLean + attackTilt);
+    ctx.scale(facing * sx, sy);
+    drawHeroBodyAndHead(ctx, heroId, skin, {
+      t,
+      moving,
+      flairBright: engine.playerAttackPhase === 'strike' || dashing,
+      aimLocalX,
+      aimLocalY,
+    });
     ctx.restore();
 
-    // === 5. 悬浮赛博猫爪握持环身武器（干净利落不遮挡角色轮廓，支持挥砍/突刺/后坐全动作） ===
+    // === 5. 悬浮赛博猫爪握持环身武器 ===
     for (const w of engine.weapons) {
-      this.drawEquippedWeapon(ctx, w);
+      this.drawEquippedWeapon(ctx, w, skin);
     }
 
     ctx.restore();
   }
 
   /**
-   * 宽幅渐展物理赤红披风（结合第一版饱满披风剪影与 5 节物理惯性甩尾）
+   * 宽幅渐展物理披风（由 5 节物理链实时驱动，随皮肤自动换色）
    */
-  private drawPhysicsScarf(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+  private drawPhysicsScarf(ctx: CanvasRenderingContext2D, engine: GameEngine, skin: HeroSkinDef): void {
     const pts = engine.scarf.nodes;
     if (pts.length < 2) return;
     ctx.save();
@@ -422,13 +304,12 @@ export class RigRenderer {
       const len = Math.hypot(dx, dy) || 1;
       const nx = -dy / len;
       const ny = dx / len;
-      // 从领口到尾端先略微展开再优雅收尖，复刻第一版披风飘带轮廓
       const halfW = i === 0 ? 3.5 : i === pts.length - 1 ? 1.8 : 5.2 + Math.sin((i / (pts.length - 1)) * Math.PI) * 2.4;
       upper.push({ x: p.x + nx * halfW, y: p.y + ny * halfW });
       lower.push({ x: p.x - nx * halfW, y: p.y - ny * halfW });
     }
 
-    ctx.fillStyle = '#e11d48';
+    ctx.fillStyle = skin.palette.cape;
     ctx.beginPath();
     ctx.moveTo(upper[0].x, upper[0].y);
     for (let i = 1; i < upper.length; i++) ctx.lineTo(upper[i].x, upper[i].y);
@@ -436,16 +317,16 @@ export class RigRenderer {
     ctx.closePath();
     ctx.fill();
 
-    ctx.strokeStyle = '#fda4af';
+    ctx.strokeStyle = skin.palette.capeStroke;
     ctx.lineWidth = 1.2;
     ctx.stroke();
     ctx.restore();
   }
 
   /**
-   * 渲染环身挂载的武器（含动态多边形刀光 Smear、真实 3 阶段挥砍/突刺/后坐力、猫爪握柄与枪口闪光）
+   * 渲染环身挂载的武器（含动态多边形刀光 Smear、真实 3 阶段挥砍/突刺/后坐力、主题猫爪握柄与枪口闪光）
    */
-  private drawEquippedWeapon(ctx: CanvasRenderingContext2D, w: EquippedWeapon): void {
+  private drawEquippedWeapon(ctx: CanvasRenderingContext2D, w: EquippedWeapon, skin: HeroSkinDef): void {
     const def = WEAPONS[w.defId];
     const tierColor = TIER_META[w.tier].color;
 
@@ -497,16 +378,16 @@ export class RigRenderer {
     ctx.rotate(w.renderAngle);
     ctx.scale(1, flipY);
 
-    // 握持武器的悬浮赛博猫爪小手（暗银灰 + 青蓝能量护腕微光，与第一版画风浑然一体）
-    ctx.fillStyle = '#475569';
+    // 握持武器的悬浮主题猫爪小手（自动跟随当前英雄与皮肤配色）
+    ctx.fillStyle = skin.palette.paw;
     ctx.beginPath();
     ctx.arc(0, 0, 5.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.strokeStyle = '#0f172a';
     ctx.lineWidth = 1.4;
     ctx.stroke();
-    ctx.strokeStyle = '#38bdf8';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = skin.palette.pawCuff;
+    ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.arc(-1.5, 0, 4.2, Math.PI * 0.65, Math.PI * 1.35);
     ctx.stroke();
@@ -1227,4 +1108,595 @@ export class RigRenderer {
       ctx.restore();
     }
   }
+}
+
+// ============================================================================
+// 4 大英雄专属悬浮程序化绘制库（同时驱动实战舞台与大厅 60fps 实时动画卡片）
+// ============================================================================
+
+interface HeroBodyRenderOpts {
+  t: number;
+  moving: boolean;
+  flairBright: boolean;
+  aimLocalX: number;
+  aimLocalY: number;
+}
+
+/** 1. 脚下英雄专属悬浮星阵（双环赛博星阵 / 烈焰狐火阵 / 六边形电磁环 / 影皇星芒阵） */
+function drawHeroHoverRing(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  heroId: HeroId,
+  skin: HeroSkinDef,
+  t: number,
+  dashing: boolean,
+): void {
+  const pal = skin.palette;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, 0.45);
+  ctx.rotate(t * (dashing ? 5.2 : 1.55));
+
+  ctx.strokeStyle = dashing ? 'rgba(253, 224, 71, 0.9)' : pal.ringPrimary;
+  ctx.lineWidth = dashing ? 2.8 : 2;
+
+  if (heroId === 'mecha_cat') {
+    // 六边形重装电磁悬浮环
+    ctx.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const rx = Math.cos(a) * 27;
+      const ry = Math.sin(a) * 27;
+      if (i === 0) ctx.moveTo(rx, ry);
+      else ctx.lineTo(rx, ry);
+    }
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeStyle = pal.ringSecondary;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else {
+    ctx.beginPath();
+    ctx.arc(0, 0, 25, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = pal.ringSecondary;
+    ctx.setLineDash(heroId === 'shadow_king' ? [10, 5] : [6, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 32, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 赤焰狐忍：4 颗环绕狐火珠；影皇灵猫：4 颗环绕星芒菱形
+    if (heroId === 'flame_fox' || heroId === 'shadow_king') {
+      ctx.fillStyle = pal.skillSecondary;
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const ox = Math.cos(a) * 32;
+        const oy = Math.sin(a) * 32;
+        ctx.beginPath();
+        if (heroId === 'flame_fox') {
+          ctx.arc(ox, oy, 3.6, 0, Math.PI * 2);
+        } else {
+          ctx.moveTo(ox, oy - 4.5);
+          ctx.lineTo(ox + 4, oy);
+          ctx.lineTo(ox, oy + 4.5);
+          ctx.lineTo(ox - 4, oy);
+          ctx.closePath();
+        }
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+/** 2. 英雄专属尾巴（灵动猫尾 / 蓬松白尖狐尾 / 雷霆分段机械尾 / 影皇星芒尾） */
+function drawHeroTail(
+  ctx: CanvasRenderingContext2D,
+  bodyX: number,
+  bodyY: number,
+  facing: 1 | -1,
+  heroId: HeroId,
+  skin: HeroSkinDef,
+  t: number,
+  moving: boolean,
+): void {
+  const pal = skin.palette;
+  const wag = Math.sin(t * (moving ? 14 : 5.5)) * 5.8;
+
+  ctx.save();
+  if (heroId === 'flame_fox') {
+    // 蓬松大狐尾 + 亮色尾尖
+    const bx = bodyX - facing * 5;
+    const by = bodyY + 6;
+    const tx = bodyX - facing * 28;
+    const ty = bodyY - 8 + wag * 1.2;
+    ctx.fillStyle = pal.tail;
+    ctx.beginPath();
+    ctx.moveTo(bx, by);
+    ctx.quadraticCurveTo(bodyX - facing * 22, bodyY + 14 + wag * 0.6, tx, ty);
+    ctx.quadraticCurveTo(bodyX - facing * 22, bodyY - 12 + wag * 0.9, bx, by - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // 标志性蓬松浅色狐尾尖
+    ctx.fillStyle = pal.tailTip;
+    ctx.beginPath();
+    ctx.ellipse(tx + facing * 3.5, ty + 2, 6.2, 4.2, -facing * 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (heroId === 'mecha_cat') {
+    // 分段机甲电弧尾 + 能量球尾端
+    const p1x = bodyX - facing * 14;
+    const p1y = bodyY + 9 + wag * 0.5;
+    const p2x = bodyX - facing * 24;
+    const p2y = bodyY - 3 + wag;
+    ctx.strokeStyle = pal.tail;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bodyX - facing * 6, bodyY + 6);
+    ctx.lineTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.stroke();
+
+    ctx.fillStyle = pal.tailTip;
+    ctx.beginPath();
+    ctx.arc(p2x, p2y, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else {
+    // 星刃猫侠 & 影皇灵猫：流线灵动猫尾
+    const tipX = bodyX - facing * 23;
+    const tipY = bodyY - 4 + wag * 1.15;
+    ctx.strokeStyle = pal.tail;
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bodyX - facing * 6, bodyY + 6);
+    ctx.quadraticCurveTo(bodyX - facing * 19, bodyY + 8 + wag, tipX, tipY);
+    ctx.stroke();
+    if (heroId === 'shadow_king') {
+      ctx.fillStyle = pal.tailTip;
+      ctx.beginPath();
+      ctx.arc(tipX, tipY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
+
+/** 3. 英雄躯干、头部、双耳、护目镜与皮肤专属头饰（局部坐标系，默认朝右） */
+function drawHeroBodyAndHead(
+  ctx: CanvasRenderingContext2D,
+  heroId: HeroId,
+  skin: HeroSkinDef,
+  opts: HeroBodyRenderOpts,
+): void {
+  const { t, moving, flairBright, aimLocalX, aimLocalY } = opts;
+  const pal = skin.palette;
+  const r = 18;
+  const earTwitch = moving ? Math.sin(t * 16) * 1.4 : Math.sin(t * 3.5) * 0.5;
+
+  // === 影皇灵猫专属：背后双翼能量飘带 ===
+  if (heroId === 'shadow_king') {
+    const flap = Math.sin(t * 6.5) * 4.5;
+    for (const sign of [-1, 1]) {
+      ctx.save();
+      ctx.fillStyle = pal.skillPrimary;
+      ctx.globalAlpha = 0.52;
+      ctx.beginPath();
+      ctx.moveTo(sign * 4, -2);
+      ctx.quadraticCurveTo(sign * 22, -16 + flap, sign * 29, -4 - flap * 0.6);
+      ctx.quadraticCurveTo(sign * 20, 6 + flap * 0.3, sign * 6, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = pal.skillSecondary;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // === 躯干战甲 ===
+  if (heroId === 'mecha_cat') {
+    // 雷霆机甲猫：重装倒梯形机甲胸甲 + 悬浮双肩甲
+    ctx.fillStyle = pal.armor;
+    ctx.beginPath();
+    ctx.moveTo(-13, -3);
+    ctx.lineTo(13, -3);
+    ctx.lineTo(10, 14);
+    ctx.lineTo(-10, 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = pal.armorStroke;
+    ctx.lineWidth = 1.7;
+    ctx.stroke();
+
+    // 两侧独立悬浮肩甲（微幅浮动）
+    const pBob = Math.sin(t * 7) * 1.6;
+    for (const sign of [-1, 1]) {
+      ctx.fillStyle = pal.head;
+      ctx.beginPath();
+      ctx.roundRect(sign * 13 - 4.5, -5 + pBob, 9, 8, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = pal.armorStroke;
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    }
+
+    // 圆形能量反应堆胸核
+    ctx.fillStyle = pal.chestCore;
+    ctx.beginPath();
+    ctx.arc(0, 5.5, 4.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else {
+    // 经典精致战甲（星刃猫侠 / 赤焰狐忍 / 影皇灵猫）
+    ctx.fillStyle = pal.armor;
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.62, -2, r * 1.24, r * 0.9, 6);
+    ctx.fill();
+    ctx.strokeStyle = pal.armorStroke;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    if (heroId === 'flame_fox') {
+      // 狐忍交叉忍服领带
+      ctx.strokeStyle = pal.chestCore;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(4, 12);
+      ctx.moveTo(7, 0);
+      ctx.lineTo(-4, 12);
+      ctx.stroke();
+    } else if (heroId === 'shadow_king') {
+      // 影皇星芒胸徽
+      ctx.fillStyle = pal.chestCore;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(2.4, 4.4);
+      ctx.lineTo(6.8, 5.6);
+      ctx.lineTo(2.4, 6.8);
+      ctx.lineTo(0, 11.2);
+      ctx.lineTo(-2.4, 6.8);
+      ctx.lineTo(-6.8, 5.6);
+      ctx.lineTo(-2.4, 4.4);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // 第一版星刃猫侠标志性菱形胸核
+      ctx.fillStyle = pal.chestCore;
+      ctx.beginPath();
+      ctx.moveTo(0, 1);
+      ctx.lineTo(4.4, 5.6);
+      ctx.lineTo(0, 10.2);
+      ctx.lineTo(-4.4, 5.6);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
+  // === 头部基础造型 ===
+  ctx.fillStyle = pal.head;
+  ctx.beginPath();
+  if (heroId === 'mecha_cat') {
+    // 机甲猫：微棱角战术头盔
+    ctx.roundRect(-13.5, -21.5, 27, 22, 8);
+  } else {
+    ctx.arc(0, -r * 0.5, r * 0.72, 0, Math.PI * 2);
+  }
+  ctx.fill();
+  ctx.strokeStyle = '#0f172a';
+  ctx.lineWidth = 1.7;
+  ctx.stroke();
+
+  // === 额头专属纹章 ===
+  ctx.strokeStyle = pal.foreheadMark;
+  ctx.fillStyle = pal.foreheadMark;
+  ctx.lineWidth = 1.3;
+  if (heroId === 'flame_fox') {
+    // 狐火三叉额印
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.15);
+    ctx.lineTo(2.6, -r * 0.85);
+    ctx.lineTo(0, -r * 0.74);
+    ctx.lineTo(-2.6, -r * 0.85);
+    ctx.closePath();
+    ctx.fill();
+  } else if (heroId === 'shadow_king') {
+    // 影皇菱星印
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.16);
+    ctx.lineTo(2.4, -r * 0.94);
+    ctx.lineTo(0, -r * 0.74);
+    ctx.lineTo(-2.4, -r * 0.94);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    // 星刃猫侠 / 机甲猫赛博电路微纹
+    ctx.beginPath();
+    ctx.moveTo(0, -r * 1.14);
+    ctx.lineTo(0, -r * 0.8);
+    ctx.stroke();
+  }
+
+  // === 双耳轮廓（按角色区分：猫耳 / 修长狐耳 / 机甲天线耳） ===
+  for (const sign of [-1, 1]) {
+    ctx.fillStyle = pal.head;
+    ctx.beginPath();
+    if (heroId === 'flame_fox') {
+      // 修长外展狐狸尖耳
+      ctx.moveTo(sign * r * 0.16, -r * 1.06);
+      ctx.lineTo(sign * r * 0.98, -r * 1.88 + earTwitch);
+      ctx.lineTo(sign * r * 0.82, -r * 0.78);
+    } else if (heroId === 'mecha_cat') {
+      // 棱角机甲猫耳 + 天线切角
+      ctx.moveTo(sign * r * 0.22, -r * 1.12);
+      ctx.lineTo(sign * r * 0.68, -r * 1.74 + earTwitch * 0.6);
+      ctx.lineTo(sign * r * 0.86, -r * 1.48);
+      ctx.lineTo(sign * r * 0.76, -r * 0.86);
+    } else {
+      // 经典第一版尖猫耳
+      ctx.moveTo(sign * r * 0.2, -r * 1.06);
+      ctx.lineTo(sign * r * 0.76, -r * 1.66 + earTwitch);
+      ctx.lineTo(sign * r * 0.78, -r * 0.78);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // 内耳亮色
+    ctx.fillStyle = pal.earInner;
+    ctx.beginPath();
+    if (heroId === 'flame_fox') {
+      ctx.moveTo(sign * r * 0.32, -r * 1.04);
+      ctx.lineTo(sign * r * 0.82, -r * 1.62 + earTwitch);
+      ctx.lineTo(sign * r * 0.68, -r * 0.9);
+    } else {
+      ctx.moveTo(sign * r * 0.34, -r * 1.03);
+      ctx.lineTo(sign * r * 0.66, -r * 1.42 + earTwitch);
+      ctx.lineTo(sign * r * 0.66, -r * 0.88);
+    }
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // === 护目镜 / 灵眸（保留第一版标志性渐变发光护目镜质感，并按角色微调造型） ===
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.54 + aimLocalX * 0.5, -r * 0.76 + aimLocalY * 0.4, r * 1.24, r * 0.44, 4);
+  ctx.fill();
+
+  const visorGrad = ctx.createLinearGradient(-r * 0.5, 0, r * 0.65, 0);
+  if (flairBright) {
+    visorGrad.addColorStop(0, pal.visorStart);
+    visorGrad.addColorStop(0.5, '#ffffff');
+    visorGrad.addColorStop(1, pal.visorEnd);
+  } else {
+    visorGrad.addColorStop(0, pal.visorStart);
+    visorGrad.addColorStop(0.5, pal.visorMid);
+    visorGrad.addColorStop(1, pal.visorEnd);
+  }
+  ctx.fillStyle = visorGrad;
+
+  if (heroId === 'flame_fox') {
+    // 狐忍锐利上挑眼眸光带
+    ctx.beginPath();
+    ctx.moveTo(-r * 0.42 + aimLocalX * 0.5, -r * 0.64 + aimLocalY * 0.4);
+    ctx.lineTo(r * 0.62 + aimLocalX * 0.5, -r * 0.72 + aimLocalY * 0.4);
+    ctx.lineTo(r * 0.5 + aimLocalX * 0.5, -r * 0.4 + aimLocalY * 0.4);
+    ctx.lineTo(-r * 0.36 + aimLocalX * 0.5, -r * 0.42 + aimLocalY * 0.4);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.roundRect(-r * 0.44 + aimLocalX * 0.5, -r * 0.68 + aimLocalY * 0.4, r * 1.05, r * 0.28, 3);
+    ctx.fill();
+  }
+
+  // 标志性白色斜反光条
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+  ctx.beginPath();
+  ctx.moveTo(1.5 + aimLocalX * 0.6, -r * 0.67 + aimLocalY * 0.4);
+  ctx.lineTo(6 + aimLocalX * 0.6, -r * 0.67 + aimLocalY * 0.4);
+  ctx.lineTo(2.5 + aimLocalX * 0.6, -r * 0.41 + aimLocalY * 0.4);
+  ctx.lineTo(-2 + aimLocalX * 0.6, -r * 0.41 + aimLocalY * 0.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // 围巾领结
+  ctx.fillStyle = pal.scarfCollar;
+  ctx.beginPath();
+  ctx.roundRect(-r * 0.62, -r * 0.1, r * 1.24, r * 0.26, 4);
+  ctx.fill();
+
+  // === 皮肤专属头饰配件（纯代码高颜值辨识点） ===
+  drawSkinAccessory(ctx, skin.accessory, pal.skillPrimary, pal.skillSecondary, t);
+}
+
+/** 4. 皮肤专属悬浮头饰配件 */
+function drawSkinAccessory(
+  ctx: CanvasRenderingContext2D,
+  accessory: SkinAccessory,
+  primary: string,
+  secondary: string,
+  t: number,
+): void {
+  if (accessory === 'none') return;
+  const floatY = Math.sin(t * 5) * 1.5;
+  ctx.save();
+  if (accessory === 'gold_crown') {
+    // 悬浮星皇金冠
+    ctx.translate(0, -29 + floatY);
+    ctx.fillStyle = '#fbbf24';
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-7.5, 4);
+    ctx.lineTo(-9, -4);
+    ctx.lineTo(-3.5, 0);
+    ctx.lineTo(0, -6.5);
+    ctx.lineTo(3.5, 0);
+    ctx.lineTo(9, -4);
+    ctx.lineTo(7.5, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = secondary;
+    ctx.beginPath();
+    ctx.arc(0, 1, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (accessory === 'sakura_ribbon') {
+    // 耳畔绯樱蝴蝶结
+    ctx.translate(-9, -22);
+    ctx.fillStyle = '#f472b6';
+    ctx.beginPath();
+    ctx.ellipse(-4, -1, 4.5, 2.8, -0.4, 0, Math.PI * 2);
+    ctx.ellipse(3.5, 1, 4.5, 2.8, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(0, 0, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (accessory === 'snow_crystal') {
+    // 悬浮冰晶六芒星
+    ctx.translate(0, -31 + floatY);
+    ctx.rotate(t * 1.4);
+    ctx.strokeStyle = '#e0f2fe';
+    ctx.lineWidth = 1.8;
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI) / 3;
+      ctx.beginPath();
+      ctx.moveTo(-Math.cos(a) * 6, -Math.sin(a) * 6);
+      ctx.lineTo(Math.cos(a) * 6, Math.sin(a) * 6);
+      ctx.stroke();
+    }
+  } else if (accessory === 'shrine_bell') {
+    // 神乐金铃 + 红穗
+    ctx.translate(0, -29 + floatY);
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#9f1239';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(-4, 0);
+    ctx.lineTo(4, 0);
+    ctx.stroke();
+  } else if (accessory === 'volt_horns') {
+    // 雷帝能量双角
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    for (const sign of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(sign * 5, -22);
+      ctx.lineTo(sign * 10, -29 + floatY * 0.5);
+      ctx.lineTo(sign * 7, -34 + floatY * 0.5);
+      ctx.stroke();
+    }
+  } else if (accessory === 'astral_halo') {
+    // 星穹圣辉光环
+    ctx.translate(0, -31 + floatY);
+    ctx.scale(1, 0.36);
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 11, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (accessory === 'blood_moon') {
+    // 猩红血月新月悬饰
+    ctx.translate(0, -31 + floatY);
+    ctx.fillStyle = '#f43f5e';
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.2, 0.3, Math.PI * 1.9);
+    ctx.arc(2.5, -1, 4.8, Math.PI * 1.85, 0.35, true);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * 供大厅英雄卡与皮肤卡调用的 60fps 独立实时动画头像/全身预览渲染器
+ */
+export function renderHeroPortrait(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  heroId: HeroId,
+  skinId: string,
+  t: number,
+  scale = 1.25,
+): void {
+  const skin = resolveHeroSkin(heroId, skinId);
+  const pal = skin.palette;
+
+  ctx.clearRect(0, 0, width, height);
+  ctx.save();
+  ctx.translate(width / 2, height * 0.58);
+  ctx.scale(scale, scale);
+
+  // 柔和背景氛围光晕
+  const glow = ctx.createRadialGradient(0, -4, 2, 0, -4, 34);
+  glow.addColorStop(0, pal.glowInner);
+  glow.addColorStop(0.65, pal.glowOuter);
+  glow.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, -4, 34, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 脚下悬浮星阵
+  drawHeroHoverRing(ctx, 0, 14, heroId, skin, t, false);
+
+  const bob = Math.sin(t * 4.4) * 2.1;
+
+  // 静态预览披风波浪
+  const wave = Math.sin(t * 6.2) * 3.5;
+  ctx.fillStyle = pal.cape;
+  ctx.beginPath();
+  ctx.moveTo(-4, bob);
+  ctx.quadraticCurveTo(-24, bob - 3 + wave, -30, bob + 5 + wave * 1.1);
+  ctx.quadraticCurveTo(-20, bob + 12 + wave * 0.5, -2, bob + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = pal.capeStroke;
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // 尾巴
+  drawHeroTail(ctx, 0, bob, 1, heroId, skin, t, true);
+
+  // 躯干头部 + 皮肤头饰
+  ctx.save();
+  ctx.translate(0, bob);
+  drawHeroBodyAndHead(ctx, heroId, skin, {
+    t,
+    moving: true,
+    flairBright: false,
+    aimLocalX: 1.5,
+    aimLocalY: 0,
+  });
+  ctx.restore();
+
+  ctx.restore();
 }

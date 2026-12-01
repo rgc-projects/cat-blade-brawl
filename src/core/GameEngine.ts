@@ -1,4 +1,5 @@
 import { ENEMIES, ITEMS, TIER_META, WAVES, WEAPON_LIST, WEAPONS } from './catalog';
+import { HEROES, resolveHeroSkin } from './heroes';
 import { lerpAngle, PhysicsChain } from './ik';
 import {
   AfterimageEntity,
@@ -7,6 +8,9 @@ import {
   EquippedWeapon,
   FloatingTextEntity,
   GamePhase,
+  HeroDef,
+  HeroId,
+  HeroSkinDef,
   ParticleEntity,
   PickupEntity,
   PlayerStats,
@@ -55,6 +59,9 @@ export class GameEngine {
   public gold = 0;
   public revivedThisRun = false;
 
+  public activeHeroId: HeroId = 'star_cat';
+  public activeSkinId: string = HEROES.star_cat.defaultSkinId;
+
   // 玩家状态
   public playerX = ARENA_W / 2;
   public playerY = ARENA_H / 2;
@@ -69,12 +76,13 @@ export class GameEngine {
   public playerHurtFlash = 0;
   public playerBodyLean = 0;
   public playerDashTimer = 0;
+  public playerSpeedBoostTimer = 0;
   /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
   public playerAttackPhase: 'none' | 'windup' | 'strike' = 'none';
   public playerAttackAnim = 0;
   public playerAttackAngle = 0;
   public dashCooldown = 0;
-  public readonly dashMaxCooldown = 2.2;
+  public dashMaxCooldown = 2.2;
   public readonly scarf = new PhysicsChain(5, 8.5, ARENA_W / 2, ARENA_H / 2);
 
   public stats: PlayerStats = this.createDefaultStats();
@@ -123,19 +131,66 @@ export class GameEngine {
     };
   }
 
-  public startNewRun(): void {
+  public getActiveHero(): HeroDef {
+    return HEROES[this.activeHeroId];
+  }
+
+  public getActiveSkin(): HeroSkinDef {
+    return resolveHeroSkin(this.activeHeroId, this.activeSkinId);
+  }
+
+  /**
+   * 切换大厅舞台预览角色与皮肤（同步切换手中展示的初始武器）
+   */
+  public setPreviewHero(heroId: HeroId, skinId?: string): void {
+    const hero = HEROES[heroId];
+    const skin = resolveHeroSkin(heroId, skinId);
+    this.activeHeroId = hero.id;
+    this.activeSkinId = skin.id;
+    this.dashMaxCooldown = hero.skill.cooldownSec;
+    if (this.phase === 'menu') {
+      this.weapons = [];
+      for (const sw of hero.starterWeapons) {
+        this.addOrMergeWeapon(sw.defId, sw.tier, false);
+      }
+      this.positionWeaponsForPreview();
+    }
+  }
+
+  private positionWeaponsForPreview(): void {
+    const count = this.weapons.length;
+    for (let i = 0; i < count; i++) {
+      const w = this.weapons[i];
+      const slot = this.getWeaponSlotOffset(i, count);
+      w.mountX = this.playerX + slot.x;
+      w.mountY = this.playerY + slot.y;
+      w.aimAngle = slot.x >= 0 ? -0.15 : Math.PI + 0.15;
+      w.renderAngle = w.aimAngle;
+    }
+  }
+
+  public startNewRun(heroId: HeroId = this.activeHeroId, skinId: string = this.activeSkinId): void {
+    const hero = HEROES[heroId];
+    const skin = resolveHeroSkin(heroId, skinId);
+    this.activeHeroId = hero.id;
+    this.activeSkinId = skin.id;
+    this.dashMaxCooldown = hero.skill.cooldownSec;
+
     this.stats = this.createDefaultStats();
+    this.applyItemEffects(hero.statBonuses);
     this.ownedItems = [];
     this.weapons = [];
     this.gold = 12;
     this.totalKills = 0;
     this.waveIndex = 0;
     this.revivedThisRun = false;
+    this.playerSpeedBoostTimer = 0;
     this.playerHp = this.stats.maxHp;
 
-    // 开局自带 1 把近战大弧「星钢太刀」+ 1 把远程穿透「青光灵弩」，0 秒体验双武器动作反馈
-    this.addOrMergeWeapon('katana', 1);
-    this.addOrMergeWeapon('crossbow', 1);
+    // 按当前出战英雄装配初始武器（允许双持同名 1 阶武器，如赤焰狐忍的双匕首）
+    for (const sw of hero.starterWeapons) {
+      this.addOrMergeWeapon(sw.defId, sw.tier, false);
+    }
 
     this.startWave(0);
   }
@@ -192,9 +247,13 @@ export class GameEngine {
   /**
    * 装备新武器或自动与同名同阶武器合成为更高阶（支持满 6 槽时原地合成）
    */
-  public addOrMergeWeapon(defId: string, tier: WeaponTier = 1): 'equipped' | 'merged' | 'full' {
+  public addOrMergeWeapon(
+    defId: string,
+    tier: WeaponTier = 1,
+    allowMerge = true,
+  ): 'equipped' | 'merged' | 'full' {
     // 优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
-    if (tier < 4) {
+    if (allowMerge && tier < 4) {
       const match = this.weapons.find((w) => w.defId === defId && w.tier === tier);
       if (match) {
         match.tier = (match.tier + 1) as WeaponTier;
@@ -359,11 +418,24 @@ export class GameEngine {
     return true;
   }
 
+  public triggerActiveSkill(input: InputState): boolean {
+    return this.triggerDashSlash(input);
+  }
+
   /**
-   * 主动技能：「⚡ 瞬步斩」（Space 空格 / 鼠标左键触发）
+   * 英雄专属主动技能分发（Space 空格 / 鼠标左键触发）
+   * - 星刃猫侠：⚡ 瞬步斩（高速闪现 + 前方大弧星刃斩）
+   * - 赤焰狐忍：🔥 烈焰旋风斩（360° 双环火刃旋风 + 1.6s 疾风加速）
+   * - 雷霆机甲猫：🌩️ 电磁震荡（250px 超大电磁震荡击退 + 清除周围敌弹 + 短暂护盾）
+   * - 影皇灵猫：🌌 影阵双斩（虚空瞬步 + 起点与终点双点引爆紫金影阵）
    */
   public triggerDashSlash(input: InputState): boolean {
     if (this.phase !== 'combat' || this.dashCooldown > 0) return false;
+
+    const hero = this.getActiveHero();
+    const skin = this.getActiveSkin();
+    const primaryCol = skin.palette.skillPrimary;
+    const secondaryCol = skin.palette.skillSecondary;
 
     let dx = input.moveX;
     let dy = input.moveY;
@@ -381,53 +453,165 @@ export class GameEngine {
     dy /= len;
     if (Math.abs(dx) > 0.05) this.playerFacingX = dx > 0 ? 1 : -1;
 
+    this.dashCooldown = hero.skill.cooldownSec / Math.max(0.5, this.stats.attackSpeedMult);
+    const skillKind = hero.skill.kind;
+
+    if (skillKind === 'flame_whirlwind') {
+      // 🔥 烈焰旋风斩：360° 双环烈焰斩 + 疾风移速爆发
+      const cx = this.playerX;
+      const cy = this.playerY;
+      this.playerDashTimer = 0.28;
+      this.playerSpeedBoostTimer = 1.6;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.32);
+
+      this.slashBursts.push({
+        x: cx,
+        y: cy,
+        angle: this.elapsedSec * 2,
+        radius: 132,
+        spread: Math.PI * 1.92,
+        color: primaryCol,
+        life: 0.26,
+        maxLife: 0.26,
+      });
+      this.slashBursts.push({
+        x: cx,
+        y: cy,
+        angle: this.elapsedSec * 2 + Math.PI,
+        radius: 92,
+        spread: Math.PI * 1.75,
+        color: secondaryCol,
+        life: 0.22,
+        maxLife: 0.22,
+      });
+      this.emitRing(cx, cy, primaryCol, 140);
+      this.spawnBurstParticles(cx, cy, secondaryCol, 16);
+
+      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult);
+      let hitAny = false;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.hypot(e.x - cx, e.y - cy) < 138 + e.radius) {
+          hitAny = true;
+          this.damageEnemy(e, dmg, true, cx, cy, 300);
+        }
+      }
+      if (hitAny) {
+        this.hitstopTimer = 0.036;
+        this.triggerShake(0.2, 6.5);
+      } else {
+        this.triggerShake(0.1, 3);
+      }
+      this.onSound?.('slash');
+      return true;
+    }
+
+    if (skillKind === 'emp_shockwave') {
+      // 🌩️ 电磁震荡：超大半径电磁爆破 + 强击退 + 清弹幕 + 0.55s 无敌护盾
+      const cx = this.playerX;
+      const cy = this.playerY;
+      this.playerDashTimer = 0.26;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.55);
+
+      this.emitRing(cx, cy, primaryCol, 245);
+      this.emitRing(cx, cy, secondaryCol, 165);
+      this.slashBursts.push({
+        x: cx,
+        y: cy,
+        angle: 0,
+        radius: 215,
+        spread: Math.PI * 1.96,
+        color: primaryCol,
+        life: 0.24,
+        maxLife: 0.24,
+      });
+      this.spawnBurstParticles(cx, cy, secondaryCol, 20);
+
+      // 清除周围 280px 内的敌方弹幕
+      this.projectiles = this.projectiles.filter(
+        (p) => !p.fromEnemy || Math.hypot(p.x - cx, p.y - cy) > 280,
+      );
+
+      const dmg = Math.round((34 + this.waveIndex * 9) * this.stats.damageMult);
+      let hitAny = false;
+      for (const e of this.enemies) {
+        if (e.hp <= 0) continue;
+        if (Math.hypot(e.x - cx, e.y - cy) < 245 + e.radius) {
+          hitAny = true;
+          this.damageEnemy(e, dmg, true, cx, cy, 460);
+        }
+      }
+      this.hitstopTimer = hitAny ? 0.042 : 0;
+      this.triggerShake(0.24, hitAny ? 8 : 4);
+      this.onSound?.('shotgun');
+      return true;
+    }
+
+    // ⚡ 瞬步斩（star_cat）或 🌌 影阵双斩（shadow_king）
+    const isShadowTwin = skillKind === 'shadow_twin_slash';
     const startX = this.playerX;
     const startY = this.playerY;
-    const dashDist = 175;
+    const dashDist = isShadowTwin ? 195 : 175;
     const endX = Math.max(36, Math.min(ARENA_W - 36, startX + dx * dashDist));
     const endY = Math.max(36, Math.min(ARENA_H - 36, startY + dy * dashDist));
     const angle = Math.atan2(endY - startY, endX - startX);
 
-    // 5 层残影
-    for (let i = 0; i < 5; i++) {
-      const frac = i / 5;
+    for (let i = 0; i < (isShadowTwin ? 6 : 5); i++) {
+      const frac = i / (isShadowTwin ? 6 : 5);
       this.afterimages.push({
         x: startX + (endX - startX) * frac,
         y: startY + (endY - startY) * frac,
         facingX: this.playerFacingX,
-        color: i % 2 === 0 ? '#22d3ee' : '#f43f5e',
-        life: 0.24 - frac * 0.03,
-        maxLife: 0.24,
+        color: i % 2 === 0 ? primaryCol : secondaryCol,
+        life: 0.26 - frac * 0.03,
+        maxLife: 0.26,
       });
     }
 
     this.playerX = endX;
     this.playerY = endY;
-    this.playerDashTimer = 0.2;
-    this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.28);
-    this.dashCooldown = this.dashMaxCooldown / Math.max(0.5, this.stats.attackSpeedMult);
+    this.playerDashTimer = 0.22;
+    this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, isShadowTwin ? 0.36 : 0.28);
+
+    if (isShadowTwin) {
+      // 起点留影圆斩 + 落点巨弧破空斩
+      this.slashBursts.push({
+        x: startX,
+        y: startY,
+        angle: angle + Math.PI,
+        radius: 108,
+        spread: Math.PI * 1.9,
+        color: secondaryCol,
+        life: 0.24,
+        maxLife: 0.24,
+      });
+      this.emitRing(startX, startY, primaryCol, 108);
+      this.spawnBurstParticles(startX, startY, primaryCol, 10);
+    }
 
     this.slashBursts.push({
       x: endX + dx * 16,
       y: endY + dy * 16,
       angle,
-      radius: 112,
-      spread: Math.PI * 0.92,
-      color: '#38bdf8',
-      life: 0.22,
-      maxLife: 0.22,
+      radius: isShadowTwin ? 126 : 112,
+      spread: isShadowTwin ? Math.PI * 1.12 : Math.PI * 0.92,
+      color: primaryCol,
+      life: 0.23,
+      maxLife: 0.23,
     });
-    this.emitRing(endX, endY, '#22d3ee', 88);
+    this.emitRing(endX, endY, primaryCol, isShadowTwin ? 115 : 88);
 
-    const dmg = Math.round((32 + this.waveIndex * 8) * this.stats.damageMult);
+    const dmg = Math.round(((isShadowTwin ? 38 : 32) + this.waveIndex * 8) * this.stats.damageMult);
     let hitAny = false;
     const hitSet = new Set<number>();
-    for (const frac of [0.35, 0.7, 1.0]) {
+    const sampleFracs = isShadowTwin ? [0, 0.35, 0.7, 1.0] : [0.35, 0.7, 1.0];
+    for (const frac of sampleFracs) {
       const cx = startX + (endX - startX) * frac;
       const cy = startY + (endY - startY) * frac;
+      const hitRadius = isShadowTwin ? 105 : 92;
       for (const e of this.enemies) {
         if (hitSet.has(e.id) || e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 92 + e.radius) {
+        if (Math.hypot(e.x - cx, e.y - cy) < hitRadius + e.radius) {
           hitSet.add(e.id);
           hitAny = true;
           this.damageEnemy(e, dmg, true, cx, cy, 320);
@@ -436,8 +620,8 @@ export class GameEngine {
     }
 
     if (hitAny) {
-      this.hitstopTimer = 0.038;
-      this.triggerShake(0.18, 6);
+      this.hitstopTimer = isShadowTwin ? 0.044 : 0.038;
+      this.triggerShake(0.18, isShadowTwin ? 7 : 6);
     } else {
       this.triggerShake(0.08, 2.5);
     }
@@ -468,6 +652,7 @@ export class GameEngine {
     if (this.playerInvincibleTimer > 0) this.playerInvincibleTimer = Math.max(0, this.playerInvincibleTimer - dt);
     if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
+    if (this.playerSpeedBoostTimer > 0) this.playerSpeedBoostTimer = Math.max(0, this.playerSpeedBoostTimer - dt);
     if (this.playerAttackAnim > 0) {
       this.playerAttackAnim = Math.max(0, this.playerAttackAnim - dt);
       if (this.playerAttackAnim <= 0) this.playerAttackPhase = 'none';
@@ -506,8 +691,9 @@ export class GameEngine {
       iy /= mag;
     }
 
-    const targetVx = ix * this.stats.moveSpeed;
-    const targetVy = iy * this.stats.moveSpeed;
+    const speedBoost = this.playerSpeedBoostTimer > 0 ? 1.35 : 1;
+    const targetVx = ix * this.stats.moveSpeed * speedBoost;
+    const targetVy = iy * this.stats.moveSpeed * speedBoost;
     // 响应灵敏但有轻微弹性加速
     const accel = 16;
     this.playerVx += (targetVx - this.playerVx) * Math.min(1, accel * dt);
@@ -539,13 +725,14 @@ export class GameEngine {
       this.prevWalkSin = currSin;
 
       this.dashTrailAccum += dt;
-      if (this.dashTrailAccum > 0.16) {
+      if (this.dashTrailAccum > (this.playerSpeedBoostTimer > 0 ? 0.09 : 0.16)) {
         this.dashTrailAccum = 0;
+        const skin = this.getActiveSkin();
         this.afterimages.push({
           x: this.playerX,
           y: this.playerY,
           facingX: this.playerFacingX,
-          color: '#22d3ee',
+          color: this.playerSpeedBoostTimer > 0 ? skin.palette.skillSecondary : skin.palette.skillPrimary,
           life: 0.14,
           maxLife: 0.14,
         });
@@ -1290,6 +1477,7 @@ export class GameEngine {
 
   private spawnFootstepDust(x: number, y: number): void {
     if (this.particles.length > 260) return;
+    const skin = this.getActiveSkin();
     for (let i = 0; i < 2; i++) {
       this.particles.push({
         x: x + (this.rng() - 0.5) * 14,
@@ -1297,7 +1485,7 @@ export class GameEngine {
         vx: -this.playerVx * 0.14 + (this.rng() - 0.5) * 24,
         vy: -this.playerVy * 0.12 - 6 - this.rng() * 12,
         size: 2.6 + this.rng() * 2.2,
-        color: i === 0 ? 'rgba(56, 189, 248, 0.42)' : 'rgba(244, 63, 94, 0.28)',
+        color: i === 0 ? skin.palette.ringPrimary : skin.palette.ringSecondary,
         life: 0.28,
         maxLife: 0.28,
         shape: 'dust',

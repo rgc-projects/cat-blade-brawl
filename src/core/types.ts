@@ -6,6 +6,93 @@ export type WeaponStyle = 'slash' | 'thrust' | 'ranged';
 export type WeaponTier = 1 | 2 | 3 | 4;
 export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 
+export type HeroId = 'star_cat' | 'flame_fox' | 'mecha_cat' | 'shadow_king';
+export type HeroSkillKind = 'dash_slash' | 'flame_whirlwind' | 'emp_shockwave' | 'shadow_twin_slash';
+export type SkinAccessory =
+  | 'none'
+  | 'sakura_ribbon'
+  | 'gold_crown'
+  | 'snow_crystal'
+  | 'shrine_bell'
+  | 'volt_horns'
+  | 'astral_halo'
+  | 'blood_moon';
+
+export interface UnlockRule {
+  /** 是否默认免费解锁 */
+  free?: boolean;
+  /** 通过进度自动解锁（满足任一即可） */
+  killsRequired?: number;
+  waveRequired?: number;
+  clearsRequired?: number;
+  /** 通过观看激励广告提前解锁所需次数 */
+  adWatchesRequired?: number;
+  /** 简短进度条件说明 */
+  progressLabel: string;
+}
+
+export interface HeroSkinDef {
+  id: string;
+  heroId: HeroId;
+  name: string;
+  rarity: '经典' | '精致' | '传说';
+  palette: {
+    head: string;
+    earInner: string;
+    armor: string;
+    armorStroke: string;
+    chestCore: string;
+    visorStart: string;
+    visorMid: string;
+    visorEnd: string;
+    scarfCollar: string;
+    cape: string;
+    capeStroke: string;
+    tail: string;
+    tailTip: string;
+    ringPrimary: string;
+    ringSecondary: string;
+    glowInner: string;
+    glowOuter: string;
+    paw: string;
+    pawCuff: string;
+    skillPrimary: string;
+    skillSecondary: string;
+    foreheadMark: string;
+  };
+  accessory: SkinAccessory;
+  unlock: UnlockRule;
+}
+
+export interface HeroDef {
+  id: HeroId;
+  name: string;
+  title: string;
+  tagline: string;
+  rarity: '初始' | '进阶' | '强力' | '稀有';
+  defaultSkinId: string;
+  starterWeapons: Array<{ defId: string; tier: WeaponTier }>;
+  statBonuses: {
+    maxHp?: number;
+    damagePct?: number;
+    attackSpeedPct?: number;
+    moveSpeedPct?: number;
+    critPct?: number;
+    lifesteal?: number;
+    armor?: number;
+    pickupRangePct?: number;
+  };
+  statBadges: string[];
+  skill: {
+    kind: HeroSkillKind;
+    icon: string;
+    name: string;
+    cooldownSec: number;
+    description: string;
+  };
+  unlock: UnlockRule;
+}
+
 export interface Vec2 {
   x: number;
   y: number;

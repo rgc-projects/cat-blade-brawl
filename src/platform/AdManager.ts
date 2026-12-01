@@ -4,12 +4,14 @@
  * - 上线 TapTap 小游戏时仅需将正式 adUnitId 填入 AD_UNIT_MAP，核心业务零修改
  */
 
-export type AdScene = 'shop_refresh' | 'revive' | 'double_gold';
+export type AdScene = 'shop_refresh' | 'revive' | 'double_gold' | 'unlock_hero' | 'unlock_skin';
 
 const AD_UNIT_MAP: Record<AdScene, string> = {
   shop_refresh: 'REPLACE_WITH_TAPTAP_SHOP_REFRESH_AD_UNIT_ID',
   revive: 'REPLACE_WITH_TAPTAP_REVIVE_AD_UNIT_ID',
   double_gold: 'REPLACE_WITH_TAPTAP_DOUBLE_GOLD_AD_UNIT_ID',
+  unlock_hero: 'REPLACE_WITH_TAPTAP_UNLOCK_HERO_AD_UNIT_ID',
+  unlock_skin: 'REPLACE_WITH_TAPTAP_UNLOCK_SKIN_AD_UNIT_ID',
 };
 
 interface MiniGameAd {
