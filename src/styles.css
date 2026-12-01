@@ -325,49 +325,162 @@ body {
   font-family: var(--font-mono);
 }
 
-.dash-btn {
+/* ============================================================================
+   MOBA / 动作街机圆形主动技能键（带 SVG 环形扫光冷却 + 3D 立体按压回弹 + 拇指弧线定位）
+   ============================================================================ */
+.skill-orb-btn {
+  --skill-glow: #38bdf8;
+  --skill-glow-2: #f43f5e;
   position: absolute;
-  bottom: 14px;
-  right: 16px;
-  width: 228px;
+  bottom: 22px;
+  right: 26px;
+  width: 78px;
+  height: 78px;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+  background: transparent;
   pointer-events: auto;
-  background: linear-gradient(135deg, rgba(10, 17, 36, 0.92), rgba(17, 27, 54, 0.9));
-  border: 1.5px solid rgba(56, 189, 248, 0.45);
-  clip-path: var(--cut-sm);
-  padding: 9px 13px;
-  color: #e2e8f0;
   cursor: pointer;
-  font-family: inherit;
-  transition: transform 0.1s ease, box-shadow 0.15s ease;
-}
-
-.dash-btn.ready {
-  border-color: var(--gold);
-  box-shadow: 0 0 20px rgba(251, 191, 36, 0.32), inset 0 0 12px rgba(56, 189, 248, 0.16);
-}
-
-.dash-btn:active {
-  transform: scale(0.97);
-}
-
-.dash-top {
   display: flex;
-  justify-content: space-between;
   align-items: center;
-  font-size: 12.5px;
-  font-weight: 800;
-  margin-bottom: 6px;
+  justify-content: center;
+  font-family: inherit;
+  transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
 }
 
-.dash-btn.ready .dash-top {
+.skill-orb-btn:active {
+  transform: scale(0.88);
+}
+
+.skill-orb-ring {
+  position: absolute;
+  inset: -4px;
+  width: calc(100% + 8px);
+  height: calc(100% + 8px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+
+.skill-orb-track {
+  fill: none;
+  stroke: rgba(15, 23, 42, 0.72);
+  stroke-width: 5.5;
+}
+
+.skill-orb-progress {
+  fill: none;
+  stroke: #64748b;
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.08s linear, stroke 0.18s ease;
+}
+
+.skill-orb-btn.ready .skill-orb-progress {
+  stroke: var(--gold-bright);
+  filter: drop-shadow(0 0 6px var(--skill-glow));
+}
+
+.skill-orb-core {
+  position: relative;
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 34% 28%, rgba(51, 65, 85, 0.92), rgba(15, 23, 42, 0.95) 72%);
+  border: 2px solid rgba(148, 163, 184, 0.42);
+  box-shadow:
+    inset 0 3px 8px rgba(255, 255, 255, 0.18),
+    inset 0 -5px 10px rgba(0, 0, 0, 0.55);
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.skill-orb-btn.ready .skill-orb-core {
+  background: radial-gradient(
+    circle at 32% 24%,
+    #fff7ed 0%,
+    var(--skill-glow) 34%,
+    var(--skill-glow-2) 78%,
+    #1e1b4b 100%
+  );
+  border-color: rgba(254, 240, 138, 0.92);
+  box-shadow:
+    0 0 22px rgba(251, 191, 36, 0.45),
+    0 0 34px rgba(56, 189, 248, 0.28),
+    inset 0 4px 10px rgba(255, 255, 255, 0.55),
+    inset 0 -6px 12px rgba(0, 0, 0, 0.45);
+  animation: skillOrbPulse 1.7s ease-in-out infinite;
+}
+
+@keyframes skillOrbPulse {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.045);
+  }
+}
+
+.skill-orb-icon {
+  font-size: 28px;
+  line-height: 1;
+  filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.65));
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.skill-orb-btn:not(.ready) .skill-orb-icon {
+  opacity: 0.28;
+  transform: scale(0.86);
+}
+
+.skill-orb-cd {
+  position: absolute;
+  font-family: var(--font-mono);
+  font-size: 20px;
+  font-weight: 900;
+  color: #ffffff;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.9);
+  font-variant-numeric: tabular-nums;
+}
+
+.skill-orb-label {
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(8, 13, 28, 0.92);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  color: #cbd5e1;
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.5px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
+}
+
+.skill-orb-btn.ready .skill-orb-label {
+  border-color: rgba(251, 191, 36, 0.85);
   color: var(--gold-bright);
+  background: linear-gradient(90deg, rgba(15, 23, 42, 0.96), rgba(30, 27, 75, 0.96));
 }
 
-.dash-track {
-  height: 6px;
-  background: rgba(148, 163, 184, 0.2);
-  transform: skewX(-14deg);
-  overflow: hidden;
+.skill-orb-key {
+  position: absolute;
+  top: -4px;
+  right: -6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(9, 14, 28, 0.92);
+  border: 1px solid rgba(103, 232, 249, 0.55);
+  color: #e0f2fe;
+  font-size: 9.5px;
+  font-weight: 800;
 }
 
 .dash-fill {
@@ -1845,32 +1958,45 @@ body {
 }
 
 /* ============================================================================
-   5. 移动端左手浮动虚拟摇杆 + 窄屏自适应
+   5. 移动端超通透镂空跟手虚拟摇杆（零弹幕/怪物视野遮挡）
    ============================================================================ */
 .touch-joy-base {
   position: absolute;
-  width: 112px;
-  height: 112px;
+  width: 92px;
+  height: 92px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(56, 189, 248, 0.16), rgba(9, 13, 26, 0.44));
-  border: 2px solid rgba(56, 189, 248, 0.6);
-  box-shadow: 0 0 22px rgba(56, 189, 248, 0.25);
+  background: rgba(14, 24, 48, 0.08);
+  border: 1.5px dashed rgba(103, 232, 249, 0.38);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.12);
   pointer-events: none;
   z-index: 25;
+  opacity: 0.62;
 }
 
 .touch-joy-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 46px;
-  height: 46px;
+  width: 34px;
+  height: 34px;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #67e8f9, #0284c7);
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 14px rgba(103, 232, 249, 0.7);
+  background: rgba(56, 189, 248, 0.18);
+  border: 2px solid rgba(186, 230, 253, 0.78);
+  box-shadow: 0 0 10px rgba(56, 189, 248, 0.35);
+}
+
+.touch-joy-knob::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.85);
 }
 
 .lobby-body {
@@ -1934,9 +2060,21 @@ body {
     right: calc(var(--safe-capsule-right) + 10px);
   }
 
-  .dash-btn {
-    bottom: calc(var(--safe-bottom) + 12px);
-    right: calc(var(--safe-right) + 12px);
+  /* 手机端战斗极简视野：隐藏底部厚重武器方块栏（武器已绕身实时可见，暂停/商店可看详情） */
+  .weapons-dock {
+    display: none;
+  }
+
+  .hud-synergies {
+    bottom: calc(var(--safe-bottom) + 16px);
+    left: calc(var(--safe-left) + 12px);
+    max-width: calc(100vw - 140px);
+    opacity: 0.86;
+  }
+
+  .skill-orb-btn {
+    bottom: calc(var(--safe-bottom) + 28px);
+    right: calc(var(--safe-right) + 24px);
   }
 }
 
@@ -2384,46 +2522,32 @@ body {
   }
 
   .hud-synergies {
-    bottom: calc(var(--safe-bottom) + 118px);
-    left: 10px;
-    max-width: calc(100vw - 172px);
+    bottom: calc(var(--safe-bottom) + 18px);
+    left: 12px;
+    max-width: calc(100vw - 136px);
     gap: 4px;
   }
 
-  .weapons-dock {
-    bottom: calc(var(--safe-bottom) + 14px);
-    left: 10px;
-    max-width: calc(100vw - 172px);
-    flex-wrap: wrap;
-    gap: 4px;
+  /* 竖屏右手拇指黄金弧线定位（不贴死右下角边框，单/双手都能舒适按到） */
+  .skill-orb-btn {
+    width: 74px;
+    height: 74px;
+    bottom: calc(var(--safe-bottom) + 64px);
+    right: 20px;
   }
 
-  .weapon-chip {
-    padding: 3px 6px;
-    font-size: 10px;
+  .skill-orb-core {
+    width: 64px;
+    height: 64px;
   }
 
-  .dash-btn {
-    width: 146px;
-    padding: 9px 11px;
-    bottom: calc(var(--safe-bottom) + 14px);
-    right: 10px;
-  }
-
-  .dash-top {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    font-size: 12px;
-  }
-
-  #dash-cd-label {
-    font-size: 10px;
+  .skill-orb-icon {
+    font-size: 26px;
   }
 
   .ftue-combat-tip {
     width: min(340px, 90vw);
-    bottom: calc(var(--safe-bottom) + 108px);
+    bottom: calc(var(--safe-bottom) + 156px);
     font-size: 11px;
     padding: 7px 10px;
   }
@@ -2677,20 +2801,20 @@ body {
   }
 
   .hud-synergies {
-    bottom: calc(var(--safe-bottom) + 50px);
-    left: calc(var(--safe-left) + 10px);
+    bottom: calc(var(--safe-bottom) + 12px);
+    left: calc(var(--safe-left) + 12px);
   }
 
-  .weapons-dock {
-    bottom: calc(var(--safe-bottom) + 8px);
-    left: calc(var(--safe-left) + 10px);
+  .skill-orb-btn {
+    width: 72px;
+    height: 72px;
+    bottom: calc(var(--safe-bottom) + 26px);
+    right: calc(var(--safe-right) + 26px);
   }
 
-  .dash-btn {
-    width: 162px;
-    padding: 9px 11px;
-    bottom: calc(var(--safe-bottom) + 10px);
-    right: calc(var(--safe-right) + 12px);
+  .skill-orb-core {
+    width: 62px;
+    height: 62px;
   }
 
   .ftue-combat-tip {

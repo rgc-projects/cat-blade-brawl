@@ -41,6 +41,37 @@ export function computeLogicalViewport(cssW: number, cssH: number): LogicalViewp
  * - 4 节物理围巾链 + 灵动眼球追踪
  * - 6 槽可视化手持武器（带猫爪手掌、3 阶段挥砍多边形 Smear 残影、弹簧后坐力与枪口闪光）
  */
+export interface CameraBounds {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  focusOffsetY: number;
+}
+
+/**
+ * 计算带 HUD 安全留白（Overscan）的镜头边界：
+ * 即使角色走到竞技场最顶边/最底边，角色与边界依然完整落在顶栏与底部操控区之间的清晰视野内，绝不被 HUD 或拇指遮挡。
+ */
+export function computeCameraBounds(
+  viewW: number,
+  viewH: number,
+  orientation: 'landscape' | 'portrait',
+): CameraBounds {
+  const padTop = orientation === 'portrait' ? 190 : 88;
+  const padBottom = orientation === 'portrait' ? 210 : 104;
+  const padSide = orientation === 'portrait' ? 44 : 56;
+  const focusOffsetY = orientation === 'portrait' ? 60 : 12;
+
+  return {
+    minX: -padSide,
+    maxX: ARENA_W - viewW + padSide,
+    minY: -padTop,
+    maxY: ARENA_H - viewH + padBottom,
+    focusOffsetY,
+  };
+}
+
 export class RigRenderer {
   private ctx: CanvasRenderingContext2D;
   public viewW = VIEW_W;
@@ -96,15 +127,18 @@ export class RigRenderer {
   public render(engine: GameEngine, dt: number): void {
     const ctx = this.ctx;
 
-    // 平滑镜头跟随（支持竖屏/超宽屏视野大于竞技场时自动居中）
+    // 平滑镜头跟随（带 HUD 安全区 Overscan：角色走到边缘时镜头继续外延，保证角色永不被顶/底 UI 遮挡）
+    const bounds = computeCameraBounds(this.viewW, this.viewH, this.orientation);
+    const desiredCamX = engine.playerX + engine.playerVx * 0.14 - this.viewW / 2;
+    const desiredCamY = engine.playerY + engine.playerVy * 0.14 - this.viewH / 2 + bounds.focusOffsetY;
     const targetCamX =
-      this.viewW >= ARENA_W
-        ? (ARENA_W - this.viewW) / 2
-        : Math.max(0, Math.min(ARENA_W - this.viewW, engine.playerX + engine.playerVx * 0.14 - this.viewW / 2));
+      bounds.maxX < bounds.minX
+        ? (bounds.minX + bounds.maxX) / 2
+        : Math.max(bounds.minX, Math.min(bounds.maxX, desiredCamX));
     const targetCamY =
-      this.viewH >= ARENA_H
-        ? (ARENA_H - this.viewH) / 2
-        : Math.max(0, Math.min(ARENA_H - this.viewH, engine.playerY + engine.playerVy * 0.14 - this.viewH / 2));
+      bounds.maxY < bounds.minY
+        ? (bounds.minY + bounds.maxY) / 2
+        : Math.max(bounds.minY, Math.min(bounds.maxY, desiredCamY));
     const camLerp = Math.min(1, dt * 8.5);
     this.camX += (targetCamX - this.camX) * camLerp;
     this.camY += (targetCamY - this.camY) * camLerp;

@@ -68,12 +68,17 @@
         <div id="hud-synergies" class="hud-synergies"></div>
         <div id="hud-weapons-bar" class="weapons-dock"></div>
 
-        <button id="btn-dash" class="dash-btn ready" type="button">
-          <div class="dash-top">
-            <span id="dash-skill-title">瞬步斩</span>
-            <span id="dash-cd-label">就绪 [空格 / 左键]</span>
-          </div>
-          <div class="dash-track"><div id="dash-cd-fill" class="dash-fill"></div></div>
+        <button id="btn-dash" class="skill-orb-btn ready" type="button" aria-label="释放专属主动技">
+          <svg class="skill-orb-ring" viewBox="0 0 84 84" aria-hidden="true">
+            <circle class="skill-orb-track" cx="42" cy="42" r="38" />
+            <circle id="dash-cd-ring" class="skill-orb-progress" cx="42" cy="42" r="38" />
+          </svg>
+          <span class="skill-orb-core">
+            <span id="dash-skill-icon" class="skill-orb-icon">⚡</span>
+            <span id="dash-cd-num" class="skill-orb-cd hidden">2.0</span>
+          </span>
+          <span id="dash-skill-title" class="skill-orb-label">瞬步斩</span>
+          <span id="dash-hotkey-badge" class="skill-orb-key">空格</span>
         </button>
       </div>
 

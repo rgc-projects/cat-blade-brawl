@@ -14,7 +14,7 @@ import {
   PRIVACY_POLICY_TITLE,
   TapPlatformAdapter,
 } from '@platform/TapPlatform';
-import { computeLogicalViewport } from '@render/RigRenderer';
+import { computeCameraBounds, computeLogicalViewport } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
@@ -541,6 +541,11 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
     const landscape = computeLogicalViewport(844, 390);
     expect(landscape.orientation).toBe('landscape');
     expect(Math.abs(landscape.viewW / landscape.viewH - 844 / 390)).toBeLessThan(0.01);
+
+    const pBounds = computeCameraBounds(portrait.viewW, portrait.viewH, 'portrait');
+    expect(pBounds.minY).toBeLessThanOrEqual(-180);
+    expect(pBounds.maxY).toBeGreaterThan(1040 - portrait.viewH + 180);
+    expect(pBounds.focusOffsetY).toBeGreaterThan(0);
   });
 
   it('calculates safe-area and top-right capsule avoidance when mini-game runtime APIs exist', () => {

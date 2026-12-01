@@ -46,8 +46,11 @@ const hudSynergies = document.getElementById('hud-synergies')!;
 const weaponsBar = document.getElementById('hud-weapons-bar')!;
 const dashBtn = document.getElementById('btn-dash')!;
 const dashSkillTitle = document.getElementById('dash-skill-title')!;
-const dashCdLabel = document.getElementById('dash-cd-label')!;
-const dashCdFill = document.getElementById('dash-cd-fill')!;
+const dashSkillIcon = document.getElementById('dash-skill-icon')!;
+const dashCdNum = document.getElementById('dash-cd-num')!;
+const dashCdRing = document.getElementById('dash-cd-ring') as unknown as SVGCircleElement;
+const dashHotkeyBadge = document.getElementById('dash-hotkey-badge')!;
+const SKILL_RING_CIRCUMFERENCE = 2 * Math.PI * 38;
 const aimModeBtn = document.getElementById('btn-aim-mode')!;
 const bgmBtn = document.getElementById('btn-bgm')!;
 const muteBtn = document.getElementById('btn-mute')!;
@@ -453,22 +456,32 @@ function syncHud(): void {
   }
 
   const hero = engine.getActiveHero();
-  dashSkillTitle.innerHTML = `${ICONS.tagThunder(13)} ${hero.skill.name}`;
+  const skin = engine.getActiveSkin();
+  dashSkillTitle.textContent = hero.skill.name;
+  dashSkillIcon.textContent = hero.skill.icon;
+  dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
+  dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
+  dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
 
   const ready = engine.dashCooldown <= 0;
   dashBtn.classList.toggle('ready', ready);
-  dashCdLabel.textContent = ready
-    ? isTouchMode
-      ? '就绪 [点击释放]'
-      : '就绪 [空格]'
-    : `${engine.dashCooldown.toFixed(1)}s`;
+  dashCdNum.classList.toggle('hidden', ready);
+  if (!ready) {
+    dashCdNum.textContent = engine.dashCooldown >= 1 ? engine.dashCooldown.toFixed(1) : engine.dashCooldown.toFixed(1);
+  }
   const maxCd = engine.getEffectiveSkillCooldown();
-  dashCdFill.style.width = `${ready ? 100 : Math.max(0, (1 - engine.dashCooldown / maxCd) * 100)}%`;
+  const ratio = ready ? 1 : Math.max(0, Math.min(1, 1 - engine.dashCooldown / Math.max(0.1, maxCd)));
+  dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
+  dashCdRing.style.strokeDashoffset = `${SKILL_RING_CIRCUMFERENCE * (1 - ratio)}`;
 }
 
 function renderWeaponsDock(): void {
-  const activeSyns = engine.getSynergyStates().filter((s) => s.count > 0);
-  hudSynergies.innerHTML = activeSyns
+  const isCompactViewport = window.innerWidth <= 960 || window.innerHeight <= 560;
+  // 手机战斗时只显示真正已激活的羁绊，不堆砌未激活的 1/2 灰条遮挡战场视野
+  const visibleSyns = engine
+    .getSynergyStates()
+    .filter((s) => (isCompactViewport ? s.activeLevel > 0 : s.count > 0));
+  hudSynergies.innerHTML = visibleSyns
     .map(
       (s) => `
       <span class="syn-badge ${s.activeLevel > 0 ? 'active' : ''}" style="border-color:${s.activeLevel > 0 ? s.def.color : 'rgba(148,163,184,0.28)'};color:${s.activeLevel > 0 ? s.def.color : '#94a3b8'}">

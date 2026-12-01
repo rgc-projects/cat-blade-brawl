@@ -11,8 +11,8 @@ export class TouchJoystick {
   private pointerId: number | null = null;
   private originX = 0;
   private originY = 0;
-  private readonly maxRadius = 50;
-  private readonly deadzone = 7;
+  private readonly maxRadius = 42;
+  private readonly deadzone = 6;
 
   private readonly baseEl: HTMLDivElement;
   private readonly knobEl: HTMLDivElement;
@@ -87,9 +87,26 @@ export class TouchJoystick {
 
     e.preventDefault();
     const rect = this.host.getBoundingClientRect();
-    const dx = e.clientX - rect.left - this.originX;
-    const dy = e.clientY - rect.top - this.originY;
-    const dist = Math.hypot(dx, dy);
+    const curX = e.clientX - rect.left;
+    const curY = e.clientY - rect.top;
+    let dx = curX - this.originX;
+    let dy = curY - this.originY;
+    let dist = Math.hypot(dx, dy);
+
+    // 跟手漂移（《弹壳特攻队》同款动态追随）：超过外圈半径时中心自动顺滑跟手，急停反拉零延迟
+    if (dist > this.maxRadius) {
+      const pull = dist - this.maxRadius;
+      const ux = dx / dist;
+      const uy = dy / dist;
+      const pad = 46;
+      this.originX = Math.max(pad, Math.min(rect.width - pad, this.originX + ux * pull));
+      this.originY = Math.max(pad, Math.min(rect.height - pad, this.originY + uy * pull));
+      this.baseEl.style.left = `${this.originX}px`;
+      this.baseEl.style.top = `${this.originY}px`;
+      dx = curX - this.originX;
+      dy = curY - this.originY;
+      dist = Math.hypot(dx, dy);
+    }
 
     if (dist < this.deadzone) {
       this.moveX = 0;
