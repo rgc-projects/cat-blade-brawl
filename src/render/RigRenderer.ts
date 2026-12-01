@@ -78,6 +78,7 @@ export class RigRenderer {
     for (const item of drawList) item.draw();
 
     this.drawSlashBursts(ctx, engine);
+    this.drawLightningBolts(ctx, engine);
     this.drawProjectiles(ctx, engine);
     this.drawSparks(ctx, engine);
     this.drawFloatingTexts(ctx, engine);
@@ -448,6 +449,47 @@ export class RigRenderer {
       ctx.lineTo(6, 3);
       ctx.closePath();
       ctx.fill();
+    } else if (w.defId === 'scythe') {
+      // 血月镰刀：修长暗黑镰杆 + 巨大猩红弯月镰刃
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-12, 0);
+      ctx.lineTo(def.visualLength - 6, 0);
+      ctx.stroke();
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.moveTo(def.visualLength - 10, -2);
+      ctx.quadraticCurveTo(def.visualLength + 12, -2, def.visualLength + 4, 22);
+      ctx.quadraticCurveTo(def.visualLength - 2, 8, def.visualLength - 14, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+    } else if (w.defId === 'arc_coil') {
+      // 磁暴电弧圈：特斯拉线圈杆 + 三层电弧环 + 亮黄放电球头
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 0);
+      ctx.lineTo(def.visualLength - 6, 0);
+      ctx.stroke();
+      ctx.strokeStyle = tierColor;
+      ctx.lineWidth = 2;
+      for (const rx of [12, 20, 28]) {
+        ctx.beginPath();
+        ctx.moveTo(rx, -6.5);
+        ctx.lineTo(rx, 6.5);
+        ctx.stroke();
+      }
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.arc(def.visualLength - 2, 0, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
     } else if (w.defId === 'crossbow') {
       // 灵弩弓身 + 青光箭矢
       ctx.fillStyle = '#334155';
@@ -476,6 +518,66 @@ export class RigRenderer {
       ctx.fillStyle = def.color;
       ctx.fillRect(14, -4, 10, 3);
       ctx.fillRect(14, 1, 10, 3);
+    } else if (w.defId === 'smg') {
+      // 赛博微冲：紧凑战术冲锋枪 + 斜弹匣 + 青绿能量导轨
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(-5, -4, 24, 8, 2);
+      ctx.fill();
+      ctx.strokeStyle = tierColor;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(4, 3, 5, 8);
+      ctx.fillStyle = def.color;
+      ctx.fillRect(2, -3.5, 19, 2.2);
+    } else if (w.defId === 'thunder_bomb') {
+      // 雷鸣手雷：能量投射托架 + 闪烁金橙雷暴球
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(14, 0, 9.5, -Math.PI * 0.7, Math.PI * 0.7);
+      ctx.stroke();
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.arc(14, 0, 6.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+    } else if (w.defId === 'chakram') {
+      // 星环飞刃：双层旋转霓虹刃环
+      ctx.strokeStyle = def.color;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(14, 0, 9.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(14, 0, 6.2, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (w.defId === 'laser_prism') {
+      // 聚能激光柱：双叉电磁轨道 + 悬浮棱镜晶核
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -5);
+      ctx.lineTo(28, -4);
+      ctx.moveTo(-4, 5);
+      ctx.lineTo(28, 4);
+      ctx.stroke();
+      ctx.fillStyle = def.color;
+      ctx.beginPath();
+      ctx.moveTo(28, 0);
+      ctx.lineTo(18, -4.5);
+      ctx.lineTo(10, 0);
+      ctx.lineTo(18, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
     } else {
       // 紫晶法杖
       ctx.strokeStyle = '#64748b';
@@ -1034,27 +1136,120 @@ export class RigRenderer {
     }
   }
 
-  private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
-    for (const p of engine.projectiles) {
+  /** 渲染连锁闪电与落雷锯齿电弧 */
+  private drawLightningBolts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    for (const bolt of engine.lightningBolts) {
+      if (bolt.points.length < 2) continue;
+      const alpha = Math.max(0, bolt.life / bolt.maxLife);
       ctx.save();
-      // 弹道流光尾迹
-      ctx.strokeStyle = p.color;
-      ctx.globalAlpha = 0.55;
-      ctx.lineWidth = p.radius * 1.1;
+      ctx.globalAlpha = alpha;
       ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(p.x, p.y);
-      ctx.lineTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+      ctx.lineJoin = 'round';
+
+      const buildPath = () => {
+        ctx.beginPath();
+        ctx.moveTo(bolt.points[0].x, bolt.points[0].y);
+        for (let i = 1; i < bolt.points.length; i++) {
+          const prev = bolt.points[i - 1];
+          const curr = bolt.points[i];
+          const mx = (prev.x + curr.x) * 0.5 + (Math.sin(i * 19 + engine.elapsedSec * 90) * 11);
+          const my = (prev.y + curr.y) * 0.5 + (Math.cos(i * 23 + engine.elapsedSec * 90) * 11);
+          ctx.lineTo(mx, my);
+          ctx.lineTo(curr.x, curr.y);
+        }
+      };
+
+      // 外层霓虹电光
+      buildPath();
+      ctx.strokeStyle = bolt.color;
+      ctx.lineWidth = bolt.width * 2.4;
+      ctx.globalAlpha = alpha * 0.45;
       ctx.stroke();
 
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = p.fromEnemy ? '#f0abfc' : '#ffffff';
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = p.color;
-      ctx.lineWidth = 2;
+      // 内层锋利白芯
+      buildPath();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = bolt.width;
+      ctx.globalAlpha = alpha;
       ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const t = engine.elapsedSec;
+    for (const p of engine.projectiles) {
+      ctx.save();
+      if (p.shape === 'wave') {
+        // 6 剑刃羁绊穿透星刃剑气弧
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(-8, 0, 18, -0.85, 0.85);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(-6, 0, 18, -0.7, 0.7);
+        ctx.stroke();
+      } else if (p.shape === 'chakram') {
+        // 旋转星环飞刃
+        ctx.translate(p.x, p.y);
+        ctx.rotate(t * 22 + p.id);
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6;
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * (p.radius - 2), Math.sin(a) * (p.radius - 2));
+          ctx.lineTo(Math.cos(a) * (p.radius + 3.5), Math.sin(a) * (p.radius + 3.5));
+          ctx.stroke();
+        }
+      } else if (p.shape === 'beam') {
+        // 聚能极光穿透束
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 7;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.65;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.8;
+        ctx.globalAlpha = 1;
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
+        ctx.stroke();
+      } else {
+        // 经典流光尾迹 + 核心球/弩箭
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = p.shape === 'bolt' ? p.radius * 0.75 : p.radius * 1.1;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+        ctx.stroke();
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = p.fromEnemy ? '#f0abfc' : '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = p.color;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }

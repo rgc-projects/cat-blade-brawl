@@ -20,6 +20,7 @@
             <span class="pill gold-pill">🪙 <strong id="hud-gold">0</strong></span>
             <span class="pill">⚔️ 斩敌 <strong id="hud-kills">0</strong></span>
           </div>
+          <div id="hud-combo-box" class="combo-pill hidden">🔥 <strong id="hud-combo-count">0</strong> 连斩 <span id="hud-combo-bonus"></span></div>
         </div>
 
         <div class="hud-top-center">
@@ -30,8 +31,10 @@
         <div class="hud-top-right">
           <button id="btn-aim-mode" class="hud-btn" type="button">瞄准: 自动</button>
           <button id="btn-mute" class="hud-btn" type="button">🔊 音效</button>
+          <button id="btn-pause" class="hud-btn" type="button">⏸ 暂停</button>
         </div>
 
+        <div id="hud-synergies" class="hud-synergies"></div>
         <div id="hud-weapons-bar" class="weapons-dock"></div>
 
         <button id="btn-dash" class="dash-btn ready" type="button">

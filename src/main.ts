@@ -1,6 +1,6 @@
 import './styles.css';
 
-import { ITEMS, TIER_META, WAVES, WEAPONS } from '@core/catalog';
+import { getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WAVES, WEAPONS } from '@core/catalog';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { HeroId } from '@core/types';
@@ -16,8 +16,12 @@ const hpText = document.getElementById('hud-hp-text')!;
 const hpFill = document.getElementById('hud-hp-fill')!;
 const goldText = document.getElementById('hud-gold')!;
 const killsText = document.getElementById('hud-kills')!;
+const comboBox = document.getElementById('hud-combo-box')!;
+const comboCountEl = document.getElementById('hud-combo-count')!;
+const comboBonusEl = document.getElementById('hud-combo-bonus')!;
 const waveTitle = document.getElementById('hud-wave-title')!;
 const waveTimer = document.getElementById('hud-wave-timer')!;
+const hudSynergies = document.getElementById('hud-synergies')!;
 const weaponsBar = document.getElementById('hud-weapons-bar')!;
 const dashBtn = document.getElementById('btn-dash')!;
 const dashSkillTitle = document.getElementById('dash-skill-title')!;
@@ -25,6 +29,7 @@ const dashCdLabel = document.getElementById('dash-cd-label')!;
 const dashCdFill = document.getElementById('dash-cd-fill')!;
 const aimModeBtn = document.getElementById('btn-aim-mode')!;
 const muteBtn = document.getElementById('btn-mute')!;
+const pauseBtn = document.getElementById('btn-pause')!;
 
 const engine = new GameEngine();
 const renderer = new RigRenderer(canvas);
@@ -64,7 +69,13 @@ let portraitTargets: PortraitTarget[] = [];
 // ===== 输入绑定 =====
 window.addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (e.code === 'Space' && !e.repeat && engine.phase === 'combat') {
+  if (e.code === 'Escape' && !e.repeat && engine.phase === 'combat') {
+    e.preventDefault();
+    engine.togglePause();
+    renderOverlay();
+    return;
+  }
+  if (e.code === 'Space' && !e.repeat && engine.phase === 'combat' && !engine.paused) {
     e.preventDefault();
     engine.triggerActiveSkill(input);
   }
@@ -81,7 +92,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 
 canvas.addEventListener('pointerdown', (e) => {
-  if (engine.phase !== 'combat' || e.button !== 0) return;
+  if (engine.phase !== 'combat' || engine.paused || e.button !== 0) return;
   const world = renderer.screenToWorld(e.clientX, e.clientY);
   input.aimWorldX = world.x;
   input.aimWorldY = world.y;
@@ -89,7 +100,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 dashBtn.addEventListener('click', () => {
-  if (engine.phase === 'combat') engine.triggerActiveSkill(input);
+  if (engine.phase === 'combat' && !engine.paused) engine.triggerActiveSkill(input);
 });
 
 aimModeBtn.addEventListener('click', () => {
@@ -100,6 +111,12 @@ aimModeBtn.addEventListener('click', () => {
 muteBtn.addEventListener('click', () => {
   const muted = sound.toggleMute();
   muteBtn.textContent = muted ? '🔇 静音' : '🔊 音效';
+});
+
+pauseBtn.addEventListener('click', () => {
+  if (engine.phase !== 'combat') return;
+  engine.togglePause();
+  renderOverlay();
 });
 
 function pollMoveInput(): void {
@@ -142,6 +159,15 @@ function syncHud(): void {
   goldText.textContent = `${engine.gold}`;
   killsText.textContent = `${engine.totalKills}`;
 
+  // 连斩 Combo 倍率显示
+  const showCombo = engine.comboCount >= 2;
+  comboBox.classList.toggle('hidden', !showCombo);
+  if (showCombo) {
+    comboCountEl.textContent = `${engine.comboCount}`;
+    const bonus = Math.round(engine.getComboGoldBonusPct() * 100);
+    comboBonusEl.textContent = bonus > 0 ? `金币 +${bonus}%` : '';
+  }
+
   const spec = engine.getCurrentWaveSpec();
   waveTitle.textContent = `第 ${spec.wave}/${WAVES.length} 波 · ${spec.title}`;
   waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
@@ -152,11 +178,22 @@ function syncHud(): void {
   const ready = engine.dashCooldown <= 0;
   dashBtn.classList.toggle('ready', ready);
   dashCdLabel.textContent = ready ? '就绪 [空格 / 左键]' : `${engine.dashCooldown.toFixed(1)}s`;
-  const maxCd = engine.dashMaxCooldown / Math.max(0.5, engine.stats.attackSpeedMult);
+  const maxCd = engine.getEffectiveSkillCooldown();
   dashCdFill.style.width = `${ready ? 100 : Math.max(0, (1 - engine.dashCooldown / maxCd) * 100)}%`;
 }
 
 function renderWeaponsDock(): void {
+  const activeSyns = engine.getSynergyStates().filter((s) => s.count > 0);
+  hudSynergies.innerHTML = activeSyns
+    .map(
+      (s) => `
+      <span class="syn-badge ${s.activeLevel > 0 ? 'active' : ''}" style="border-color:${s.activeLevel > 0 ? s.def.color : 'rgba(71,85,105,0.6)'}">
+        ${s.def.icon} ${s.def.name} ${s.count}${s.activeLevel > 0 ? ` (${s.activeLevel}阶)` : '/2'}
+      </span>
+    `,
+    )
+    .join('');
+
   weaponsBar.innerHTML = engine.weapons
     .map((w) => {
       const def = WEAPONS[w.defId];
@@ -443,9 +480,90 @@ function renderLobbyOverlay(): void {
   });
 }
 
+function renderPauseOverlay(): void {
+  const dpsList = engine.getDamageBreakdown();
+  const synHtml = engine
+    .getSynergyStates()
+    .map((s) => {
+      const nextTier = s.def.tiers.find((t) => s.count < t.threshold) ?? s.def.tiers[2];
+      const curTier = [...s.def.tiers].reverse().find((t) => s.count >= t.threshold);
+      return `
+        <div class="synergy-chip ${s.activeLevel > 0 ? 'active' : ''}" style="border-color:${s.activeLevel > 0 ? s.def.color : 'rgba(71,85,105,0.5)'}">
+          <div class="synergy-chip-top" style="color:${s.activeLevel > 0 ? s.def.color : '#cbd5e1'}">
+            <span>${s.def.icon} ${s.def.name}</span>
+            <span>${s.count}/6</span>
+          </div>
+          <div class="synergy-chip-desc">${curTier ? `✓ ${curTier.summary}` : `2件: ${nextTier.summary}`}</div>
+        </div>
+      `;
+    })
+    .join('');
+
+  const dpsRowsHtml = dpsList
+    .map(
+      (d) => `
+      <div class="dps-row">
+        <div class="dps-meta">
+          <span style="color:${d.color}">${d.label}</span>
+          <span>${d.damage} 伤害 (${Math.round(d.share * 100)}%)</span>
+        </div>
+        <div class="dps-track">
+          <div class="dps-fill" style="width:${Math.max(4, Math.round(d.share * 100))}%;background:${d.color}"></div>
+        </div>
+      </div>
+    `,
+    )
+    .join('');
+
+  overlayRoot.innerHTML = `
+    <div class="panel pause-panel">
+      <div class="shop-header">
+        <div>
+          <div style="font-size:22px;font-weight:900;">⏸ 战斗暂停 · 实时战绩</div>
+          <div style="font-size:12px;color:#94a3b8;">
+            ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 伤害 ×${engine.stats.damageMult.toFixed(2)} · 暴击 +${Math.round(engine.getEffectiveCritBonus() * 100)}% · 闪避 ${Math.round(engine.getEffectiveDodgeChance() * 100)}% · 最高连斩 ${engine.maxCombo}
+          </div>
+        </div>
+      </div>
+
+      <div class="synergy-bar">${synHtml}</div>
+
+      <div class="dps-list">
+        <div style="font-size:12px;font-weight:800;color:#7dd3fc;margin-bottom:2px;">📊 本局武器与技能伤害贡献排行</div>
+        ${dpsRowsHtml}
+      </div>
+
+      <div class="btn-row">
+        <button id="btn-pause-lobby" class="btn btn-ghost">🏠 放弃并返回大厅</button>
+        <button id="btn-resume" class="btn btn-primary">▶ 继续突围 [Esc]</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('btn-resume')?.addEventListener('click', () => {
+    engine.togglePause(false);
+    renderOverlay();
+  });
+
+  document.getElementById('btn-pause-lobby')?.addEventListener('click', () => {
+    engine.paused = false;
+    engine.phase = 'menu';
+    lastPhase = 'menu';
+    inspectedHeroId = progressStore.getSelectedHeroId();
+    inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
+    renderOverlay();
+    syncHud();
+  });
+}
+
 function renderOverlay(): void {
   portraitTargets = [];
   if (engine.phase === 'combat') {
+    if (engine.paused) {
+      overlayRoot.classList.add('active');
+      renderPauseOverlay();
+      return;
+    }
     overlayRoot.classList.remove('active');
     overlayRoot.innerHTML = '';
     renderWeaponsDock();
@@ -461,65 +579,110 @@ function renderOverlay(): void {
 
   if (engine.phase === 'shop') {
     const nextWave = WAVES[engine.waveIndex + 1];
+    const synergyBarHtml = engine
+      .getSynergyStates()
+      .map((s) => {
+        const curTier = [...s.def.tiers].reverse().find((t) => s.count >= t.threshold);
+        const nextTier = s.def.tiers.find((t) => s.count < t.threshold);
+        const hint = curTier
+          ? `✓ ${curTier.summary}`
+          : nextTier
+            ? `${nextTier.threshold}件: ${nextTier.summary}`
+            : '';
+        return `
+          <div class="synergy-chip ${s.activeLevel > 0 ? 'active' : ''}" style="border-color:${s.activeLevel > 0 ? s.def.color : 'rgba(71,85,105,0.55)'}">
+            <div class="synergy-chip-top" style="color:${s.activeLevel > 0 ? s.def.color : '#cbd5e1'}">
+              <span>${s.def.icon} ${s.def.name}</span>
+              <span>${s.count}/6</span>
+            </div>
+            <div class="synergy-chip-desc">${hint}</div>
+          </div>
+        `;
+      })
+      .join('');
+
     const cardsHtml = engine.shopOffers
       .map((offer) => {
         if (offer.sold) {
           return `<div class="offer-card" style="opacity:0.35;justify-content:center;text-align:center;">已购入</div>`;
         }
         const canBuy = engine.canBuyOffer(offer);
+        const lockBtn = `
+          <button class="btn ${offer.locked ? 'btn-ad' : 'btn-ghost'} btn-lock" type="button" data-lock="${offer.offerId}">
+            ${offer.locked ? '🔓已锁' : '🔒锁定'}
+          </button>
+        `;
         if (offer.kind === 'weapon') {
           const def = WEAPONS[offer.defId];
           const tier = offer.tier ?? 1;
           const tm = TIER_META[tier];
           const willMerge =
             tier < 4 && engine.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
+          const tagsHtml = def.tags
+            .map((t) => `<span class="offer-tag" style="color:${SYNERGIES[t].color}">${SYNERGIES[t].icon}${SYNERGIES[t].name}</span>`)
+            .join('');
           return `
-            <div class="offer-card ${willMerge ? 'can-merge' : ''}">
+            <div class="offer-card ${willMerge ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}">
               <div>
                 <div class="offer-title" style="color:${tm.color}">${def.name} · ${tm.label}</div>
-                ${willMerge ? `<span class="merge-pill">✨ 自动合成→${TIER_META[(tier + 1) as 2 | 3 | 4].label}</span>` : ''}
-                <div class="offer-desc" style="margin-top:6px;">${def.description}</div>
+                <div class="offer-tags">${tagsHtml}</div>
+                ${willMerge ? `<span class="merge-pill" style="margin-top:4px;">✨ 自动合成→${TIER_META[(tier + 1) as 2 | 3 | 4].label}</span>` : ''}
+                <div class="offer-desc" style="margin-top:5px;">${def.description}</div>
               </div>
-              <button class="btn btn-cyan" style="padding:7px;font-size:12px;" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
-                🪙 ${offer.price} 购买
-              </button>
+              <div class="offer-actions">
+                <button class="btn btn-cyan" style="flex:1;padding:7px;font-size:12px;" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
+                  🪙 ${offer.price} 买
+                </button>
+                ${lockBtn}
+              </div>
             </div>
           `;
         }
         const item = ITEMS.find((it) => it.id === offer.defId)!;
         return `
-          <div class="offer-card">
+          <div class="offer-card ${offer.locked ? 'locked' : ''}">
             <div>
               <div class="offer-title">${item.icon} ${item.name}</div>
               <div class="offer-desc" style="margin-top:6px;">${item.description}</div>
             </div>
-            <button class="btn btn-cyan" style="padding:7px;font-size:12px;" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
-              🪙 ${offer.price} 购买
-            </button>
+            <div class="offer-actions">
+              <button class="btn btn-cyan" style="flex:1;padding:7px;font-size:12px;" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
+                🪙 ${offer.price} 买
+              </button>
+              ${lockBtn}
+            </div>
           </div>
         `;
       })
       .join('');
 
+    const canSell = engine.weapons.length > 1;
     const ownedWeaponsHtml = engine.weapons
       .map((w) => {
         const def = WEAPONS[w.defId];
         const tm = TIER_META[w.tier];
-        return `<span class="pill" style="border:1px solid ${tm.color};color:${tm.color}">${def.name}(${tm.label})</span>`;
+        const sellGold = getWeaponSellPrice(w.defId, w.tier);
+        return `
+          <span class="owned-weapon-chip" style="border-color:${tm.color};color:${tm.color}">
+            ${def.name}(${tm.label})
+            ${canSell ? `<button class="btn-sell-chip" type="button" data-sell="${w.uid}">卖+🪙${sellGold}</button>` : ''}
+          </span>
+        `;
       })
       .join('');
 
     overlayRoot.innerHTML = `
-      <div class="panel">
+      <div class="panel shop-panel">
         <div class="shop-header">
           <div>
-            <div style="font-size:20px;font-weight:900;">🏮 第 ${engine.waveIndex + 1} 波告捷 · 黑市军械库</div>
-            <div style="font-size:12px;color:#94a3b8;">${engine.getActiveHero().name} · 伤害 ×${engine.stats.damageMult.toFixed(2)} · 攻速 ×${engine.stats.attackSpeedMult.toFixed(2)} · 暴击 +${Math.round(engine.stats.critBonus * 100)}% · 武器 ${engine.weapons.length}/${MAX_WEAPONS}</div>
+            <div style="font-size:19px;font-weight:900;">🏮 第 ${engine.waveIndex + 1} 波告捷 · 黑市军械库</div>
+            <div style="font-size:12px;color:#94a3b8;">${engine.getActiveHero().name} · 伤害 ×${engine.stats.damageMult.toFixed(2)} · 攻速 ×${engine.stats.attackSpeedMult.toFixed(2)} · 暴击 +${Math.round(engine.getEffectiveCritBonus() * 100)}% · 闪避 ${Math.round(engine.getEffectiveDodgeChance() * 100)}% · 武器 ${engine.weapons.length}/${MAX_WEAPONS}</div>
           </div>
           <div class="pill gold-pill" style="font-size:16px;padding:6px 14px;">🪙 ${engine.gold}</div>
         </div>
 
-        <div class="owned-strip">当前武器：${ownedWeaponsHtml}</div>
+        <div class="synergy-bar">${synergyBarHtml}</div>
+        <div class="owned-strip">当前武器（可出售换槽）：${ownedWeaponsHtml}</div>
         <div class="shop-grid">${cardsHtml}</div>
 
         <div class="shop-footer">
@@ -539,6 +702,20 @@ function renderOverlay(): void {
     overlayRoot.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
       btn.addEventListener('click', () => {
         engine.buyShopOffer(Number(btn.dataset.buy));
+        renderOverlay();
+      });
+    });
+
+    overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        engine.toggleLockOffer(Number(btn.dataset.lock));
+        renderOverlay();
+      });
+    });
+
+    overlayRoot.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        engine.sellWeapon(Number(btn.dataset.sell));
         renderOverlay();
       });
     });
@@ -572,11 +749,17 @@ function renderOverlay(): void {
     ...lastRunUnlocks.newHeroes.map((hid) => `英雄「${HEROES[hid].name}」`),
     ...lastRunUnlocks.newSkins.map((sid) => `皮肤「${SKIN_BY_ID[sid].name}」`),
   ];
+  const mvp = engine.getDamageBreakdown()[0];
 
   overlayRoot.innerHTML = `
     <div class="panel menu-panel">
       <div class="title-main">${isWin ? '🎉 突破夜竹成功！' : '力竭倒下'}</div>
-      <div class="subtitle-main">${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}/${WAVES.length} 波 · 斩敌 ${engine.totalKills} 只 · 累计斩敌 ${snap.totalKills}</div>
+      <div class="subtitle-main">${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}/${WAVES.length} 波 · 斩敌 ${engine.totalKills} 只 · 最高连斩 ${engine.maxCombo}</div>
+      ${
+        mvp && mvp.damage > 0
+          ? `<div style="font-size:12.5px;color:#cbd5e1;">🏆 本局 MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（贡献 ${mvp.damage} 伤害 · ${Math.round(mvp.share * 100)}%） · 累计斩敌 ${snap.totalKills}</div>`
+          : ''
+      }
       ${
         unlockedLabels.length > 0
           ? `<div class="unlock-banner">🎉 进度达成！免费解锁：${unlockedLabels.join('、')}</div>`

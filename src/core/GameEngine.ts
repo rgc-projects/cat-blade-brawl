@@ -1,7 +1,17 @@
-import { ENEMIES, ITEMS, TIER_META, WAVES, WEAPON_LIST, WEAPONS } from './catalog';
+import {
+  ENEMIES,
+  getWeaponSellPrice,
+  ITEMS,
+  SYNERGY_LIST,
+  TIER_META,
+  WAVES,
+  WEAPON_LIST,
+  WEAPONS,
+} from './catalog';
 import { HEROES, resolveHeroSkin } from './heroes';
 import { lerpAngle, PhysicsChain } from './ik';
 import {
+  ActiveSynergyState,
   AfterimageEntity,
   EnemyEntity,
   EnemyKind,
@@ -11,6 +21,7 @@ import {
   HeroDef,
   HeroId,
   HeroSkinDef,
+  LightningBoltEntity,
   ParticleEntity,
   PickupEntity,
   PlayerStats,
@@ -18,6 +29,7 @@ import {
   ShopOffer,
   SlashBurstEntity,
   Vec2,
+  WeaponTag,
   WeaponTier,
 } from './types';
 
@@ -53,11 +65,16 @@ export interface InputState {
  */
 export class GameEngine {
   public phase: GamePhase = 'menu';
+  public paused = false;
   public waveIndex = 0;
   public waveTimeLeft = 0;
   public totalKills = 0;
   public gold = 0;
   public revivedThisRun = false;
+  public comboCount = 0;
+  public comboTimer = 0;
+  public maxCombo = 0;
+  public skillDamageDealt = 0;
 
   public activeHeroId: HeroId = 'star_cat';
   public activeSkinId: string = HEROES.star_cat.defaultSkinId;
@@ -97,6 +114,7 @@ export class GameEngine {
   public floatingTexts: FloatingTextEntity[] = [];
   public afterimages: AfterimageEntity[] = [];
   public slashBursts: SlashBurstEntity[] = [];
+  public lightningBolts: LightningBoltEntity[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
@@ -128,7 +146,115 @@ export class GameEngine {
       lifesteal: 0,
       armor: 0,
       pickupRange: 105,
+      dodgeChance: 0,
+      skillCdMult: 1,
+      goldBonusPct: 0,
+      bonusPierce: 0,
+      waveBonusGold: 0,
     };
+  }
+
+  public getSynergyStates(): ActiveSynergyState[] {
+    const counts: Record<WeaponTag, number> = {
+      blade: 0,
+      gun: 0,
+      thunder: 0,
+      arcane: 0,
+      swift: 0,
+    };
+    for (const w of this.weapons) {
+      const def = WEAPONS[w.defId];
+      if (!def) continue;
+      for (const tag of def.tags) {
+        counts[tag] += 1;
+      }
+    }
+    return SYNERGY_LIST.map((def) => {
+      const count = counts[def.tag];
+      const activeLevel: 0 | 2 | 4 | 6 = count >= 6 ? 6 : count >= 4 ? 4 : count >= 2 ? 2 : 0;
+      return { def, count, activeLevel };
+    });
+  }
+
+  public getSynergyLevel(tag: WeaponTag): 0 | 2 | 4 | 6 {
+    let count = 0;
+    for (const w of this.weapons) {
+      const def = WEAPONS[w.defId];
+      if (def?.tags.includes(tag)) count += 1;
+    }
+    return count >= 6 ? 6 : count >= 4 ? 4 : count >= 2 ? 2 : 0;
+  }
+
+  public getEffectiveMoveSpeed(): number {
+    const swiftLv = this.getSynergyLevel('swift');
+    return this.stats.moveSpeed * (swiftLv >= 2 ? 1.1 : 1);
+  }
+
+  public getEffectiveDodgeChance(): number {
+    const swiftLv = this.getSynergyLevel('swift');
+    return Math.min(0.6, this.stats.dodgeChance + (swiftLv >= 2 ? 0.06 : 0));
+  }
+
+  public getEffectiveCritBonus(): number {
+    const swiftLv = this.getSynergyLevel('swift');
+    return this.stats.critBonus + (swiftLv >= 4 ? 0.15 : 0);
+  }
+
+  public getEffectiveAttackSpeedMult(isRanged: boolean): number {
+    const gunLv = this.getSynergyLevel('gun');
+    const swiftLv = this.getSynergyLevel('swift');
+    const gunBonus = isRanged && gunLv >= 4 ? 0.2 : 0;
+    const swiftBonus = swiftLv >= 6 ? (this.getEffectiveMoveSpeed() * 0.25) / 235 : 0;
+    return Math.max(0.35, this.stats.attackSpeedMult + gunBonus + swiftBonus);
+  }
+
+  public getEffectiveSkillCooldown(): number {
+    const hero = this.getActiveHero();
+    const arcaneLv = this.getSynergyLevel('arcane');
+    const cdMult = Math.max(0.35, this.stats.skillCdMult * (arcaneLv >= 2 ? 0.85 : 1));
+    return (hero.skill.cooldownSec * cdMult) / Math.max(0.5, this.stats.attackSpeedMult);
+  }
+
+  public getComboGoldBonusPct(): number {
+    if (this.comboCount >= 50) return 0.3;
+    if (this.comboCount >= 25) return 0.2;
+    if (this.comboCount >= 10) return 0.1;
+    return 0;
+  }
+
+  public getDamageBreakdown(): Array<{ label: string; color: string; damage: number; share: number }> {
+    const entries: Array<{ label: string; color: string; damage: number }> = [];
+    for (const w of this.weapons) {
+      const def = WEAPONS[w.defId];
+      const tm = TIER_META[w.tier];
+      entries.push({
+        label: `${def.name}(${tm.label})`,
+        color: def.color,
+        damage: Math.round(w.damageDealt),
+      });
+    }
+    const hero = this.getActiveHero();
+    entries.push({
+      label: `${hero.skill.icon} ${hero.skill.name}`,
+      color: this.getActiveSkin().palette.skillPrimary,
+      damage: Math.round(this.skillDamageDealt),
+    });
+    const total = entries.reduce((acc, e) => acc + e.damage, 0);
+    return entries
+      .sort((a, b) => b.damage - a.damage)
+      .map((e) => ({
+        ...e,
+        share: total > 0 ? e.damage / total : 0,
+      }));
+  }
+
+  public togglePause(force?: boolean): boolean {
+    if (this.phase !== 'combat') {
+      this.paused = false;
+      return false;
+    }
+    this.paused = force !== undefined ? force : !this.paused;
+    return this.paused;
   }
 
   public getActiveHero(): HeroDef {
@@ -180,10 +306,16 @@ export class GameEngine {
     this.applyItemEffects(hero.statBonuses);
     this.ownedItems = [];
     this.weapons = [];
+    this.shopOffers = [];
     this.gold = 12;
     this.totalKills = 0;
     this.waveIndex = 0;
     this.revivedThisRun = false;
+    this.paused = false;
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.maxCombo = 0;
+    this.skillDamageDealt = 0;
     this.playerSpeedBoostTimer = 0;
     this.playerHp = this.stats.maxHp;
 
@@ -219,6 +351,8 @@ export class GameEngine {
     this.floatingTexts = [];
     this.afterimages = [];
     this.slashBursts = [];
+    this.lightningBolts = [];
+    this.paused = false;
 
     for (const w of this.weapons) {
       w.animState = 'idle';
@@ -265,6 +399,7 @@ export class GameEngine {
           );
           if (second) {
             match.tier = (match.tier + 1) as WeaponTier;
+            match.damageDealt += second.damageDealt;
             this.weapons = this.weapons.filter((w) => w.uid !== second.uid);
           }
         }
@@ -292,8 +427,32 @@ export class GameEngine {
       attackTargetAngle: 0,
       hitIdsThisSwing: new Set(),
       angleHistory: [],
+      damageDealt: 0,
+      shotsFired: 0,
     });
     return 'equipped';
+  }
+
+  /** 出售多余武器腾出槽位凑羁绊（至少保留 1 把武器，返还 60% 阶数价值） */
+  public sellWeapon(uid: number): number {
+    if (this.phase !== 'shop' || this.weapons.length <= 1) return 0;
+    const idx = this.weapons.findIndex((w) => w.uid === uid);
+    if (idx < 0) return 0;
+    const w = this.weapons[idx];
+    const refund = getWeaponSellPrice(w.defId, w.tier);
+    this.weapons.splice(idx, 1);
+    this.gold += refund;
+    this.onSound?.('gold');
+    return refund;
+  }
+
+  /** 锁定/解锁黑市商品（锁定的商品刷新与跨波次都会保留） */
+  public toggleLockOffer(offerId: number): boolean {
+    if (this.phase !== 'shop') return false;
+    const offer = this.shopOffers.find((o) => o.offerId === offerId);
+    if (!offer || offer.sold) return false;
+    offer.locked = !offer.locked;
+    return offer.locked;
   }
 
   public canBuyOffer(offer: ShopOffer): boolean {
@@ -329,8 +488,8 @@ export class GameEngine {
 
   private applyItemEffects(eff: (typeof ITEMS)[number]['effects']): void {
     if (eff.maxHp) {
-      this.stats.maxHp += eff.maxHp;
-      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + eff.maxHp);
+      this.stats.maxHp = Math.max(40, this.stats.maxHp + eff.maxHp);
+      this.playerHp = Math.max(1, Math.min(this.stats.maxHp, this.playerHp + Math.max(0, eff.maxHp)));
     }
     if (eff.damagePct) this.stats.damageMult += eff.damagePct;
     if (eff.attackSpeedPct) this.stats.attackSpeedMult += eff.attackSpeedPct;
@@ -339,6 +498,11 @@ export class GameEngine {
     if (eff.lifesteal) this.stats.lifesteal += eff.lifesteal;
     if (eff.armor) this.stats.armor += eff.armor;
     if (eff.pickupRangePct) this.stats.pickupRange *= 1 + eff.pickupRangePct;
+    if (eff.dodgePct) this.stats.dodgeChance = Math.min(0.55, this.stats.dodgeChance + eff.dodgePct);
+    if (eff.skillCdPct) this.stats.skillCdMult = Math.max(0.4, this.stats.skillCdMult * (1 - eff.skillCdPct));
+    if (eff.goldBonusPct) this.stats.goldBonusPct += eff.goldBonusPct;
+    if (eff.bonusPierce) this.stats.bonusPierce += eff.bonusPierce;
+    if (eff.waveBonusGold) this.stats.waveBonusGold += eff.waveBonusGold;
   }
 
   public rerollShop(freeViaAd = false): boolean {
@@ -348,17 +512,23 @@ export class GameEngine {
       this.gold -= this.shopRerollCost;
       this.shopRerollCost += 3;
     }
-    this.generateShopOffers();
+    this.generateShopOffers(true);
     this.onSound?.('buy');
     return true;
   }
 
-  private generateShopOffers(): void {
-    const offers: ShopOffer[] = [];
-    const tierChance = Math.min(0.45, this.waveIndex * 0.08);
-    for (let i = 0; i < 4; i++) {
-      // 保证前 2 格必出武器，后 2 格随机武器或强化道具
-      const isWeapon = i < 2 || this.rng() < 0.45;
+  private generateShopOffers(preserveLocked = true): void {
+    const kept: ShopOffer[] = preserveLocked
+      ? this.shopOffers.filter((o) => !o.sold && o.locked)
+      : [];
+    const offers: ShopOffer[] = [...kept];
+    const tierChance = Math.min(0.48, this.waveIndex * 0.085);
+    const needed = Math.max(0, 4 - offers.length);
+
+    for (let i = 0; i < needed; i++) {
+      // 保证前 2 格优先出武器，提升凑羁绊与合成爽感
+      const weaponCount = offers.filter((o) => o.kind === 'weapon').length;
+      const isWeapon = weaponCount < 2 || this.rng() < 0.5;
       if (isWeapon) {
         const def = WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
         const tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
@@ -369,6 +539,7 @@ export class GameEngine {
           tier,
           price: Math.round(def.price * (tier === 2 ? 1.85 : 1)),
           sold: false,
+          locked: false,
         });
       } else {
         const item = ITEMS[Math.floor(this.rng() * ITEMS.length)];
@@ -378,6 +549,7 @@ export class GameEngine {
           defId: item.id,
           price: item.price,
           sold: false,
+          locked: false,
         });
       }
     }
@@ -436,6 +608,8 @@ export class GameEngine {
     const skin = this.getActiveSkin();
     const primaryCol = skin.palette.skillPrimary;
     const secondaryCol = skin.palette.skillSecondary;
+    const arcaneLv = this.getSynergyLevel('arcane');
+    const skillScale = arcaneLv >= 4 ? 1.25 : 1;
 
     let dx = input.moveX;
     let dy = input.moveY;
@@ -453,7 +627,15 @@ export class GameEngine {
     dy /= len;
     if (Math.abs(dx) > 0.05) this.playerFacingX = dx > 0 ? 1 : -1;
 
-    this.dashCooldown = hero.skill.cooldownSec / Math.max(0.5, this.stats.attackSpeedMult);
+    this.dashCooldown = this.getEffectiveSkillCooldown();
+    // 6 灵能羁绊质变：释放主动技瞬间重置全部灵能武器冷却！
+    if (arcaneLv >= 6) {
+      for (const w of this.weapons) {
+        if (WEAPONS[w.defId]?.tags.includes('arcane')) {
+          w.cooldownTimer = 0;
+        }
+      }
+    }
     const skillKind = hero.skill.kind;
 
     if (skillKind === 'flame_whirlwind') {
@@ -468,7 +650,7 @@ export class GameEngine {
         x: cx,
         y: cy,
         angle: this.elapsedSec * 2,
-        radius: 132,
+        radius: 132 * skillScale,
         spread: Math.PI * 1.92,
         color: primaryCol,
         life: 0.26,
@@ -478,22 +660,22 @@ export class GameEngine {
         x: cx,
         y: cy,
         angle: this.elapsedSec * 2 + Math.PI,
-        radius: 92,
+        radius: 92 * skillScale,
         spread: Math.PI * 1.75,
         color: secondaryCol,
         life: 0.22,
         maxLife: 0.22,
       });
-      this.emitRing(cx, cy, primaryCol, 140);
+      this.emitRing(cx, cy, primaryCol, 140 * skillScale);
       this.spawnBurstParticles(cx, cy, secondaryCol, 16);
 
-      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult);
+      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult * skillScale);
       let hitAny = false;
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 138 + e.radius) {
+        if (Math.hypot(e.x - cx, e.y - cy) < 138 * skillScale + e.radius) {
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 300);
+          this.damageEnemy(e, dmg, true, cx, cy, 300, 'skill');
         }
       }
       if (hitAny) {
@@ -513,13 +695,13 @@ export class GameEngine {
       this.playerDashTimer = 0.26;
       this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.55);
 
-      this.emitRing(cx, cy, primaryCol, 245);
-      this.emitRing(cx, cy, secondaryCol, 165);
+      this.emitRing(cx, cy, primaryCol, 245 * skillScale);
+      this.emitRing(cx, cy, secondaryCol, 165 * skillScale);
       this.slashBursts.push({
         x: cx,
         y: cy,
         angle: 0,
-        radius: 215,
+        radius: 215 * skillScale,
         spread: Math.PI * 1.96,
         color: primaryCol,
         life: 0.24,
@@ -527,18 +709,18 @@ export class GameEngine {
       });
       this.spawnBurstParticles(cx, cy, secondaryCol, 20);
 
-      // 清除周围 280px 内的敌方弹幕
+      // 清除周围敌方弹幕
       this.projectiles = this.projectiles.filter(
-        (p) => !p.fromEnemy || Math.hypot(p.x - cx, p.y - cy) > 280,
+        (p) => !p.fromEnemy || Math.hypot(p.x - cx, p.y - cy) > 280 * skillScale,
       );
 
-      const dmg = Math.round((34 + this.waveIndex * 9) * this.stats.damageMult);
+      const dmg = Math.round((34 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
       let hitAny = false;
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 245 + e.radius) {
+        if (Math.hypot(e.x - cx, e.y - cy) < 245 * skillScale + e.radius) {
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 460);
+          this.damageEnemy(e, dmg, true, cx, cy, 460, 'skill');
         }
       }
       this.hitstopTimer = hitAny ? 0.042 : 0;
@@ -574,18 +756,17 @@ export class GameEngine {
     this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, isShadowTwin ? 0.36 : 0.28);
 
     if (isShadowTwin) {
-      // 起点留影圆斩 + 落点巨弧破空斩
       this.slashBursts.push({
         x: startX,
         y: startY,
         angle: angle + Math.PI,
-        radius: 108,
+        radius: 108 * skillScale,
         spread: Math.PI * 1.9,
         color: secondaryCol,
         life: 0.24,
         maxLife: 0.24,
       });
-      this.emitRing(startX, startY, primaryCol, 108);
+      this.emitRing(startX, startY, primaryCol, 108 * skillScale);
       this.spawnBurstParticles(startX, startY, primaryCol, 10);
     }
 
@@ -593,28 +774,28 @@ export class GameEngine {
       x: endX + dx * 16,
       y: endY + dy * 16,
       angle,
-      radius: isShadowTwin ? 126 : 112,
+      radius: (isShadowTwin ? 126 : 112) * skillScale,
       spread: isShadowTwin ? Math.PI * 1.12 : Math.PI * 0.92,
       color: primaryCol,
       life: 0.23,
       maxLife: 0.23,
     });
-    this.emitRing(endX, endY, primaryCol, isShadowTwin ? 115 : 88);
+    this.emitRing(endX, endY, primaryCol, (isShadowTwin ? 115 : 88) * skillScale);
 
-    const dmg = Math.round(((isShadowTwin ? 38 : 32) + this.waveIndex * 8) * this.stats.damageMult);
+    const dmg = Math.round(((isShadowTwin ? 38 : 32) + this.waveIndex * 8) * this.stats.damageMult * skillScale);
     let hitAny = false;
     const hitSet = new Set<number>();
     const sampleFracs = isShadowTwin ? [0, 0.35, 0.7, 1.0] : [0.35, 0.7, 1.0];
     for (const frac of sampleFracs) {
       const cx = startX + (endX - startX) * frac;
       const cy = startY + (endY - startY) * frac;
-      const hitRadius = isShadowTwin ? 105 : 92;
+      const hitRadius = (isShadowTwin ? 105 : 92) * skillScale;
       for (const e of this.enemies) {
         if (hitSet.has(e.id) || e.hp <= 0) continue;
         if (Math.hypot(e.x - cx, e.y - cy) < hitRadius + e.radius) {
           hitSet.add(e.id);
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 320);
+          this.damageEnemy(e, dmg, true, cx, cy, 320, 'skill');
         }
       }
     }
@@ -632,6 +813,10 @@ export class GameEngine {
   public step(rawDt: number, input: InputState): void {
     const dt = Math.min(0.05, Math.max(0, rawDt));
     if (dt <= 0) return;
+
+    if (this.phase === 'combat' && this.paused) {
+      return;
+    }
 
     this.elapsedSec += dt;
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
@@ -653,6 +838,10 @@ export class GameEngine {
     if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
     if (this.playerSpeedBoostTimer > 0) this.playerSpeedBoostTimer = Math.max(0, this.playerSpeedBoostTimer - dt);
+    if (this.comboTimer > 0) {
+      this.comboTimer = Math.max(0, this.comboTimer - dt);
+      if (this.comboTimer <= 0) this.comboCount = 0;
+    }
     if (this.playerAttackAnim > 0) {
       this.playerAttackAnim = Math.max(0, this.playerAttackAnim - dt);
       if (this.playerAttackAnim <= 0) this.playerAttackPhase = 'none';
@@ -692,8 +881,9 @@ export class GameEngine {
     }
 
     const speedBoost = this.playerSpeedBoostTimer > 0 ? 1.35 : 1;
-    const targetVx = ix * this.stats.moveSpeed * speedBoost;
-    const targetVy = iy * this.stats.moveSpeed * speedBoost;
+    const effMoveSpeed = this.getEffectiveMoveSpeed();
+    const targetVx = ix * effMoveSpeed * speedBoost;
+    const targetVy = iy * effMoveSpeed * speedBoost;
     // 响应灵敏但有轻微弹性加速
     const accel = 16;
     this.playerVx += (targetVx - this.playerVx) * Math.min(1, accel * dt);
@@ -850,8 +1040,11 @@ export class GameEngine {
         }
       }
 
-      // 瞄准目标
-      const target = this.findNearestEnemy(w.mountX, w.mountY, def.range * 1.25);
+      // 瞄准目标（4 剑刃羁绊延长近战攻击范围）
+      const bladeLv = this.getSynergyLevel('blade');
+      const effectiveRange =
+        def.style !== 'ranged' && bladeLv >= 4 ? def.range * 1.22 : def.range;
+      const target = this.findNearestEnemy(w.mountX, w.mountY, effectiveRange * 1.25);
       let desiredAngle = this.playerFacingX > 0 ? 0 : Math.PI;
       if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
         desiredAngle = Math.atan2(input.aimWorldY - w.mountY, input.aimWorldX - w.mountX);
@@ -872,11 +1065,12 @@ export class GameEngine {
       const canAttack =
         w.animState === 'idle' &&
         w.cooldownTimer <= 0 &&
-        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= def.range);
+        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= effectiveRange);
 
       if (canAttack && target) {
-        const effectiveCd = (def.cooldownSec * tierMeta.cdMult) / Math.max(0.3, this.stats.attackSpeedMult);
-        w.cooldownTimer = Math.max(0.16, effectiveCd);
+        const atkSpeedMult = this.getEffectiveAttackSpeedMult(def.style === 'ranged');
+        const effectiveCd = (def.cooldownSec * tierMeta.cdMult) / atkSpeedMult;
+        w.cooldownTimer = Math.max(0.14, effectiveCd);
         w.attackTargetAngle = Math.atan2(target.y - w.mountY, target.x - w.mountX);
         w.aimAngle = w.attackTargetAngle;
 
@@ -933,6 +1127,34 @@ export class GameEngine {
         this.playerAttackAnim = 0.16;
         this.playerAttackAngle = w.attackTargetAngle;
         this.onSound?.(isThrust ? 'thrust' : 'slash');
+
+        // 6 剑刃羁绊质变：每次近战挥砍额外发射一道穿透星刃剑气！
+        if (!isThrust && this.getSynergyLevel('blade') >= 6) {
+          const waveDmg = Math.round(def.baseDamage * tierDmgMult * this.stats.damageMult * 0.72);
+          const ang = w.attackTargetAngle;
+          const spd = 560;
+          this.projectiles.push({
+            id: this.nextId++,
+            fromEnemy: false,
+            sourceWeaponUid: w.uid,
+            x: w.mountX + Math.cos(ang) * 28,
+            y: w.mountY + Math.sin(ang) * 28,
+            prevX: w.mountX,
+            prevY: w.mountY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            angle: ang,
+            damage: waveDmg,
+            radius: 11,
+            color: def.color,
+            pierceLeft: 4,
+            hitIds: new Set(),
+            lifeSec: 0.65,
+            knockback: 140,
+            critChance: def.critChance + this.getEffectiveCritBonus(),
+            shape: 'wave',
+          });
+        }
       }
       return;
     }
@@ -989,8 +1211,11 @@ export class GameEngine {
     tierDmgMult: number,
   ): void {
     const isThrust = def.style === 'thrust';
-    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult;
-    const critChance = def.critChance + this.stats.critBonus;
+    const bladeLv = this.getSynergyLevel('blade');
+    const bladeDmgBonus = bladeLv >= 2 ? 1.15 : 1;
+    const effectiveRange = bladeLv >= 4 ? def.range * 1.22 : def.range;
+    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult * bladeDmgBonus;
+    const critChance = def.critChance + this.getEffectiveCritBonus();
 
     for (const e of this.enemies) {
       if (e.hp <= 0 || w.hitIdsThisSwing.has(e.id)) continue;
@@ -998,7 +1223,7 @@ export class GameEngine {
       const dx = e.x - w.mountX;
       const dy = e.y - w.mountY;
       const dist = Math.hypot(dx, dy);
-      if (dist > def.range + e.radius) continue;
+      if (dist > effectiveRange + e.radius) continue;
 
       const angToEnemy = Math.atan2(dy, dx);
       let diff = angToEnemy - w.attackTargetAngle;
@@ -1010,7 +1235,11 @@ export class GameEngine {
         w.hitIdsThisSwing.add(e.id);
         const isCrit = this.rng() < critChance;
         const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
-        this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback);
+        this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid);
+        // 磁暴电弧圈自带连锁电弧弹跳
+        if (def.chainTargets && def.chainTargets > 0) {
+          this.triggerChainLightning(e, Math.round(dmg * 0.65), def.chainTargets, w.uid, def.color);
+        }
       }
     }
   }
@@ -1020,11 +1249,15 @@ export class GameEngine {
     def: (typeof WEAPONS)[string],
     tierDmgMult: number,
   ): void {
-    const count = def.projectileCount ?? 1;
-    const spread = def.spreadRad ?? 0;
+    w.shotsFired += 1;
+    const gunLv = this.getSynergyLevel('gun');
+    const salvoMult = gunLv >= 6 && w.shotsFired % 4 === 0 ? 2 : 1;
+    const count = (def.projectileCount ?? 1) * salvoMult;
+    const spread = (def.spreadRad ?? 0) + (salvoMult > 1 ? 0.14 : 0);
     const speed = def.projectileSpeed ?? 560;
     const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult;
-    const critChance = def.critChance + this.stats.critBonus;
+    const critChance = def.critChance + this.getEffectiveCritBonus();
+    const extraPierce = this.stats.bonusPierce + (gunLv >= 2 ? 1 : 0);
 
     const muzzleX = w.mountX + Math.cos(w.attackTargetAngle) * (def.visualLength + 4);
     const muzzleY = w.mountY + Math.sin(w.attackTargetAngle) * (def.visualLength + 4);
@@ -1035,6 +1268,7 @@ export class GameEngine {
       this.projectiles.push({
         id: this.nextId++,
         fromEnemy: false,
+        sourceWeaponUid: w.uid,
         x: muzzleX,
         y: muzzleY,
         prevX: muzzleX,
@@ -1043,19 +1277,21 @@ export class GameEngine {
         vy: Math.sin(ang) * speed,
         angle: ang,
         damage: Math.round(rawDmg),
-        radius: def.id === 'shotgun' ? 4.5 : 5.5,
+        radius: def.id === 'shotgun' ? 4.5 : def.id === 'thunder_bomb' ? 7.5 : def.id === 'chakram' ? 8 : 5.5,
         color: def.color,
-        pierceLeft: def.pierce ?? 1,
+        pierceLeft: (def.pierce ?? 1) + extraPierce,
         hitIds: new Set(),
         lifeSec: (def.range * 1.25) / speed,
         knockback: def.knockback,
         critChance,
+        explosiveRadius: def.explosiveRadius,
+        shape: def.projectileShape ?? 'orb',
       });
     }
 
     // 真实弹簧阻尼后坐力冲量 + 枪口/杖尖闪光 + 主角微幅击发联动
-    w.recoilVel = def.id === 'shotgun' ? -390 : -245;
-    w.offsetAlongAim = -5;
+    w.recoilVel = def.id === 'shotgun' || def.id === 'thunder_bomb' ? -390 : def.id === 'smg' ? -155 : -245;
+    w.offsetAlongAim = def.id === 'smg' ? -3 : -5;
     w.muzzleFlashTimer = 0.085;
     if (this.playerAttackPhase !== 'strike') {
       this.playerAttackPhase = 'strike';
@@ -1063,7 +1299,7 @@ export class GameEngine {
       this.playerAttackAngle = w.attackTargetAngle;
     }
     this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
-    if (def.id === 'shotgun') {
+    if (def.id === 'shotgun' || def.id === 'thunder_bomb') {
       this.triggerShake(0.08, 3.2);
       this.onSound?.('shotgun');
     } else {
@@ -1100,7 +1336,29 @@ export class GameEngine {
           p.hitIds.add(e.id);
           const isCrit = this.rng() < p.critChance;
           const dmg = Math.round(p.damage * (isCrit ? 2 : 1));
-          this.damageEnemy(e, dmg, isCrit, p.x - p.vx * 0.02, p.y - p.vy * 0.02, p.knockback);
+          this.damageEnemy(
+            e,
+            dmg,
+            isCrit,
+            p.x - p.vx * 0.02,
+            p.y - p.vy * 0.02,
+            p.knockback,
+            p.sourceWeaponUid,
+          );
+
+          // 雷鸣手雷爆炸溅射 AoE
+          if (p.explosiveRadius && p.explosiveRadius > 0) {
+            this.emitRing(p.x, p.y, p.color, p.explosiveRadius);
+            this.spawnBurstParticles(p.x, p.y, '#fb923c', 12);
+            const splashDmg = Math.round(dmg * 0.72);
+            for (const other of this.enemies) {
+              if (other.id === e.id || other.hp <= 0) continue;
+              if (Math.hypot(other.x - p.x, other.y - p.y) <= p.explosiveRadius + other.radius) {
+                this.damageEnemy(other, splashDmg, false, p.x, p.y, 200, p.sourceWeaponUid, false);
+              }
+            }
+          }
+
           p.pierceLeft -= 1;
           if (p.pierceLeft <= 0) {
             consumed = true;
@@ -1277,10 +1535,20 @@ export class GameEngine {
     fromX: number,
     fromY: number,
     knockback: number,
+    source?: number | 'skill',
+    allowThunderProc = true,
   ): void {
     enemy.hp -= damage;
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
+
+    // 累加武器或主动技伤害贡献统计
+    if (source === 'skill') {
+      this.skillDamageDealt += damage;
+    } else if (typeof source === 'number') {
+      const w = this.weapons.find((it) => it.uid === source);
+      if (w) w.damageDealt += damage;
+    }
 
     if (!enemy.isBoss && knockback > 0) {
       const dx = enemy.x - fromX;
@@ -1312,21 +1580,107 @@ export class GameEngine {
     } else {
       this.onSound?.('hit');
     }
+
+    // ⚡ 雷霆羁绊特效结算（2件 22% 连锁 2 目标 / 4件 40% 连锁 4 目标 / 6件暴击落雷 AoE）
+    if (allowThunderProc) {
+      const thunderLv = this.getSynergyLevel('thunder');
+      if (thunderLv >= 2) {
+        const procChance = thunderLv >= 4 ? 0.4 : 0.22;
+        if (this.rng() < procChance) {
+          this.triggerChainLightning(
+            enemy,
+            Math.max(8, Math.round(damage * 0.55)),
+            thunderLv >= 4 ? 4 : 2,
+            source,
+            '#fde047',
+          );
+        }
+      }
+      if (thunderLv >= 6 && crit) {
+        // 6 雷霆质变：暴击召唤从天而降的落雷 AoE 轰击！
+        this.lightningBolts.push({
+          points: [
+            { x: enemy.x + (this.rng() - 0.5) * 20, y: enemy.y - 190 },
+            { x: enemy.x + (this.rng() - 0.5) * 26, y: enemy.y - 95 },
+            { x: enemy.x, y: enemy.y },
+          ],
+          color: '#fef08a',
+          life: 0.22,
+          maxLife: 0.22,
+          width: 4,
+        });
+        this.emitRing(enemy.x, enemy.y, '#fde047', 96);
+        const strikeDmg = Math.max(18, Math.round(damage * 0.65));
+        for (const other of this.enemies) {
+          if (other.id === enemy.id || other.hp <= 0) continue;
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 96 + other.radius) {
+            this.damageEnemy(other, strikeDmg, false, enemy.x, enemy.y, 160, source, false);
+          }
+        }
+      }
+    }
+  }
+
+  /** 连锁闪电弹跳（支持雷霆羁绊与磁暴电弧圈） */
+  private triggerChainLightning(
+    origin: EnemyEntity,
+    chainDamage: number,
+    maxBounces: number,
+    source: number | 'skill' | undefined,
+    color: string,
+  ): void {
+    const visited = new Set<number>([origin.id]);
+    let curr: EnemyEntity = origin;
+    const boltPts: Vec2[] = [{ x: curr.x, y: curr.y }];
+
+    for (let b = 0; b < maxBounces; b++) {
+      let next: EnemyEntity | null = null;
+      let bestDist = 175;
+      for (const cand of this.enemies) {
+        if (cand.hp <= 0 || visited.has(cand.id)) continue;
+        const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
+        if (d < bestDist) {
+          bestDist = d;
+          next = cand;
+        }
+      }
+      if (!next) break;
+      visited.add(next.id);
+      boltPts.push({ x: next.x, y: next.y });
+      this.damageEnemy(next, chainDamage, false, curr.x, curr.y, 70, source, false);
+      curr = next;
+    }
+
+    if (boltPts.length >= 2) {
+      this.lightningBolts.push({
+        points: boltPts,
+        color,
+        life: 0.18,
+        maxLife: 0.18,
+        width: 2.6,
+      });
+    }
   }
 
   private handleEnemyKilled(e: EnemyEntity): void {
     this.totalKills += 1;
+    this.comboCount += 1;
+    this.comboTimer = 3.5;
+    if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+
     const def = ENEMIES[e.kind];
     this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : 11);
     this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : 34);
     this.onSound?.('kill');
 
+    const goldMult = 1 + this.stats.goldBonusPct + this.getComboGoldBonusPct();
+    const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
     this.pickups.push({
       id: this.nextId++,
       kind: 'gold',
       x: e.x,
       y: e.y,
-      value: e.goldDrop,
+      value: goldVal,
       magnetized: false,
       lifeSec: 25,
     });
@@ -1346,6 +1700,24 @@ export class GameEngine {
 
   private damagePlayer(rawDamage: number): void {
     if (this.playerInvincibleTimer > 0 || this.phase !== 'combat') return;
+
+    // 闪避判定（来自影雾斗篷 / 迅捷羁绊）
+    const dodge = this.getEffectiveDodgeChance();
+    if (dodge > 0 && this.rng() < dodge) {
+      this.playerInvincibleTimer = 0.3;
+      this.floatingTexts.push({
+        x: this.playerX,
+        y: this.playerY - 28,
+        vy: -52,
+        text: '闪避!',
+        color: '#34d399',
+        crit: false,
+        life: 0.6,
+        maxLife: 0.6,
+      });
+      return;
+    }
+
     const taken = Math.max(1, rawDamage - this.stats.armor);
     this.playerHp = Math.max(0, this.playerHp - taken);
     this.playerInvincibleTimer = 0.72;
@@ -1423,9 +1795,9 @@ export class GameEngine {
       return;
     }
 
-    this.gold += 14 + this.waveIndex * 4;
+    this.gold += 14 + this.waveIndex * 4 + this.stats.waveBonusGold;
     this.shopRerollCost = 6;
-    this.generateShopOffers();
+    this.generateShopOffers(true);
     this.phase = 'shop';
   }
 
@@ -1458,6 +1830,11 @@ export class GameEngine {
     for (let i = this.slashBursts.length - 1; i >= 0; i--) {
       this.slashBursts[i].life -= dt;
       if (this.slashBursts[i].life <= 0) this.slashBursts.splice(i, 1);
+    }
+
+    for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
+      this.lightningBolts[i].life -= dt;
+      if (this.lightningBolts[i].life <= 0) this.lightningBolts.splice(i, 1);
     }
   }
 

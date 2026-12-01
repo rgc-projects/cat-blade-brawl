@@ -706,3 +706,184 @@ body {
   font-weight: 800;
   color: #fef08a;
 }
+
+/* ===== 连斩 Combo & 局内羁绊提示 ===== */
+.combo-pill {
+  margin-top: 7px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: linear-gradient(90deg, rgba(249, 115, 22, 0.28), rgba(244, 63, 94, 0.28));
+  border: 1px solid rgba(251, 146, 60, 0.65);
+  color: #fef08a;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.hud-synergies {
+  position: absolute;
+  bottom: 62px;
+  left: 16px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.syn-badge {
+  background: rgba(9, 13, 26, 0.86);
+  border: 1px solid rgba(71, 85, 105, 0.7);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.syn-badge.active {
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.26);
+  color: #ffffff;
+}
+
+/* ===== 黑市升级（羁绊栏 + 锁定 + 出售武器） ===== */
+.shop-panel {
+  width: min(860px, 96%);
+  max-height: 94%;
+  overflow-y: auto;
+}
+
+.synergy-bar {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 7px;
+}
+
+.synergy-chip {
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(71, 85, 105, 0.6);
+  border-radius: 8px;
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.synergy-chip.active {
+  background: rgba(20, 32, 62, 0.96);
+}
+
+.synergy-chip-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.synergy-chip-desc {
+  font-size: 10px;
+  color: #94a3b8;
+  line-height: 1.3;
+}
+
+.offer-card.locked {
+  border-color: #fbbf24;
+  background: rgba(34, 28, 16, 0.9);
+}
+
+.offer-tags {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+
+.offer-tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(30, 41, 59, 0.95);
+  color: #cbd5e1;
+}
+
+.offer-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.btn-lock {
+  padding: 6px 8px;
+  font-size: 11px;
+  border-radius: 8px;
+  min-width: 58px;
+}
+
+.owned-weapon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid #475569;
+  border-radius: 7px;
+  padding: 3px 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.btn-sell-chip {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+  border: 1px solid rgba(244, 63, 94, 0.45);
+  border-radius: 5px;
+  padding: 1px 5px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.btn-sell-chip:hover {
+  background: rgba(244, 63, 94, 0.42);
+  color: #ffffff;
+}
+
+/* ===== 暂停菜单 & 武器伤害贡献排行 ===== */
+.pause-panel {
+  width: min(640px, 94%);
+}
+
+.dps-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.dps-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.dps-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dps-track {
+  height: 7px;
+  background: rgba(148, 163, 184, 0.18);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.dps-fill {
+  height: 100%;
+  border-radius: 999px;
+}

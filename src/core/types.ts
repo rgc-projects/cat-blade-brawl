@@ -5,6 +5,27 @@
 export type WeaponStyle = 'slash' | 'thrust' | 'ranged';
 export type WeaponTier = 1 | 2 | 3 | 4;
 export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
+export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
+export type ProjectileShape = 'orb' | 'bolt' | 'chakram' | 'beam' | 'wave';
+
+export interface SynergyTierInfo {
+  threshold: 2 | 4 | 6;
+  summary: string;
+}
+
+export interface SynergyDef {
+  tag: WeaponTag;
+  name: string;
+  icon: string;
+  color: string;
+  tiers: [SynergyTierInfo, SynergyTierInfo, SynergyTierInfo];
+}
+
+export interface ActiveSynergyState {
+  def: SynergyDef;
+  count: number;
+  activeLevel: 0 | 2 | 4 | 6;
+}
 
 export type HeroId = 'star_cat' | 'flame_fox' | 'mecha_cat' | 'shadow_king';
 export type HeroSkillKind = 'dash_slash' | 'flame_whirlwind' | 'emp_shockwave' | 'shadow_twin_slash';
@@ -102,6 +123,7 @@ export interface WeaponDef {
   id: string;
   name: string;
   style: WeaponStyle;
+  tags: WeaponTag[];
   color: string;
   accentColor: string;
   baseDamage: number;
@@ -117,6 +139,11 @@ export interface WeaponDef {
   spreadRad?: number;
   projectileSpeed?: number;
   pierce?: number;
+  projectileShape?: ProjectileShape;
+  /** 爆炸弹药溅射半径（如雷鸣手雷） */
+  explosiveRadius?: number;
+  /** 自带连锁闪电目标数（如磁暴电弧圈） */
+  chainTargets?: number;
   /** 近战挥砍弧度（rad） */
   swingArc?: number;
   description: string;
@@ -148,6 +175,10 @@ export interface EquippedWeapon {
   hitIdsThisSwing: Set<number>;
   /** 用于绘制丝滑多边形刀光残影（Smear）的历史角度队列 */
   angleHistory: number[];
+  /** 本局累计造成伤害（用于暂停界面 DPS 与 MVP 统计） */
+  damageDealt: number;
+  /** 累计开火次数（用于 6 枪械齐射计数） */
+  shotsFired: number;
 }
 
 export interface ItemDef {
@@ -165,6 +196,11 @@ export interface ItemDef {
     lifesteal?: number;
     armor?: number;
     pickupRangePct?: number;
+    dodgePct?: number;
+    skillCdPct?: number;
+    goldBonusPct?: number;
+    bonusPierce?: number;
+    waveBonusGold?: number;
   };
 }
 
@@ -213,6 +249,7 @@ export interface EnemyEntity {
 export interface ProjectileEntity {
   id: number;
   fromEnemy: boolean;
+  sourceWeaponUid?: number;
   x: number;
   y: number;
   prevX: number;
@@ -228,6 +265,16 @@ export interface ProjectileEntity {
   lifeSec: number;
   knockback: number;
   critChance: number;
+  explosiveRadius?: number;
+  shape?: ProjectileShape;
+}
+
+export interface LightningBoltEntity {
+  points: Vec2[];
+  color: string;
+  life: number;
+  maxLife: number;
+  width: number;
 }
 
 export interface PickupEntity {
@@ -290,6 +337,7 @@ export interface ShopOffer {
   tier?: WeaponTier;
   price: number;
   sold: boolean;
+  locked: boolean;
 }
 
 export type GamePhase = 'menu' | 'combat' | 'shop' | 'victory' | 'defeat';
@@ -303,4 +351,9 @@ export interface PlayerStats {
   lifesteal: number;
   armor: number;
   pickupRange: number;
+  dodgeChance: number;
+  skillCdMult: number;
+  goldBonusPct: number;
+  bonusPierce: number;
+  waveBonusGold: number;
 }

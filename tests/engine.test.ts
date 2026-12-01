@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
 import { GameEngine } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
@@ -197,5 +198,76 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
     expect(reloaded.isHeroUnlocked('shadow_king')).toBe(true);
     expect(reloaded.isSkinUnlocked('star_cat_sakura')).toBe(true);
     expect(reloaded.getSelectedHeroId()).toBe('shadow_king');
+  });
+});
+
+describe('Milestone 1: 12 Weapons, 5 Synergies, Shop Lock/Sell, Pause & DPS', () => {
+  it('exposes 12 weapons, 5 synergies, and 20 items and activates 6-blade wave & chain lightning', () => {
+    expect(WEAPON_LIST).toHaveLength(12);
+    expect(SYNERGY_LIST).toHaveLength(5);
+    expect(ITEMS).toHaveLength(20);
+
+    const engine = new GameEngine(() => 0.1);
+    engine.startNewRun('star_cat');
+    engine.weapons = [];
+    // 装配 6 把剑刃武器激活 6 阶剑刃质变（挥砍发射穿透星刃剑气）
+    for (let i = 0; i < 6; i++) {
+      engine.addOrMergeWeapon(i % 2 === 0 ? 'katana' : 'scythe', 1, false);
+    }
+    expect(engine.getSynergyLevel('blade')).toBe(6);
+
+    engine.spawnEnemyAt('golem', engine.playerX + 70, engine.playerY);
+    let spawnedWave = false;
+    for (let i = 0; i < 40; i++) {
+      engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+      if (engine.projectiles.some((p) => p.shape === 'wave')) spawnedWave = true;
+    }
+    expect(spawnedWave).toBe(true);
+    expect(engine.getDamageBreakdown()[0].damage).toBeGreaterThan(0);
+
+    // 磁暴电弧圈命中触发连锁闪电弧
+    const coilEngine = new GameEngine(() => 0.5);
+    coilEngine.startNewRun('star_cat');
+    coilEngine.weapons = [];
+    coilEngine.enemies = [];
+    coilEngine.addOrMergeWeapon('arc_coil', 1, false);
+    coilEngine.spawnEnemyAt('golem', coilEngine.playerX + 75, coilEngine.playerY);
+    coilEngine.spawnEnemyAt('golem', coilEngine.playerX + 145, coilEngine.playerY + 20);
+    let sawLightning = false;
+    for (let i = 0; i < 50; i++) {
+      coilEngine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+      if (coilEngine.lightningBolts.length > 0) sawLightning = true;
+    }
+    expect(sawLightning).toBe(true);
+  });
+
+  it('supports shop offer locking across rerolls, weapon selling, pause freeze, and combo tracking', () => {
+    const engine = new GameEngine(() => 0.45);
+    engine.startNewRun('star_cat');
+
+    // 暂停冻结时间
+    const tBefore = engine.waveTimeLeft;
+    expect(engine.togglePause(true)).toBe(true);
+    engine.step(0.05, { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.waveTimeLeft).toBe(tBefore);
+    expect(engine.togglePause(false)).toBe(false);
+
+    // 进入商店验证锁定商品在刷新后保留 & 出售武器返金
+    engine.waveTimeLeft = 0.01;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('shop');
+
+    const firstOffer = engine.shopOffers[0];
+    expect(engine.toggleLockOffer(firstOffer.offerId)).toBe(true);
+    engine.rerollShop(true);
+    expect(engine.shopOffers.some((o) => o.offerId === firstOffer.offerId && o.locked)).toBe(true);
+
+    // 出售第 2 把武器返还金币，且保留最后 1 把武器不可售出
+    const goldBefore = engine.gold;
+    const refund = engine.sellWeapon(engine.weapons[1].uid);
+    expect(refund).toBeGreaterThan(0);
+    expect(engine.gold).toBe(goldBefore + refund);
+    expect(engine.weapons).toHaveLength(1);
+    expect(engine.sellWeapon(engine.weapons[0].uid)).toBe(0);
   });
 });
