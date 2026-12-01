@@ -1,0 +1,1325 @@
+import { ENEMIES, ITEMS, TIER_META, WAVES, WEAPON_LIST, WEAPONS } from './catalog';
+import { lerpAngle, PhysicsChain } from './ik';
+import {
+  AfterimageEntity,
+  EnemyEntity,
+  EnemyKind,
+  EquippedWeapon,
+  FloatingTextEntity,
+  GamePhase,
+  ParticleEntity,
+  PickupEntity,
+  PlayerStats,
+  ProjectileEntity,
+  ShopOffer,
+  SlashBurstEntity,
+  Vec2,
+  WeaponTier,
+} from './types';
+
+export const ARENA_W = 1480;
+export const ARENA_H = 1040;
+export const MAX_WEAPONS = 6;
+
+export type SoundEvent =
+  | 'slash'
+  | 'thrust'
+  | 'shoot'
+  | 'shotgun'
+  | 'hit'
+  | 'crit'
+  | 'kill'
+  | 'gold'
+  | 'dash'
+  | 'hurt'
+  | 'buy'
+  | 'merge'
+  | 'wave_clear';
+
+export interface InputState {
+  moveX: number;
+  moveY: number;
+  aimWorldX: number | null;
+  aimWorldY: number | null;
+  manualAim: boolean;
+}
+
+/**
+ * 纯 TypeScript 动作肉鸽核心引擎（零 DOM 依赖，可直接在 Node 单元测试或迁入 Cocos Creator）
+ */
+export class GameEngine {
+  public phase: GamePhase = 'menu';
+  public waveIndex = 0;
+  public waveTimeLeft = 0;
+  public totalKills = 0;
+  public gold = 0;
+  public revivedThisRun = false;
+
+  // 玩家状态
+  public playerX = ARENA_W / 2;
+  public playerY = ARENA_H / 2;
+  public playerVx = 0;
+  public playerVy = 0;
+  public playerHp = 100;
+  public playerFacingX: 1 | -1 = 1;
+  public playerLookAngle = 0;
+  public playerWalkPhase = 0;
+  public playerMoving = false;
+  public playerInvincibleTimer = 0;
+  public playerHurtFlash = 0;
+  public playerBodyLean = 0;
+  public playerDashTimer = 0;
+  public dashCooldown = 0;
+  public readonly dashMaxCooldown = 2.2;
+  public readonly scarf = new PhysicsChain(5, 8.5, ARENA_W / 2, ARENA_H / 2);
+
+  public stats: PlayerStats = this.createDefaultStats();
+  public ownedItems: string[] = [];
+  public weapons: EquippedWeapon[] = [];
+
+  // 世界实体
+  public enemies: EnemyEntity[] = [];
+  public projectiles: ProjectileEntity[] = [];
+  public pickups: PickupEntity[] = [];
+  public particles: ParticleEntity[] = [];
+  public floatingTexts: FloatingTextEntity[] = [];
+  public afterimages: AfterimageEntity[] = [];
+  public slashBursts: SlashBurstEntity[] = [];
+
+  // 商店
+  public shopOffers: ShopOffer[] = [];
+  public shopRerollCost = 6;
+
+  // 镜头震动 & 微顿帧
+  public shakeTime = 0;
+  public shakeMagnitude = 0;
+  public hitstopTimer = 0;
+  public elapsedSec = 0;
+
+  // 音效回调（由表现层注入，内核无音频 API 依赖）
+  public onSound?: (event: SoundEvent) => void;
+
+  private prevWalkSin = 0;
+  private spawnTimer = 0;
+  private nextId = 1;
+  private dashTrailAccum = 0;
+
+  constructor(private readonly rng: () => number = Math.random) {}
+
+  private createDefaultStats(): PlayerStats {
+    return {
+      maxHp: 100,
+      damageMult: 1,
+      attackSpeedMult: 1,
+      moveSpeed: 235,
+      critBonus: 0,
+      lifesteal: 0,
+      armor: 0,
+      pickupRange: 105,
+    };
+  }
+
+  public startNewRun(): void {
+    this.stats = this.createDefaultStats();
+    this.ownedItems = [];
+    this.weapons = [];
+    this.gold = 12;
+    this.totalKills = 0;
+    this.waveIndex = 0;
+    this.revivedThisRun = false;
+    this.playerHp = this.stats.maxHp;
+
+    // 开局自带 1 把近战大弧「星钢太刀」+ 1 把远程穿透「青光灵弩」，0 秒体验双武器动作反馈
+    this.addOrMergeWeapon('katana', 1);
+    this.addOrMergeWeapon('crossbow', 1);
+
+    this.startWave(0);
+  }
+
+  public startWave(index: number): void {
+    this.waveIndex = Math.min(index, WAVES.length - 1);
+    const spec = WAVES[this.waveIndex];
+    this.phase = 'combat';
+    this.waveTimeLeft = spec.durationSec;
+    this.spawnTimer = 0.25;
+    this.hitstopTimer = 0;
+    this.dashCooldown = 0;
+
+    this.playerX = ARENA_W / 2;
+    this.playerY = ARENA_H / 2;
+    this.playerVx = 0;
+    this.playerVy = 0;
+    this.playerHp = Math.min(this.stats.maxHp, this.playerHp + Math.round(this.stats.maxHp * 0.25));
+    this.playerInvincibleTimer = 0.8;
+    this.scarf.reset(this.playerX, this.playerY - 4, this.playerFacingX);
+
+    this.enemies = [];
+    this.projectiles = [];
+    this.pickups = [];
+    this.particles = [];
+    this.floatingTexts = [];
+    this.afterimages = [];
+    this.slashBursts = [];
+
+    for (const w of this.weapons) {
+      w.animState = 'idle';
+      w.animTimer = 0;
+      w.cooldownTimer = 0.15;
+      w.offsetAlongAim = 0;
+      w.recoilVel = 0;
+      w.angleHistory = [];
+    }
+
+    // 预刷 5 只外围先锋怪，确保开局 1.5 秒内即可挥刀交战
+    for (let i = 0; i < 5; i++) {
+      const kind = spec.pool[i % spec.pool.length];
+      const ang = (i / 5) * Math.PI * 2 + 0.4;
+      this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 280, this.playerY + Math.sin(ang) * 230);
+    }
+    if (spec.hasBoss) {
+      this.spawnEnemyAt('boss', this.playerX, this.playerY - 310);
+    }
+  }
+
+  public getCurrentWaveSpec() {
+    return WAVES[this.waveIndex] ?? WAVES[WAVES.length - 1];
+  }
+
+  /**
+   * 装备新武器或自动与同名同阶武器合成为更高阶（支持满 6 槽时原地合成）
+   */
+  public addOrMergeWeapon(defId: string, tier: WeaponTier = 1): 'equipped' | 'merged' | 'full' {
+    // 优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
+    if (tier < 4) {
+      const match = this.weapons.find((w) => w.defId === defId && w.tier === tier);
+      if (match) {
+        match.tier = (match.tier + 1) as WeaponTier;
+        this.onSound?.('merge');
+        // 连锁合成（如果升级后又凑齐一对）
+        if (match.tier < 4) {
+          const second = this.weapons.find(
+            (w) => w.uid !== match.uid && w.defId === defId && w.tier === match.tier,
+          );
+          if (second) {
+            match.tier = (match.tier + 1) as WeaponTier;
+            this.weapons = this.weapons.filter((w) => w.uid !== second.uid);
+          }
+        }
+        return 'merged';
+      }
+    }
+
+    if (this.weapons.length >= MAX_WEAPONS) return 'full';
+
+    this.weapons.push({
+      uid: this.nextId++,
+      defId,
+      tier,
+      cooldownTimer: 0.2,
+      mountX: this.playerX,
+      mountY: this.playerY,
+      aimAngle: 0,
+      renderAngle: 0,
+      offsetAlongAim: 0,
+      recoilVel: 0,
+      muzzleFlashTimer: 0,
+      animState: 'idle',
+      animTimer: 0,
+      swingDir: this.weapons.length % 2 === 0 ? 1 : -1,
+      attackTargetAngle: 0,
+      hitIdsThisSwing: new Set(),
+      angleHistory: [],
+    });
+    return 'equipped';
+  }
+
+  public canBuyOffer(offer: ShopOffer): boolean {
+    if (offer.sold || this.gold < offer.price) return false;
+    if (offer.kind === 'item') return true;
+    const tier = offer.tier ?? 1;
+    if (this.weapons.length < MAX_WEAPONS) return true;
+    return tier < 4 && this.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
+  }
+
+  public buyShopOffer(offerId: number): 'bought' | 'merged' | 'failed' {
+    if (this.phase !== 'shop') return 'failed';
+    const offer = this.shopOffers.find((o) => o.offerId === offerId);
+    if (!offer || !this.canBuyOffer(offer)) return 'failed';
+
+    this.gold -= offer.price;
+    offer.sold = true;
+
+    if (offer.kind === 'weapon') {
+      const res = this.addOrMergeWeapon(offer.defId, offer.tier ?? 1);
+      if (res === 'equipped') this.onSound?.('buy');
+      return res === 'merged' ? 'merged' : 'bought';
+    }
+
+    const item = ITEMS.find((it) => it.id === offer.defId);
+    if (item) {
+      this.ownedItems.push(item.id);
+      this.applyItemEffects(item.effects);
+      this.onSound?.('buy');
+    }
+    return 'bought';
+  }
+
+  private applyItemEffects(eff: (typeof ITEMS)[number]['effects']): void {
+    if (eff.maxHp) {
+      this.stats.maxHp += eff.maxHp;
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + eff.maxHp);
+    }
+    if (eff.damagePct) this.stats.damageMult += eff.damagePct;
+    if (eff.attackSpeedPct) this.stats.attackSpeedMult += eff.attackSpeedPct;
+    if (eff.moveSpeedPct) this.stats.moveSpeed *= 1 + eff.moveSpeedPct;
+    if (eff.critPct) this.stats.critBonus += eff.critPct;
+    if (eff.lifesteal) this.stats.lifesteal += eff.lifesteal;
+    if (eff.armor) this.stats.armor += eff.armor;
+    if (eff.pickupRangePct) this.stats.pickupRange *= 1 + eff.pickupRangePct;
+  }
+
+  public rerollShop(freeViaAd = false): boolean {
+    if (this.phase !== 'shop') return false;
+    if (!freeViaAd) {
+      if (this.gold < this.shopRerollCost) return false;
+      this.gold -= this.shopRerollCost;
+      this.shopRerollCost += 3;
+    }
+    this.generateShopOffers();
+    this.onSound?.('buy');
+    return true;
+  }
+
+  private generateShopOffers(): void {
+    const offers: ShopOffer[] = [];
+    const tierChance = Math.min(0.45, this.waveIndex * 0.08);
+    for (let i = 0; i < 4; i++) {
+      // 保证前 2 格必出武器，后 2 格随机武器或强化道具
+      const isWeapon = i < 2 || this.rng() < 0.45;
+      if (isWeapon) {
+        const def = WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
+        const tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
+        offers.push({
+          offerId: this.nextId++,
+          kind: 'weapon',
+          defId: def.id,
+          tier,
+          price: Math.round(def.price * (tier === 2 ? 1.85 : 1)),
+          sold: false,
+        });
+      } else {
+        const item = ITEMS[Math.floor(this.rng() * ITEMS.length)];
+        offers.push({
+          offerId: this.nextId++,
+          kind: 'item',
+          defId: item.id,
+          price: item.price,
+          sold: false,
+        });
+      }
+    }
+    this.shopOffers = offers;
+  }
+
+  public enterNextWaveFromShop(): void {
+    if (this.phase !== 'shop') return;
+    this.startWave(this.waveIndex + 1);
+  }
+
+  public reviveWithAd(): boolean {
+    if (this.phase !== 'defeat' || this.revivedThisRun) return false;
+    this.revivedThisRun = true;
+    this.playerHp = this.stats.maxHp;
+    this.playerInvincibleTimer = 2.6;
+    this.phase = 'combat';
+
+    // 震飞/清除周围 260px 非 Boss 妖灵
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
+      if (d < 260) {
+        if (e.isBoss) {
+          const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
+          e.knockVx = Math.cos(ang) * 420;
+          e.knockVy = Math.sin(ang) * 420;
+        } else {
+          this.spawnBurstParticles(e.x, e.y, '#22d3ee', 8);
+          this.enemies.splice(i, 1);
+        }
+      }
+    }
+    this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
+    this.emitRing(this.playerX, this.playerY, '#22d3ee', 140);
+    this.triggerShake(0.3, 8);
+    this.onSound?.('merge');
+    return true;
+  }
+
+  /**
+   * 主动技能：「⚡ 瞬步斩」（Space 空格 / 鼠标左键触发）
+   */
+  public triggerDashSlash(input: InputState): boolean {
+    if (this.phase !== 'combat' || this.dashCooldown > 0) return false;
+
+    let dx = input.moveX;
+    let dy = input.moveY;
+    if (Math.hypot(dx, dy) < 0.1) {
+      if (input.aimWorldX !== null && input.aimWorldY !== null) {
+        dx = input.aimWorldX - this.playerX;
+        dy = input.aimWorldY - this.playerY;
+      } else {
+        dx = this.playerFacingX;
+        dy = 0;
+      }
+    }
+    const len = Math.hypot(dx, dy) || 1;
+    dx /= len;
+    dy /= len;
+    if (Math.abs(dx) > 0.05) this.playerFacingX = dx > 0 ? 1 : -1;
+
+    const startX = this.playerX;
+    const startY = this.playerY;
+    const dashDist = 175;
+    const endX = Math.max(36, Math.min(ARENA_W - 36, startX + dx * dashDist));
+    const endY = Math.max(36, Math.min(ARENA_H - 36, startY + dy * dashDist));
+    const angle = Math.atan2(endY - startY, endX - startX);
+
+    // 5 层残影
+    for (let i = 0; i < 5; i++) {
+      const frac = i / 5;
+      this.afterimages.push({
+        x: startX + (endX - startX) * frac,
+        y: startY + (endY - startY) * frac,
+        facingX: this.playerFacingX,
+        color: i % 2 === 0 ? '#22d3ee' : '#f43f5e',
+        life: 0.24 - frac * 0.03,
+        maxLife: 0.24,
+      });
+    }
+
+    this.playerX = endX;
+    this.playerY = endY;
+    this.playerDashTimer = 0.2;
+    this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.28);
+    this.dashCooldown = this.dashMaxCooldown / Math.max(0.5, this.stats.attackSpeedMult);
+
+    this.slashBursts.push({
+      x: endX + dx * 16,
+      y: endY + dy * 16,
+      angle,
+      radius: 112,
+      spread: Math.PI * 0.92,
+      color: '#38bdf8',
+      life: 0.22,
+      maxLife: 0.22,
+    });
+    this.emitRing(endX, endY, '#22d3ee', 88);
+
+    const dmg = Math.round((32 + this.waveIndex * 8) * this.stats.damageMult);
+    let hitAny = false;
+    const hitSet = new Set<number>();
+    for (const frac of [0.35, 0.7, 1.0]) {
+      const cx = startX + (endX - startX) * frac;
+      const cy = startY + (endY - startY) * frac;
+      for (const e of this.enemies) {
+        if (hitSet.has(e.id) || e.hp <= 0) continue;
+        if (Math.hypot(e.x - cx, e.y - cy) < 92 + e.radius) {
+          hitSet.add(e.id);
+          hitAny = true;
+          this.damageEnemy(e, dmg, true, cx, cy, 320);
+        }
+      }
+    }
+
+    if (hitAny) {
+      this.hitstopTimer = 0.038;
+      this.triggerShake(0.18, 6);
+    } else {
+      this.triggerShake(0.08, 2.5);
+    }
+    this.onSound?.('dash');
+    return true;
+  }
+
+  public step(rawDt: number, input: InputState): void {
+    const dt = Math.min(0.05, Math.max(0, rawDt));
+    if (dt <= 0) return;
+
+    this.elapsedSec += dt;
+    if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
+
+    if (this.phase !== 'combat') {
+      this.updateVisualLists(dt);
+      return;
+    }
+
+    // 微顿帧（Hitstop）：实体物理短暂定格，但特效缓慢推进强化打击感
+    if (this.hitstopTimer > 0) {
+      this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
+      this.updateVisualLists(dt * 0.35);
+      return;
+    }
+
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    if (this.playerInvincibleTimer > 0) this.playerInvincibleTimer = Math.max(0, this.playerInvincibleTimer - dt);
+    if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
+    if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
+
+    // 1. 玩家平滑惯性移动 + 椭圆脚步相位 + 脚步落地步尘
+    this.updatePlayerMovement(dt, input);
+
+    // 2. 波次计时与刷怪
+    this.updateSpawner(dt);
+
+    // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
+    this.updateWeapons(dt, input);
+
+    // 4. 更新弹道、敌人 AI、拾取物与粒子
+    this.updateProjectiles(dt);
+    this.updateEnemies(dt);
+    this.updatePickups(dt);
+    this.updateVisualLists(dt);
+
+    // 5. 波次结算判定
+    this.waveTimeLeft = Math.max(0, this.waveTimeLeft - dt);
+    const spec = this.getCurrentWaveSpec();
+    const bossAlive = spec.hasBoss && this.enemies.some((e) => e.isBoss);
+    if (this.waveTimeLeft <= 0 && !bossAlive) {
+      this.completeWave();
+    }
+  }
+
+  private updatePlayerMovement(dt: number, input: InputState): void {
+    let ix = input.moveX;
+    let iy = input.moveY;
+    const mag = Math.hypot(ix, iy);
+    if (mag > 1) {
+      ix /= mag;
+      iy /= mag;
+    }
+
+    const targetVx = ix * this.stats.moveSpeed;
+    const targetVy = iy * this.stats.moveSpeed;
+    // 响应灵敏但有轻微弹性加速
+    const accel = 16;
+    this.playerVx += (targetVx - this.playerVx) * Math.min(1, accel * dt);
+    this.playerVy += (targetVy - this.playerVy) * Math.min(1, accel * dt);
+
+    this.playerX = Math.max(36, Math.min(ARENA_W - 36, this.playerX + this.playerVx * dt));
+    this.playerY = Math.max(36, Math.min(ARENA_H - 36, this.playerY + this.playerVy * dt));
+
+    const speed = Math.hypot(this.playerVx, this.playerVy);
+    this.playerMoving = speed > 22;
+
+    if (Math.abs(this.playerVx) > 12) {
+      this.playerFacingX = this.playerVx > 0 ? 1 : -1;
+    }
+
+    // 身体随横向速度微倾（Brotato / Hades 级身体动势）
+    const targetLean = (this.playerVx / Math.max(1, this.stats.moveSpeed)) * 0.16;
+    this.playerBodyLean += (targetLean - this.playerBodyLean) * Math.min(1, 14 * dt);
+
+    // 脚步相位推进 & 踩地步尘事件
+    if (this.playerMoving) {
+      const freq = 9 + (speed / 235) * 6.5;
+      this.playerWalkPhase += freq * dt;
+      const currSin = Math.sin(this.playerWalkPhase);
+      if ((this.prevWalkSin < 0 && currSin >= 0) || (this.prevWalkSin > 0 && currSin <= 0)) {
+        // 脚掌蹬地瞬间冒出柔和步尘
+        this.spawnFootstepDust(this.playerX, this.playerY + 18);
+      }
+      this.prevWalkSin = currSin;
+
+      this.dashTrailAccum += dt;
+      if (this.dashTrailAccum > 0.16) {
+        this.dashTrailAccum = 0;
+        this.afterimages.push({
+          x: this.playerX,
+          y: this.playerY,
+          facingX: this.playerFacingX,
+          color: '#22d3ee',
+          life: 0.14,
+          maxLife: 0.14,
+        });
+      }
+    } else {
+      // 静止时平滑复位双腿
+      this.playerWalkPhase *= Math.max(0, 1 - 10 * dt);
+      this.prevWalkSin = 0;
+    }
+
+    // 眼神看向最近敌人或鼠标方向
+    const nearest = this.findNearestEnemy(this.playerX, this.playerY, 420);
+    if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
+      this.playerLookAngle = Math.atan2(input.aimWorldY - this.playerY, input.aimWorldX - this.playerX);
+    } else if (nearest) {
+      this.playerLookAngle = Math.atan2(nearest.y - this.playerY, nearest.x - this.playerX);
+    } else if (this.playerMoving) {
+      this.playerLookAngle = Math.atan2(this.playerVy, this.playerVx);
+    }
+
+    // 更新 4 节物理围巾链（根据反方向速度与轻微摇曳风力自然滞后）
+    const windX = -this.playerVx * 0.55 - this.playerFacingX * 36;
+    const windY = -this.playerVy * 0.45 + Math.sin(this.elapsedSec * 9) * 32;
+    this.scarf.update(this.playerX - this.playerFacingX * 4, this.playerY - 4, windX, windY, dt);
+  }
+
+  private updateSpawner(dt: number): void {
+    const spec = this.getCurrentWaveSpec();
+    if (this.waveTimeLeft <= 1.5) return;
+
+    this.spawnTimer -= dt;
+    if (this.spawnTimer <= 0 && this.enemies.length < spec.maxAlive) {
+      this.spawnTimer = spec.spawnIntervalSec * (0.85 + this.rng() * 0.3);
+      const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
+      const ang = this.rng() * Math.PI * 2;
+      const dist = 420 + this.rng() * 140;
+      const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
+      const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+      this.spawnEnemyAt(kind, sx, sy);
+    }
+  }
+
+  public spawnEnemyAt(kind: EnemyKind, x: number, y: number): EnemyEntity {
+    const def = ENEMIES[kind];
+    const hpScale = 1 + this.waveIndex * 0.24;
+    const dmgScale = 1 + this.waveIndex * 0.1;
+    const maxHp = Math.round(def.baseHp * hpScale);
+
+    const enemy: EnemyEntity = {
+      id: this.nextId++,
+      kind,
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      hp: maxHp,
+      maxHp,
+      speed: def.speed * (1 + this.waveIndex * 0.025),
+      damage: Math.round(def.damage * dmgScale),
+      radius: def.radius,
+      goldDrop: def.goldDrop,
+      facingX: x >= this.playerX ? -1 : 1,
+      walkPhase: this.rng() * Math.PI * 2,
+      flashTimer: 0,
+      hitSquash: 0,
+      knockVx: 0,
+      knockVy: 0,
+      aiState: 'chase',
+      aiTimer: 1.5 + this.rng() * 1.5,
+      aimAngle: 0,
+      attackSwing: 0,
+      isBoss: Boolean(def.isBoss),
+    };
+    this.enemies.push(enemy);
+    return enemy;
+  }
+
+  private getWeaponSlotOffset(index: number, total: number): Vec2 {
+    // 对称环绕主角的 6 个经典 Brotato 挂载点（左右错落排开，清晰可见）
+    const presets: Vec2[] = [
+      { x: 28, y: 2 },
+      { x: -28, y: 2 },
+      { x: 34, y: -16 },
+      { x: -34, y: -16 },
+      { x: 24, y: 18 },
+      { x: -24, y: 18 },
+    ];
+    if (total === 1) return { x: this.playerFacingX * 26, y: 2 };
+    return presets[index % presets.length];
+  }
+
+  private updateWeapons(dt: number, input: InputState): void {
+    const count = this.weapons.length;
+    for (let i = 0; i < count; i++) {
+      const w = this.weapons[i];
+      const def = WEAPONS[w.defId];
+      const tierMeta = TIER_META[w.tier];
+      const slot = this.getWeaponSlotOffset(i, count);
+
+      // 挂载点带轻微悬浮呼吸
+      const hoverY = Math.sin(this.elapsedSec * 4.5 + i * 1.3) * 2.5;
+      w.mountX = this.playerX + slot.x;
+      w.mountY = this.playerY + slot.y + hoverY;
+
+      if (w.muzzleFlashTimer > 0) w.muzzleFlashTimer = Math.max(0, w.muzzleFlashTimer - dt);
+
+      // 弹簧阻尼模型更新后坐力回弹（非近战突刺状态时）
+      if (w.animState === 'idle') {
+        const force = -420 * w.offsetAlongAim - 26 * w.recoilVel;
+        w.recoilVel += force * dt;
+        w.offsetAlongAim += w.recoilVel * dt;
+        if (Math.abs(w.offsetAlongAim) < 0.05 && Math.abs(w.recoilVel) < 0.5) {
+          w.offsetAlongAim = 0;
+          w.recoilVel = 0;
+        }
+      }
+
+      // 瞄准目标
+      const target = this.findNearestEnemy(w.mountX, w.mountY, def.range * 1.25);
+      let desiredAngle = this.playerFacingX > 0 ? 0 : Math.PI;
+      if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
+        desiredAngle = Math.atan2(input.aimWorldY - w.mountY, input.aimWorldX - w.mountX);
+      } else if (target) {
+        desiredAngle = Math.atan2(target.y - w.mountY, target.x - w.mountX);
+      } else if (this.playerMoving) {
+        desiredAngle = Math.atan2(this.playerVy, this.playerVx);
+      }
+
+      if (w.animState === 'idle') {
+        w.aimAngle = lerpAngle(w.aimAngle, desiredAngle, Math.min(1, 14 * dt));
+        w.renderAngle = w.aimAngle;
+        if (w.angleHistory.length > 0) w.angleHistory.shift();
+      }
+
+      // 冷却与开火触发
+      w.cooldownTimer -= dt;
+      const canAttack =
+        w.animState === 'idle' &&
+        w.cooldownTimer <= 0 &&
+        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= def.range);
+
+      if (canAttack && target) {
+        const effectiveCd = (def.cooldownSec * tierMeta.cdMult) / Math.max(0.3, this.stats.attackSpeedMult);
+        w.cooldownTimer = Math.max(0.16, effectiveCd);
+        w.attackTargetAngle = Math.atan2(target.y - w.mountY, target.x - w.mountX);
+        w.aimAngle = w.attackTargetAngle;
+
+        if (def.style === 'ranged') {
+          this.fireRangedWeapon(w, def, tierMeta.dmgMult);
+        } else {
+          // 启动 3 阶段近战挥砍/突刺状态机
+          w.animState = 'anticipation';
+          w.animTimer = 0;
+          w.hitIdsThisSwing.clear();
+          w.angleHistory = [];
+        }
+      }
+
+      // 推进近战 3 阶段动画状态机
+      if (w.animState !== 'idle') {
+        this.stepMeleeStateMachine(w, def, tierMeta.dmgMult, dt);
+      }
+    }
+  }
+
+  private stepMeleeStateMachine(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+    dt: number,
+  ): void {
+    w.animTimer += dt;
+    const isThrust = def.style === 'thrust';
+    const arc = def.swingArc ?? 2.1;
+    const dir = w.swingDir;
+    const durAnticipation = 0.085;
+    const durStrike = 0.085;
+    const durRecovery = 0.16;
+
+    if (w.animState === 'anticipation') {
+      const p = Math.min(1, w.animTimer / durAnticipation);
+      const ease = p * p; // easeInQuad 蓄力拉紧
+      if (isThrust) {
+        w.renderAngle = w.attackTargetAngle;
+        w.offsetAlongAim = -15 * ease;
+      } else {
+        w.renderAngle = w.attackTargetAngle - dir * (arc * 0.55 + 0.35 * ease);
+        w.offsetAlongAim = -5 * ease;
+      }
+      if (p >= 1) {
+        w.animState = 'strike';
+        w.animTimer = 0;
+        this.onSound?.(isThrust ? 'thrust' : 'slash');
+      }
+      return;
+    }
+
+    if (w.animState === 'strike') {
+      const p = Math.min(1, w.animTimer / durStrike);
+      const ease = 1 - Math.pow(2, -9 * p); // easeOutExpo 爆发快斩
+      if (isThrust) {
+        w.renderAngle = w.attackTargetAngle;
+        w.offsetAlongAim = -15 + ease * 56;
+      } else {
+        const startA = w.attackTargetAngle - dir * (arc * 0.55 + 0.35);
+        w.renderAngle = startA + dir * ease * (arc + 0.55);
+        w.offsetAlongAim = 10 * Math.sin(p * Math.PI);
+        w.angleHistory.push(w.renderAngle);
+        if (w.angleHistory.length > 7) w.angleHistory.shift();
+      }
+
+      // 实时打击判定
+      this.checkMeleeHits(w, def, tierDmgMult);
+
+      if (p >= 1) {
+        w.animState = 'recovery';
+        w.animTimer = 0;
+      }
+      return;
+    }
+
+    if (w.animState === 'recovery') {
+      const p = Math.min(1, w.animTimer / durRecovery);
+      const ease = 1 - Math.cos(p * Math.PI * 0.5);
+      if (isThrust) {
+        w.offsetAlongAim = 41 * (1 - ease);
+        w.renderAngle = w.attackTargetAngle;
+      } else {
+        const endA = w.attackTargetAngle + dir * (arc * 0.45 + 0.2);
+        w.renderAngle = endA + (w.aimAngle - endA) * ease;
+        w.offsetAlongAim *= 1 - ease;
+        if (w.angleHistory.length > 0) w.angleHistory.shift();
+      }
+      if (p >= 1) {
+        w.animState = 'idle';
+        w.animTimer = 0;
+        w.offsetAlongAim = 0;
+        w.angleHistory = [];
+        w.swingDir = (w.swingDir * -1) as 1 | -1; // 正反手交替挥砍！
+      }
+    }
+  }
+
+  private checkMeleeHits(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+  ): void {
+    const isThrust = def.style === 'thrust';
+    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult;
+    const critChance = def.critChance + this.stats.critBonus;
+
+    for (const e of this.enemies) {
+      if (e.hp <= 0 || w.hitIdsThisSwing.has(e.id)) continue;
+
+      const dx = e.x - w.mountX;
+      const dy = e.y - w.mountY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > def.range + e.radius) continue;
+
+      const angToEnemy = Math.atan2(dy, dx);
+      let diff = angToEnemy - w.attackTargetAngle;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+
+      const hitCone = isThrust ? 0.34 : (def.swingArc ?? 2.1) * 0.58;
+      if (Math.abs(diff) <= hitCone || dist < e.radius + 22) {
+        w.hitIdsThisSwing.add(e.id);
+        const isCrit = this.rng() < critChance;
+        const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
+        this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback);
+      }
+    }
+  }
+
+  private fireRangedWeapon(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+  ): void {
+    const count = def.projectileCount ?? 1;
+    const spread = def.spreadRad ?? 0;
+    const speed = def.projectileSpeed ?? 560;
+    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult;
+    const critChance = def.critChance + this.stats.critBonus;
+
+    const muzzleX = w.mountX + Math.cos(w.attackTargetAngle) * (def.visualLength + 4);
+    const muzzleY = w.mountY + Math.sin(w.attackTargetAngle) * (def.visualLength + 4);
+
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0 : i / (count - 1) - 0.5;
+      const ang = w.attackTargetAngle + t * spread + (this.rng() - 0.5) * 0.03;
+      this.projectiles.push({
+        id: this.nextId++,
+        fromEnemy: false,
+        x: muzzleX,
+        y: muzzleY,
+        prevX: muzzleX,
+        prevY: muzzleY,
+        vx: Math.cos(ang) * speed,
+        vy: Math.sin(ang) * speed,
+        angle: ang,
+        damage: Math.round(rawDmg),
+        radius: def.id === 'shotgun' ? 4.5 : 5.5,
+        color: def.color,
+        pierceLeft: def.pierce ?? 1,
+        hitIds: new Set(),
+        lifeSec: (def.range * 1.25) / speed,
+        knockback: def.knockback,
+        critChance,
+      });
+    }
+
+    // 真实弹簧阻尼后坐力冲量 + 枪口/杖尖闪光
+    w.recoilVel = def.id === 'shotgun' ? -390 : -245;
+    w.offsetAlongAim = -5;
+    w.muzzleFlashTimer = 0.085;
+    this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
+    if (def.id === 'shotgun') {
+      this.triggerShake(0.08, 3.2);
+      this.onSound?.('shotgun');
+    } else {
+      this.onSound?.('shoot');
+    }
+  }
+
+  private updateProjectiles(dt: number): void {
+    for (let i = this.projectiles.length - 1; i >= 0; i--) {
+      const p = this.projectiles[i];
+      p.prevX = p.x;
+      p.prevY = p.y;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.lifeSec -= dt;
+
+      if (p.lifeSec <= 0 || p.x < 0 || p.x > ARENA_W || p.y < 0 || p.y > ARENA_H) {
+        this.projectiles.splice(i, 1);
+        continue;
+      }
+
+      if (p.fromEnemy) {
+        if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 16 + p.radius) {
+          this.damagePlayer(p.damage);
+          this.projectiles.splice(i, 1);
+        }
+        continue;
+      }
+
+      let consumed = false;
+      for (const e of this.enemies) {
+        if (e.hp <= 0 || p.hitIds.has(e.id)) continue;
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius + 3) {
+          p.hitIds.add(e.id);
+          const isCrit = this.rng() < p.critChance;
+          const dmg = Math.round(p.damage * (isCrit ? 2 : 1));
+          this.damageEnemy(e, dmg, isCrit, p.x - p.vx * 0.02, p.y - p.vy * 0.02, p.knockback);
+          p.pierceLeft -= 1;
+          if (p.pierceLeft <= 0) {
+            consumed = true;
+            break;
+          }
+        }
+      }
+      if (consumed) this.projectiles.splice(i, 1);
+    }
+  }
+
+  private updateEnemies(dt: number): void {
+    for (let i = this.enemies.length - 1; i >= 0; i--) {
+      const e = this.enemies[i];
+      if (e.hp <= 0) {
+        this.handleEnemyKilled(e);
+        this.enemies.splice(i, 1);
+        continue;
+      }
+
+      if (e.flashTimer > 0) e.flashTimer = Math.max(0, e.flashTimer - dt);
+      if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt * 6.5);
+      if (e.attackSwing > 0) e.attackSwing = Math.max(0, e.attackSwing - dt * 4.5);
+
+      const dx = this.playerX - e.x;
+      const dy = this.playerY - e.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      const nx = dx / dist;
+      const ny = dy / dist;
+      if (Math.abs(dx) > 4) e.facingX = dx > 0 ? 1 : -1;
+
+      // 分物种智能动作状态机
+      let moveSpeed = e.speed;
+      if (e.kind === 'wolf') {
+        e.aiTimer -= dt;
+        if (e.aiState === 'chase' && e.aiTimer <= 0 && dist < 290) {
+          e.aiState = 'charge';
+          e.aiTimer = 0.55; // 低伏红线蓄力警告
+          e.aimAngle = Math.atan2(dy, dx);
+        } else if (e.aiState === 'charge') {
+          moveSpeed = 12;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'action';
+            e.aiTimer = 0.42;
+          }
+        } else if (e.aiState === 'action') {
+          e.vx = Math.cos(e.aimAngle) * e.speed * 3.1;
+          e.vy = Math.sin(e.aimAngle) * e.speed * 3.1;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'chase';
+            e.aiTimer = 2.6 + this.rng();
+          }
+        }
+      } else if (e.kind === 'mage') {
+        e.aiTimer -= dt;
+        if (e.aiState === 'chase') {
+          moveSpeed = dist < 210 ? -e.speed * 0.4 : dist < 270 ? 0 : e.speed;
+          if (e.aiTimer <= 0 && dist < 390) {
+            e.aiState = 'charge';
+            e.aiTimer = 0.55; // 举杖蓄力发光
+            e.aimAngle = Math.atan2(dy, dx);
+          }
+        } else if (e.aiState === 'charge') {
+          moveSpeed = 0;
+          e.aimAngle = Math.atan2(dy, dx);
+          if (e.aiTimer <= 0) {
+            this.projectiles.push({
+              id: this.nextId++,
+              fromEnemy: true,
+              x: e.x + Math.cos(e.aimAngle) * 18,
+              y: e.y + Math.sin(e.aimAngle) * 18,
+              prevX: e.x,
+              prevY: e.y,
+              vx: Math.cos(e.aimAngle) * 260,
+              vy: Math.sin(e.aimAngle) * 260,
+              angle: e.aimAngle,
+              damage: e.damage,
+              radius: 6,
+              color: '#e879f9',
+              pierceLeft: 1,
+              hitIds: new Set(),
+              lifeSec: 2.6,
+              knockback: 0,
+              critChance: 0,
+            });
+            e.aiState = 'chase';
+            e.aiTimer = 2.3 + this.rng() * 0.8;
+          }
+        }
+      } else if (e.kind === 'samurai' || e.kind === 'boss') {
+        if (dist < e.radius + 48 && e.attackSwing <= 0) {
+          e.attackSwing = 1.0; // 近身举刀挥砍动画
+        }
+        if (e.isBoss) {
+          e.aiTimer -= dt;
+          if (e.aiTimer <= 0) {
+            e.aiTimer = 3.2;
+            // Boss 环形 8 向能量弹幕
+            for (let k = 0; k < 8; k++) {
+              const a = (k / 8) * Math.PI * 2 + this.elapsedSec;
+              this.projectiles.push({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 230,
+                vy: Math.sin(a) * 230,
+                angle: a,
+                damage: Math.round(e.damage * 0.7),
+                radius: 7,
+                color: '#fb7185',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 3.0,
+                knockback: 0,
+                critChance: 0,
+              });
+            }
+            this.emitRing(e.x, e.y, '#f43f5e', 90);
+          }
+        }
+      }
+
+      if (e.aiState !== 'action') {
+        e.vx = nx * moveSpeed;
+        e.vy = ny * moveSpeed;
+      }
+
+      // 叠加击退衰减
+      e.x = Math.max(24, Math.min(ARENA_W - 24, e.x + (e.vx + e.knockVx) * dt));
+      e.y = Math.max(24, Math.min(ARENA_H - 24, e.y + (e.vy + e.knockVy) * dt));
+      e.knockVx *= Math.pow(0.004, dt);
+      e.knockVy *= Math.pow(0.004, dt);
+
+      // 步态相位随速度自然推进
+      const actualSpd = Math.hypot(e.vx, e.vy);
+      e.walkPhase += (4 + actualSpd * 0.085) * dt;
+
+      // 接触玩家扣血
+      if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < e.radius + 14) {
+        this.damagePlayer(e.damage);
+      }
+    }
+
+    // 简单软分离，避免怪群重叠成一坨
+    for (let i = 0; i < this.enemies.length; i++) {
+      const a = this.enemies[i];
+      for (let j = i + 1; j < this.enemies.length; j++) {
+        const b = this.enemies[j];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const minDist = a.radius + b.radius;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 0.01 && d2 < minDist * minDist) {
+          const d = Math.sqrt(d2);
+          const push = (minDist - d) * 0.35;
+          const px = (dx / d) * push;
+          const py = (dy / d) * push;
+          a.x -= px;
+          a.y -= py;
+          b.x += px;
+          b.y += py;
+        }
+      }
+    }
+  }
+
+  private damageEnemy(
+    enemy: EnemyEntity,
+    damage: number,
+    crit: boolean,
+    fromX: number,
+    fromY: number,
+    knockback: number,
+  ): void {
+    enemy.hp -= damage;
+    enemy.flashTimer = 0.09;
+    enemy.hitSquash = 1.0;
+
+    if (!enemy.isBoss && knockback > 0) {
+      const dx = enemy.x - fromX;
+      const dy = enemy.y - fromY;
+      const d = Math.hypot(dx, dy) || 1;
+      enemy.knockVx += (dx / d) * knockback;
+      enemy.knockVy += (dy / d) * knockback;
+    }
+
+    if (crit && this.stats.lifesteal > 0) {
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.lifesteal);
+    }
+
+    this.floatingTexts.push({
+      x: enemy.x + (this.rng() - 0.5) * 14,
+      y: enemy.y - enemy.radius - 6,
+      vy: crit ? -68 : -48,
+      text: crit ? `${damage}!` : `${damage}`,
+      color: crit ? '#fde047' : '#f8fafc',
+      crit,
+      life: 0.62,
+      maxLife: 0.62,
+    });
+
+    this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 7 : 4);
+    if (crit) {
+      this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
+      this.onSound?.('crit');
+    } else {
+      this.onSound?.('hit');
+    }
+  }
+
+  private handleEnemyKilled(e: EnemyEntity): void {
+    this.totalKills += 1;
+    const def = ENEMIES[e.kind];
+    this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : 11);
+    this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : 34);
+    this.onSound?.('kill');
+
+    this.pickups.push({
+      id: this.nextId++,
+      kind: 'gold',
+      x: e.x,
+      y: e.y,
+      value: e.goldDrop,
+      magnetized: false,
+      lifeSec: 25,
+    });
+
+    if (e.isBoss || this.rng() < 0.09) {
+      this.pickups.push({
+        id: this.nextId++,
+        kind: 'heal',
+        x: e.x + 12,
+        y: e.y - 8,
+        value: e.isBoss ? 35 : 14,
+        magnetized: false,
+        lifeSec: 25,
+      });
+    }
+  }
+
+  private damagePlayer(rawDamage: number): void {
+    if (this.playerInvincibleTimer > 0 || this.phase !== 'combat') return;
+    const taken = Math.max(1, rawDamage - this.stats.armor);
+    this.playerHp = Math.max(0, this.playerHp - taken);
+    this.playerInvincibleTimer = 0.72;
+    this.playerHurtFlash = 0.22;
+    this.triggerShake(0.2, 6);
+    this.floatingTexts.push({
+      x: this.playerX,
+      y: this.playerY - 28,
+      vy: -55,
+      text: `-${taken}`,
+      color: '#fb7185',
+      crit: true,
+      life: 0.7,
+      maxLife: 0.7,
+    });
+    this.onSound?.('hurt');
+
+    if (this.playerHp <= 0) {
+      this.phase = 'defeat';
+    }
+  }
+
+  private updatePickups(dt: number): void {
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const pk = this.pickups[i];
+      pk.lifeSec -= dt;
+      if (pk.lifeSec <= 0) {
+        this.pickups.splice(i, 1);
+        continue;
+      }
+      const dx = this.playerX - pk.x;
+      const dy = this.playerY - pk.y;
+      const d = Math.hypot(dx, dy);
+      if (d < this.stats.pickupRange) pk.magnetized = true;
+      if (pk.magnetized && d > 0.1) {
+        const spd = 480;
+        pk.x += (dx / d) * spd * dt;
+        pk.y += (dy / d) * spd * dt;
+      }
+      if (d < 22) {
+        if (pk.kind === 'gold') {
+          this.gold += pk.value;
+          this.onSound?.('gold');
+        } else {
+          this.playerHp = Math.min(this.stats.maxHp, this.playerHp + pk.value);
+          this.floatingTexts.push({
+            x: this.playerX,
+            y: this.playerY - 26,
+            vy: -45,
+            text: `+${pk.value} HP`,
+            color: '#34d399',
+            crit: false,
+            life: 0.65,
+            maxLife: 0.65,
+          });
+          this.onSound?.('gold');
+        }
+        this.pickups.splice(i, 1);
+      }
+    }
+  }
+
+  private completeWave(): void {
+    // 自动吸走场上残留金币，爽快不浪费
+    for (const pk of this.pickups) {
+      if (pk.kind === 'gold') this.gold += pk.value;
+    }
+    this.pickups = [];
+    this.enemies = [];
+    this.projectiles = [];
+    this.onSound?.('wave_clear');
+
+    if (this.waveIndex >= WAVES.length - 1) {
+      this.phase = 'victory';
+      return;
+    }
+
+    this.gold += 14 + this.waveIndex * 4;
+    this.shopRerollCost = 6;
+    this.generateShopOffers();
+    this.phase = 'shop';
+  }
+
+  private updateVisualLists(dt: number): void {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.vx *= Math.pow(0.08, dt);
+      p.vy *= Math.pow(0.08, dt);
+    }
+
+    for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+      const f = this.floatingTexts[i];
+      f.life -= dt;
+      f.y += f.vy * dt;
+      if (f.life <= 0) this.floatingTexts.splice(i, 1);
+    }
+
+    for (let i = this.afterimages.length - 1; i >= 0; i--) {
+      this.afterimages[i].life -= dt;
+      if (this.afterimages[i].life <= 0) this.afterimages.splice(i, 1);
+    }
+
+    for (let i = this.slashBursts.length - 1; i >= 0; i--) {
+      this.slashBursts[i].life -= dt;
+      if (this.slashBursts[i].life <= 0) this.slashBursts.splice(i, 1);
+    }
+  }
+
+  public findNearestEnemy(x: number, y: number, maxRange: number): EnemyEntity | null {
+    let best: EnemyEntity | null = null;
+    let bestDist = maxRange;
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < bestDist) {
+        bestDist = d;
+        best = e;
+      }
+    }
+    return best;
+  }
+
+  private spawnFootstepDust(x: number, y: number): void {
+    if (this.particles.length > 260) return;
+    for (let i = 0; i < 2; i++) {
+      this.particles.push({
+        x: x + (this.rng() - 0.5) * 8,
+        y: y + (this.rng() - 0.5) * 4,
+        vx: (this.rng() - 0.5) * 32,
+        vy: -12 - this.rng() * 18,
+        size: 3 + this.rng() * 2.5,
+        color: 'rgba(148, 163, 184, 0.55)',
+        life: 0.28,
+        maxLife: 0.28,
+        shape: 'dust',
+      });
+    }
+  }
+
+  private spawnBurstParticles(x: number, y: number, color: string, count: number): void {
+    if (this.particles.length > 280) return;
+    for (let i = 0; i < count; i++) {
+      const a = this.rng() * Math.PI * 2;
+      const spd = 60 + this.rng() * 170;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        size: 2.2 + this.rng() * 3,
+        color,
+        life: 0.24 + this.rng() * 0.16,
+        maxLife: 0.4,
+        shape: 'spark',
+      });
+    }
+  }
+
+  private emitRing(x: number, y: number, color: string, maxRadius: number): void {
+    this.particles.push({
+      x,
+      y,
+      vx: 0,
+      vy: 0,
+      size: maxRadius,
+      color,
+      life: 0.28,
+      maxLife: 0.28,
+      shape: 'ring',
+    });
+  }
+
+  private triggerShake(durationSec: number, magnitude: number): void {
+    this.shakeTime = Math.max(this.shakeTime, durationSec);
+    this.shakeMagnitude = Math.max(this.shakeMagnitude, magnitude);
+  }
+}

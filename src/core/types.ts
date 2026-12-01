@@ -1,0 +1,219 @@
+/**
+ * 核心领域类型定义（纯 TypeScript，零 DOM 依赖）
+ */
+
+export type WeaponStyle = 'slash' | 'thrust' | 'ranged';
+export type WeaponTier = 1 | 2 | 3 | 4;
+export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
+
+export interface Vec2 {
+  x: number;
+  y: number;
+}
+
+export interface WeaponDef {
+  id: string;
+  name: string;
+  style: WeaponStyle;
+  color: string;
+  accentColor: string;
+  baseDamage: number;
+  cooldownSec: number;
+  range: number;
+  knockback: number;
+  critChance: number;
+  price: number;
+  /** 近战武器长度或远程武器炮身长度 */
+  visualLength: number;
+  /** 远程专属 */
+  projectileCount?: number;
+  spreadRad?: number;
+  projectileSpeed?: number;
+  pierce?: number;
+  /** 近战挥砍弧度（rad） */
+  swingArc?: number;
+  description: string;
+}
+
+export interface EquippedWeapon {
+  uid: number;
+  defId: string;
+  tier: WeaponTier;
+  cooldownTimer: number;
+  /** 当前武器世界坐标（环身挂载点） */
+  mountX: number;
+  mountY: number;
+  /** 实际瞄准角（平滑插值） */
+  aimAngle: number;
+  /** 最终渲染角（叠加蓄力/挥砍/后坐力） */
+  renderAngle: number;
+  /** 突刺或后坐力沿 aimAngle 方向的偏移（正=前刺，负=后坐） */
+  offsetAlongAim: number;
+  /** 弹簧速度（后坐力阻尼回弹） */
+  recoilVel: number;
+  /** 枪口/杖尖闪光计时 */
+  muzzleFlashTimer: number;
+  /** 3 阶段攻击动画状态机 */
+  animState: WeaponAnimState;
+  animTimer: number;
+  swingDir: 1 | -1;
+  attackTargetAngle: number;
+  hitIdsThisSwing: Set<number>;
+  /** 用于绘制丝滑多边形刀光残影（Smear）的历史角度队列 */
+  angleHistory: number[];
+}
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  icon: string;
+  price: number;
+  description: string;
+  effects: {
+    maxHp?: number;
+    damagePct?: number;
+    attackSpeedPct?: number;
+    moveSpeedPct?: number;
+    critPct?: number;
+    lifesteal?: number;
+    armor?: number;
+    pickupRangePct?: number;
+  };
+}
+
+export type EnemyKind = 'slime' | 'bat' | 'samurai' | 'wolf' | 'mage' | 'golem' | 'boss';
+
+export interface EnemyDef {
+  kind: EnemyKind;
+  name: string;
+  baseHp: number;
+  speed: number;
+  damage: number;
+  radius: number;
+  goldDrop: number;
+  color: string;
+  accent: string;
+  isBoss?: boolean;
+}
+
+export interface EnemyEntity {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  hp: number;
+  maxHp: number;
+  speed: number;
+  damage: number;
+  radius: number;
+  goldDrop: number;
+  facingX: 1 | -1;
+  walkPhase: number;
+  flashTimer: number;
+  hitSquash: number;
+  knockVx: number;
+  knockVy: number;
+  /** 技能/蓄力状态机（用于狼扑击、秘术师举杖、骨兵挥刀、Boss横扫） */
+  aiState: 'chase' | 'charge' | 'action';
+  aiTimer: number;
+  aimAngle: number;
+  attackSwing: number;
+  isBoss: boolean;
+}
+
+export interface ProjectileEntity {
+  id: number;
+  fromEnemy: boolean;
+  x: number;
+  y: number;
+  prevX: number;
+  prevY: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  damage: number;
+  radius: number;
+  color: string;
+  pierceLeft: number;
+  hitIds: Set<number>;
+  lifeSec: number;
+  knockback: number;
+  critChance: number;
+}
+
+export interface PickupEntity {
+  id: number;
+  kind: 'gold' | 'heal';
+  x: number;
+  y: number;
+  value: number;
+  magnetized: boolean;
+  lifeSec: number;
+}
+
+export interface ParticleEntity {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  size: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  shape: 'circle' | 'spark' | 'ring' | 'dust';
+}
+
+export interface FloatingTextEntity {
+  x: number;
+  y: number;
+  vy: number;
+  text: string;
+  color: string;
+  crit: boolean;
+  life: number;
+  maxLife: number;
+}
+
+export interface AfterimageEntity {
+  x: number;
+  y: number;
+  facingX: 1 | -1;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface SlashBurstEntity {
+  x: number;
+  y: number;
+  angle: number;
+  radius: number;
+  spread: number;
+  color: string;
+  life: number;
+  maxLife: number;
+}
+
+export interface ShopOffer {
+  offerId: number;
+  kind: 'weapon' | 'item';
+  defId: string;
+  tier?: WeaponTier;
+  price: number;
+  sold: boolean;
+}
+
+export type GamePhase = 'menu' | 'combat' | 'shop' | 'victory' | 'defeat';
+
+export interface PlayerStats {
+  maxHp: number;
+  damageMult: number;
+  attackSpeedMult: number;
+  moveSpeed: number;
+  critBonus: number;
+  lifesteal: number;
+  armor: number;
+  pickupRange: number;
+}

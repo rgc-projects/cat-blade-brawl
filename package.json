@@ -1,0 +1,19 @@
+{
+  "name": "cat-blade-brawl",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《猫刃突围》—— 纯代码程序化骨骼动画 × 土豆兄弟式 6 武器肉鸽动作割草小游戏（面向 TapTap）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8"
+  }
+}

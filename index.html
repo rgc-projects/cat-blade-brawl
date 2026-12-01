@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-Hans">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <title>猫刃突围 — 程序化骨骼动作割草</title>
+  </head>
+  <body>
+    <div id="stage-root">
+      <canvas id="game-canvas"></canvas>
+
+      <div id="hud-layer" class="hidden">
+        <div class="hud-top-left">
+          <div class="hp-row">
+            <span>❤️ 生命</span>
+            <span id="hud-hp-text">100/100</span>
+          </div>
+          <div class="hp-track"><div id="hud-hp-fill" class="hp-fill"></div></div>
+          <div class="stat-pills">
+            <span class="pill gold-pill">🪙 <strong id="hud-gold">0</strong></span>
+            <span class="pill">⚔️ 斩敌 <strong id="hud-kills">0</strong></span>
+          </div>
+        </div>
+
+        <div class="hud-top-center">
+          <div id="hud-wave-title" class="wave-title">第 1 波 · 夜竹初试</div>
+          <div id="hud-wave-timer" class="wave-timer">26</div>
+        </div>
+
+        <div class="hud-top-right">
+          <button id="btn-aim-mode" class="hud-btn" type="button">瞄准: 自动</button>
+          <button id="btn-mute" class="hud-btn" type="button">🔊 音效</button>
+        </div>
+
+        <div id="hud-weapons-bar" class="weapons-dock"></div>
+
+        <button id="btn-dash" class="dash-btn ready" type="button">
+          <div class="dash-top">
+            <span>⚡ 瞬步斩</span>
+            <span id="dash-cd-label">就绪 [空格 / 左键]</span>
+          </div>
+          <div class="dash-track"><div id="dash-cd-fill" class="dash-fill"></div></div>
+        </button>
+      </div>
+
+      <div id="overlay-root"></div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
