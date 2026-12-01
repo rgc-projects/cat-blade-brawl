@@ -1439,6 +1439,169 @@ body {
 }
 
 /* ============================================================================
+   Boss 血条 + 章节/无尽切换条 + 精英宝箱三选一金色祝福
+   ============================================================================ */
+.boss-hud-bar {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(440px, 68vw);
+  background: rgba(12, 8, 20, 0.88);
+  border: 1px solid rgba(244, 63, 94, 0.65);
+  clip-path: var(--cut-sm);
+  padding: 6px 12px;
+  box-shadow: 0 0 22px rgba(244, 63, 94, 0.3);
+}
+
+.boss-hud-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 900;
+  color: #fecdd3;
+  margin-bottom: 4px;
+}
+
+.boss-hud-track {
+  height: 8px;
+  background: rgba(15, 23, 42, 0.9);
+  transform: skewX(-14deg);
+  overflow: hidden;
+}
+
+.boss-hud-fill {
+  height: 100%;
+  width: 100%;
+  background: linear-gradient(90deg, #be123c, #f43f5e, #fbbf24);
+  transition: width 0.1s ease;
+}
+
+.chapter-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
+.chapter-pill {
+  background: rgba(12, 18, 36, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  clip-path: var(--cut-sm);
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: #cbd5e1;
+  transition: border-color 0.14s ease, transform 0.1s ease;
+}
+
+.chapter-pill:hover:not(:disabled) {
+  border-color: var(--cyan);
+  transform: translateY(-1px);
+}
+
+.chapter-pill.active {
+  border-color: var(--ch-color, var(--cyan));
+  background: rgba(20, 32, 62, 0.96);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.22);
+  color: #ffffff;
+}
+
+.chapter-pill:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chapter-code {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.8px;
+  color: #94a3b8;
+}
+
+.chapter-name {
+  font-size: 12.5px;
+  font-weight: 900;
+}
+
+.blessing-modal {
+  width: min(820px, 95%);
+}
+
+.blessing-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+}
+
+.blessing-card {
+  background: linear-gradient(170deg, rgba(36, 28, 14, 0.95), rgba(14, 15, 28, 0.98));
+  border: 1.5px solid rgba(251, 191, 36, 0.58);
+  clip-path: var(--cut-md);
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: #f8fafc;
+  transition: transform 0.12s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.blessing-card:hover {
+  transform: translateY(-3px);
+  border-color: #fef08a;
+  box-shadow: 0 0 24px rgba(251, 191, 36, 0.34);
+}
+
+.blessing-tag {
+  align-self: flex-start;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgba(251, 191, 36, 0.18);
+  color: var(--gold-bright);
+}
+
+.blessing-name {
+  font-size: 17px;
+  font-weight: 900;
+}
+
+.blessing-desc {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.5;
+  flex: 1;
+}
+
+.lb-panel {
+  background: rgba(10, 15, 30, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  clip-path: var(--cut-sm);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.lb-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  padding: 5px 8px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.85);
+}
+
+/* ============================================================================
    5. 移动端左手浮动虚拟摇杆 + 窄屏自适应
    ============================================================================ */
 .touch-joy-base {

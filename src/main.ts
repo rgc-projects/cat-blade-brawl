@@ -1,10 +1,11 @@
 import './styles.css';
 
-import { getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WAVES, WEAPONS } from '@core/catalog';
+import { ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPONS } from '@core/catalog';
+import { CHAPTER_LIST, CHAPTERS } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
-import { HeroId, ItemDef, WeaponTier } from '@core/types';
+import { ChapterId, HeroId, ItemDef, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
 import { DAILY_HERO_TRIAL_LIMIT, progressStore, RunUnlockResult } from '@platform/ProgressStore';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
@@ -25,6 +26,10 @@ const comboCountEl = document.getElementById('hud-combo-count')!;
 const comboBonusEl = document.getElementById('hud-combo-bonus')!;
 const waveTitle = document.getElementById('hud-wave-title')!;
 const waveTimer = document.getElementById('hud-wave-timer')!;
+const bossBar = document.getElementById('hud-boss-bar')!;
+const bossNameEl = document.getElementById('hud-boss-name')!;
+const bossHpEl = document.getElementById('hud-boss-hp')!;
+const bossFillEl = document.getElementById('hud-boss-fill')!;
 const hudSynergies = document.getElementById('hud-synergies')!;
 const weaponsBar = document.getElementById('hud-weapons-bar')!;
 const dashBtn = document.getElementById('btn-dash')!;
@@ -60,6 +65,8 @@ type LobbyTab = 'heroes' | 'talents' | 'quests';
 let lobbyTab: LobbyTab = 'heroes';
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
+let selectedChapterId: ChapterId = progressStore.getSelectedChapterId();
+let selectedEndless = false;
 let lastPhase = engine.phase;
 let runRecorded = false;
 let doubledStardustThisRun = false;
@@ -86,7 +93,7 @@ function syncMusicMode(): void {
   if (engine.phase === 'combat') {
     if (engine.paused) {
       sound.setMusicMode('silent');
-    } else if (engine.getCurrentWaveSpec().hasBoss && engine.enemies.some((e) => e.isBoss)) {
+    } else if (engine.getActiveBoss() !== null) {
       sound.setMusicMode('boss');
     } else {
       sound.setMusicMode('combat');
@@ -197,7 +204,10 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   doubledStardustThisRun = false;
   lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0 };
 
-  engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels());
+  engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels(), {
+    chapterId: selectedChapterId,
+    endless: selectedEndless && progressStore.isEndlessUnlocked(),
+  });
   joystick.reset();
   lastPhase = engine.phase;
   syncMusicMode();
@@ -279,8 +289,20 @@ function syncHud(): void {
   }
 
   const spec = engine.getCurrentWaveSpec();
-  waveTitle.textContent = `WAVE ${String(spec.wave).padStart(2, '0')}/${WAVES.length} · ${spec.title}`;
+  const totalW = engine.getTotalWavesInChapter();
+  waveTitle.textContent = engine.endlessMode
+    ? `ENDLESS W${String(spec.wave).padStart(2, '0')} · ${spec.title}`
+    : `${CHAPTERS[engine.chapterId].code} W${String(spec.wave).padStart(2, '0')}/${totalW} · ${spec.title}`;
   waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
+
+  // Boss 专属顶部大血条
+  const boss = engine.getActiveBoss();
+  bossBar.classList.toggle('hidden', !boss);
+  if (boss) {
+    bossNameEl.textContent = ENEMIES[boss.kind].name;
+    bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
+    bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+  }
 
   const hero = engine.getActiveHero();
   dashSkillTitle.innerHTML = `${ICONS.tagThunder(13)} ${hero.skill.name}`;
@@ -375,7 +397,28 @@ function renderLobbyOverlay(): void {
   const unclaimedCount = progressStore.getUnclaimedQuestCount();
   const remainingTrials = progressStore.getRemainingHeroTrials();
 
+  engine.chapterId = selectedChapterId;
   engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
+
+  const endlessUnlocked = progressStore.isEndlessUnlocked();
+  const chapterStripHtml = `
+    <div class="chapter-strip">
+      ${CHAPTER_LIST.map((ch) => {
+        const unlocked = progressStore.isChapterUnlocked(ch.id);
+        const isActive = !selectedEndless && selectedChapterId === ch.id;
+        return `
+          <button class="chapter-pill ${isActive ? 'active' : ''}" style="--ch-color:${ch.accentColor}" type="button" data-select-chapter="${ch.id}" ${unlocked ? '' : 'disabled'}>
+            <span class="chapter-code" style="color:${unlocked ? ch.accentColor : '#64748b'}">${ch.code} · ${unlocked ? '10波' : ch.unlockLabel}</span>
+            <span class="chapter-name">${unlocked ? ch.name : `${ICONS.lock(11)} ${ch.name}`}</span>
+          </button>
+        `;
+      }).join('')}
+      <button class="chapter-pill ${selectedEndless ? 'active' : ''}" style="--ch-color:#fbbf24" type="button" id="btn-select-endless" ${endlessUnlocked ? '' : 'disabled'}>
+        <span class="chapter-code" style="color:${endlessUnlocked ? '#fbbf24' : '#64748b'}">ENDLESS · ${endlessUnlocked ? `纪录 ${snap.bestEndlessWave}波` : '任意通关解锁'}</span>
+        <span class="chapter-name">${endlessUnlocked ? '∞ 无尽突围' : `${ICONS.lock(11)} 无尽突围`}</span>
+      </button>
+    </div>
+  `;
 
   const rarityCls = activeHero.rarity === '稀有' ? 'rare' : activeHero.rarity === '强力' ? 'strong' : '';
 
@@ -507,6 +550,20 @@ function renderLobbyOverlay(): void {
     })
     .join('');
 
+  const endlessLbHtml =
+    snap.endlessRecords.length > 0
+      ? snap.endlessRecords
+          .map(
+            (rec, idx) => `
+          <div class="lb-row">
+            <span><strong style="color:#fbbf24">#${idx + 1}</strong> ${rec.heroName} · ${rec.chapterName}</span>
+            <span style="font-family:var(--font-mono);color:#67e8f9;">第 ${rec.wave} 波 · ${rec.kills} 斩</span>
+          </div>
+        `,
+          )
+          .join('')
+      : `<div style="font-size:12px;color:#64748b;">暂无无尽突围记录（通关第 1 章后即可解锁无尽模式冲榜）</div>`;
+
   const mainContentHtml =
     lobbyTab === 'heroes'
       ? `
@@ -537,9 +594,10 @@ function renderLobbyOverlay(): void {
 
           <div class="lobby-right">
             <div class="roster-grid">${rosterCardsHtml}</div>
+            ${chapterStripHtml}
             <div class="launch-dock">
               <div class="launch-hint">
-                <strong style="color:#e2e8f0;">操作方式</strong> · WASD / 手机左手摇杆走位 · 空格 / 右下大招键释放主动技
+                <strong style="color:#e2e8f0;">${selectedEndless ? '∞ 无尽突围模式' : `${CHAPTERS[selectedChapterId].name} · ${CHAPTERS[selectedChapterId].subtitle}`}</strong><br/>WASD / 手机左手摇杆走位 · 空格释放主动技
               </div>
               <div class="btn-row">${ctaHtml}</div>
             </div>
@@ -556,6 +614,10 @@ function renderLobbyOverlay(): void {
         `
         : `
           <div class="quest-list">${questsHtml}</div>
+          <div class="lb-panel">
+            <div class="side-section-title" style="margin-bottom:2px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
+            ${endlessLbHtml}
+          </div>
           <div class="launch-dock">
             <div class="launch-hint">每日悬赏按自然日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
             <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
@@ -574,13 +636,13 @@ function renderLobbyOverlay(): void {
           <button class="nav-tab ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(14)} 英雄出战</button>
           <button class="nav-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(14)} 星魂天赋</button>
           <button class="nav-tab ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
-            ${ICONS.scroll(14)} 每日悬赏${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
+            ${ICONS.scroll(14)} 悬赏与榜单${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
           </button>
         </div>
 
         <div class="topbar-right">
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
-          <span class="pill gold-pill">${ICONS.crown(14)} 最高 ${snap.bestWave}/${WAVES.length} 波</span>
+          <span class="pill gold-pill">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
         </div>
       </div>
 
@@ -640,6 +702,24 @@ function renderLobbyOverlay(): void {
     });
   });
 
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-select-chapter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.dataset.selectChapter as ChapterId;
+      if (progressStore.selectChapter(cid)) {
+        selectedChapterId = cid;
+        selectedEndless = false;
+        renderLobbyOverlay();
+      }
+    });
+  });
+
+  document.getElementById('btn-select-endless')?.addEventListener('click', () => {
+    if (progressStore.isEndlessUnlocked()) {
+      selectedEndless = true;
+      renderLobbyOverlay();
+    }
+  });
+
   document.getElementById('btn-start-run')?.addEventListener('click', () => {
     launchRunWith(inspectedHeroId, inspectedSkinId);
   });
@@ -680,7 +760,7 @@ function renderLobbyOverlay(): void {
 
 // ===== 2. 全舞台《土豆兄弟》× 赛博军械库商店 =====
 function renderShopOverlay(): void {
-  const nextWave = WAVES[engine.waveIndex + 1];
+  const nextWaveNum = engine.waveIndex + 2;
 
   // 4 张切角稀有度商品卡（带武器实绘 Canvas + 前置绿红数值 + 右上角单图标锁定）
   const cardsHtml = engine.shopOffers
@@ -867,7 +947,7 @@ function renderShopOverlay(): void {
           </div>
 
           <button id="btn-next-wave" class="btn btn-primary" style="width:100%;padding:13px 16px;font-size:15px;">
-            进入第 ${nextWave?.wave ?? engine.waveIndex + 2} 波 ${ICONS.arrowRight(15)}
+            进入第 ${nextWaveNum} 波 ${ICONS.arrowRight(15)}
           </button>
         </div>
       </div>
@@ -915,7 +995,60 @@ function renderShopOverlay(): void {
   });
 }
 
-// ===== 3. 暂停 DPS 面板 =====
+// ===== 3. 精英宝箱三选一金色祝福弹窗 =====
+function renderBlessingOverlay(): void {
+  const canExtraAd =
+    engine.blessingExtraAdsUsed < 2 && engine.pendingBlessings.length > engine.blessingPicksRemaining;
+  const cardsHtml = engine.pendingBlessings
+    .map(
+      (b) => `
+      <button class="blessing-card" type="button" data-pick-blessing="${b.id}" style="border-color:${b.color}">
+        <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}</span>
+        <div class="blessing-name" style="color:${b.color}">${b.name}</div>
+        <div class="blessing-desc">${b.description}</div>
+        <div style="font-size:11.5px;font-weight:800;color:#fef08a;">点击激活此祝福 →</div>
+      </button>
+    `,
+    )
+    .join('');
+
+  overlayRoot.innerHTML = `
+    <div class="modal-card blessing-modal">
+      <div class="topbar" style="padding-bottom:8px;">
+        <div>
+          <div class="brand-title" style="font-size:24px;">星辰宝箱 · 金色祝福</div>
+          <div class="brand-code">ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项</div>
+        </div>
+        ${
+          canExtraAd
+            ? `<button id="btn-blessing-ad" class="btn btn-ad">${ICONS.play(12)} 看广告：三选二全拿！</button>`
+            : ''
+        }
+      </div>
+      <div class="blessing-grid">${cardsHtml}</div>
+    </div>
+  `;
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-blessing]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (engine.chooseBlessing(btn.dataset.pickBlessing!)) {
+        lastPhase = engine.phase;
+        syncMusicMode();
+        renderOverlay();
+        syncHud();
+      }
+    });
+  });
+
+  document.getElementById('btn-blessing-ad')?.addEventListener('click', async () => {
+    const ok = await adManager.showRewardedVideo('blessing_extra');
+    if (ok && engine.grantExtraBlessingPickWithAd()) {
+      renderBlessingOverlay();
+    }
+  });
+}
+
+// ===== 4. 暂停 DPS 面板 =====
 function renderPauseOverlay(): void {
   const dpsList = engine.getDamageBreakdown();
   const activeSyns = engine.getSynergyStates().filter((s) => s.count > 0);
@@ -1016,6 +1149,11 @@ function renderOverlay(): void {
     return;
   }
 
+  if (engine.phase === 'blessing') {
+    renderBlessingOverlay();
+    return;
+  }
+
   // victory or defeat
   const isWin = engine.phase === 'victory';
   if (!runRecorded) {
@@ -1025,6 +1163,11 @@ function renderOverlay(): void {
       engine.waveIndex + 1,
       isWin,
       engine.maxCombo,
+      {
+        chapterId: engine.chapterId,
+        endless: engine.endlessMode,
+        heroName: engine.getActiveHero().name,
+      },
     );
   }
   const snap = progressStore.getSnapshot();
@@ -1034,12 +1177,13 @@ function renderOverlay(): void {
   ];
   const mvp = engine.getDamageBreakdown()[0];
   const earnedDust = lastRunUnlocks.stardustEarned;
+  const chapterName = CHAPTERS[engine.chapterId].name;
 
   overlayRoot.innerHTML = `
     <div class="modal-card" style="text-align:center;">
-      <div class="brand-title" style="font-size:32px;">${isWin ? '突围成功' : '力竭倒下'}</div>
+      <div class="brand-title" style="font-size:32px;">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
       <div style="font-size:13px;color:#94a3b8;">
-        ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}/${WAVES.length} 波 · 斩敌 ${engine.totalKills} 只 · 最高连斩 ${engine.maxCombo}
+        ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波 · 斩敌 ${engine.totalKills} 只 · 最高连斩 ${engine.maxCombo}
       </div>
       ${
         mvp && mvp.damage > 0

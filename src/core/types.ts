@@ -204,7 +204,60 @@ export interface ItemDef {
   };
 }
 
-export type EnemyKind = 'slime' | 'bat' | 'samurai' | 'wolf' | 'mage' | 'golem' | 'boss';
+export type EnemyKind =
+  | 'slime'
+  | 'bat'
+  | 'samurai'
+  | 'wolf'
+  | 'mage'
+  | 'golem'
+  | 'parasol'
+  | 'lantern'
+  | 'turret'
+  | 'splitter'
+  | 'boss'
+  | 'boss_samurai'
+  | 'boss_fox'
+  | 'boss_catgod';
+
+export type ChapterId = 'bamboo' | 'shrine' | 'void';
+
+export interface BlessingDef {
+  id: string;
+  name: string;
+  tag: string;
+  color: string;
+  description: string;
+  effects: {
+    maxHp?: number;
+    damagePct?: number;
+    attackSpeedPct?: number;
+    moveSpeedPct?: number;
+    critPct?: number;
+    lifesteal?: number;
+    armor?: number;
+    dodgePct?: number;
+    skillCdPct?: number;
+    pickupRangePct?: number;
+    goldBonusPct?: number;
+    bonusPierce?: number;
+    burnOnCrit?: boolean;
+    healOnSkill?: number;
+    healOnGold?: boolean;
+  };
+}
+
+export interface HazardZoneEntity {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  delaySec: number;
+  maxDelaySec: number;
+  damage: number;
+  color: string;
+  detonated: boolean;
+}
 
 export interface EnemyDef {
   kind: EnemyKind;
@@ -244,6 +297,7 @@ export interface EnemyEntity {
   aimAngle: number;
   attackSwing: number;
   isBoss: boolean;
+  isElite?: boolean;
 }
 
 export interface ProjectileEntity {
@@ -279,7 +333,7 @@ export interface LightningBoltEntity {
 
 export interface PickupEntity {
   id: number;
-  kind: 'gold' | 'heal';
+  kind: 'gold' | 'heal' | 'chest';
   x: number;
   y: number;
   value: number;
@@ -340,7 +394,7 @@ export interface ShopOffer {
   locked: boolean;
 }
 
-export type GamePhase = 'menu' | 'combat' | 'shop' | 'victory' | 'defeat';
+export type GamePhase = 'menu' | 'combat' | 'shop' | 'blessing' | 'victory' | 'defeat';
 
 export interface PlayerStats {
   maxHp: number;
@@ -356,4 +410,7 @@ export interface PlayerStats {
   goldBonusPct: number;
   bonusPierce: number;
   waveBonusGold: number;
+  burnOnCrit: boolean;
+  healOnSkill: number;
+  healOnGold: boolean;
 }

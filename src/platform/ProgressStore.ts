@@ -1,3 +1,4 @@
+import { CHAPTERS } from '@core/chapters';
 import { HERO_LIST, HERO_SKINS, HEROES, SKIN_BY_ID } from '@core/heroes';
 import {
   calculateRunStardust,
@@ -9,7 +10,15 @@ import {
   TalentLevels,
   TALENTS,
 } from '@core/meta';
-import { HeroId, UnlockRule } from '@core/types';
+import { ChapterId, HeroId, UnlockRule } from '@core/types';
+
+export interface EndlessRecord {
+  heroName: string;
+  chapterName: string;
+  wave: number;
+  kills: number;
+  dateKey: string;
+}
 
 export interface StorageBackend {
   getItem(key: string): string | null;
@@ -40,6 +49,10 @@ export interface ProgressSnapshot {
   stardust: number;
   talents: TalentLevels;
   daily: DailyProgressState;
+  selectedChapterId: ChapterId;
+  clearedChapters: ChapterId[];
+  bestEndlessWave: number;
+  endlessRecords: EndlessRecord[];
 }
 
 export interface UnlockProgressInfo {
@@ -156,6 +169,10 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     stardust: 0,
     talents: {},
     daily: createFreshDaily(dateKey),
+    selectedChapterId: 'bamboo',
+    clearedChapters: [],
+    bestEndlessWave: 0,
+    endlessRecords: [],
   };
 }
 
@@ -240,8 +257,19 @@ export class ProgressStore {
             }
           : createFreshDaily(today);
 
+      const clearedChapters: ChapterId[] = Array.isArray(parsed.clearedChapters)
+        ? parsed.clearedChapters.filter((c): c is ChapterId => c in CHAPTERS)
+        : [];
+      const selectedChapterId: ChapterId =
+        parsed.selectedChapterId && parsed.selectedChapterId in CHAPTERS
+          ? parsed.selectedChapterId
+          : 'bamboo';
+      const endlessRecords: EndlessRecord[] = Array.isArray(parsed.endlessRecords)
+        ? parsed.endlessRecords.slice(0, 8)
+        : [];
+
       return {
-        version: 2,
+        version: 3,
         selectedHeroId,
         selectedSkinByHero,
         unlockedHeroIds: Array.from(unlockedHeroes),
@@ -254,6 +282,10 @@ export class ProgressStore {
         stardust: Math.max(0, Math.floor(Number(parsed.stardust) || 0)),
         talents,
         daily,
+        selectedChapterId,
+        clearedChapters,
+        bestEndlessWave: Math.max(0, Number(parsed.bestEndlessWave) || 0),
+        endlessRecords,
       };
     } catch {
       return base;
@@ -302,6 +334,29 @@ export class ProgressStore {
     const skin = SKIN_BY_ID[skinId];
     if (!skin || skin.heroId !== heroId || !this.isSkinUnlocked(skinId)) return false;
     this.data.selectedSkinByHero[heroId] = skinId;
+    this.save();
+    return true;
+  }
+
+  // ===== 3 大章节解锁 & 无尽模式排行榜 =====
+
+  public isChapterUnlocked(chapterId: ChapterId): boolean {
+    const req = CHAPTERS[chapterId].unlockRequirement;
+    if (!req) return true;
+    return this.data.clearedChapters.includes(req);
+  }
+
+  public isEndlessUnlocked(): boolean {
+    return this.data.clearedChapters.length > 0 || this.data.totalClears > 0;
+  }
+
+  public getSelectedChapterId(): ChapterId {
+    return this.isChapterUnlocked(this.data.selectedChapterId) ? this.data.selectedChapterId : 'bamboo';
+  }
+
+  public selectChapter(chapterId: ChapterId): boolean {
+    if (!this.isChapterUnlocked(chapterId)) return false;
+    this.data.selectedChapterId = chapterId;
     this.save();
     return true;
   }
@@ -492,6 +547,7 @@ export class ProgressStore {
     waveReached: number,
     cleared: boolean,
     maxCombo = 0,
+    runMeta?: { chapterId?: ChapterId; endless?: boolean; heroName?: string },
   ): RunUnlockResult {
     this.ensureToday();
     const kills = Math.max(0, Math.floor(killsThisRun));
@@ -500,7 +556,26 @@ export class ProgressStore {
 
     this.data.totalKills += kills;
     this.data.bestWave = Math.max(this.data.bestWave, wave);
-    if (cleared) this.data.totalClears += 1;
+    if (cleared) {
+      this.data.totalClears += 1;
+      const cid = runMeta?.chapterId ?? 'bamboo';
+      if (!this.data.clearedChapters.includes(cid)) {
+        this.data.clearedChapters.push(cid);
+      }
+    }
+
+    if (runMeta?.endless) {
+      this.data.bestEndlessWave = Math.max(this.data.bestEndlessWave, wave);
+      this.data.endlessRecords.push({
+        heroName: runMeta.heroName ?? '星刃猫侠',
+        chapterName: CHAPTERS[runMeta.chapterId ?? 'bamboo'].name,
+        wave,
+        kills,
+        dateKey: this.data.daily.dateKey,
+      });
+      this.data.endlessRecords.sort((a, b) => b.wave - a.wave || b.kills - a.kills);
+      this.data.endlessRecords = this.data.endlessRecords.slice(0, 6);
+    }
 
     this.data.daily.killsToday += kills;
     this.data.daily.bestWaveToday = Math.max(this.data.daily.bestWaveToday, wave);

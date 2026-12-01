@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
+import { BLESSINGS, CHAPTER_LIST, getWaveSpecForRun } from '@core/chapters';
 import { GameEngine } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
@@ -340,5 +341,80 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     day = '2026-12-02';
     expect(store.getRemainingHeroTrials()).toBe(2);
     expect(store.getDailyQuestStates().every((q) => q.current === 0 && !q.claimed)).toBe(true);
+  });
+});
+
+describe('Milestone 3: 3 Chapters, New Enemies/Bosses, Elite Blessings & Endless Mode', () => {
+  it('defines 3 chapters of 10 waves each, 9 golden blessings, and dynamic endless waves past wave 10', () => {
+    expect(CHAPTER_LIST).toHaveLength(3);
+    expect(BLESSINGS).toHaveLength(9);
+    for (const ch of CHAPTER_LIST) {
+      expect(ch.waves).toHaveLength(10);
+      expect(ch.waves[9].bossKind).toBe(ch.bossKind);
+    }
+    const w15 = getWaveSpecForRun('bamboo', 14, true);
+    expect(w15.wave).toBe(15);
+    expect(w15.bossKind).toBeTruthy();
+
+    // 确认无尽模式通过第 10 波后进入黑市而非直接胜利
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    engine.startWave(9);
+    engine.enemies = [];
+    engine.waveTimeLeft = 0.01;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('shop');
+  });
+
+  it('drops treasure chest from elite kill, triggers 3-choose-1 blessing + ad 2-pick, and splits data splitter', () => {
+    const engine = new GameEngine(() => 0.3);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    engine.enemies = [];
+
+    // 分裂数据体死亡时分裂出 2 只小史莱姆
+    const sp = engine.spawnEnemyAt('splitter', engine.playerX + 120, engine.playerY, false);
+    sp.hp = 0;
+    engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.enemies.filter((e) => e.kind === 'slime')).toHaveLength(2);
+
+    // 金冠精英死亡掉落宝箱 -> 拾取后弹出三选一金色祝福 -> 广告三选二全拿
+    const elite = engine.spawnEnemyAt('samurai', engine.playerX + 12, engine.playerY, true);
+    elite.hp = 0;
+    engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('blessing');
+    expect(engine.pendingBlessings).toHaveLength(3);
+
+    expect(engine.grantExtraBlessingPickWithAd()).toBe(true);
+    expect(engine.blessingPicksRemaining).toBe(2);
+    const firstId = engine.pendingBlessings[0].id;
+    const secondId = engine.pendingBlessings[1].id;
+    expect(engine.chooseBlessing(firstId)).toBe(true);
+    expect(engine.phase).toBe('blessing');
+    expect(engine.chooseBlessing(secondId)).toBe(true);
+    expect(engine.phase).toBe('combat');
+    expect(engine.ownedBlessings).toContain(firstId);
+    expect(engine.ownedBlessings).toContain(secondId);
+  });
+
+  it('unlocks Chapter 2 and Endless Mode on Chapter 1 clear and records endless leaderboard', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-01');
+    expect(store.isChapterUnlocked('bamboo')).toBe(true);
+    expect(store.isChapterUnlocked('shrine')).toBe(false);
+    expect(store.isEndlessUnlocked()).toBe(false);
+
+    store.recordRunResult(180, 10, true, 40, { chapterId: 'bamboo', endless: false, heroName: '星刃猫侠' });
+    expect(store.isChapterUnlocked('shrine')).toBe(true);
+    expect(store.isEndlessUnlocked()).toBe(true);
+
+    store.recordRunResult(260, 14, false, 52, { chapterId: 'bamboo', endless: true, heroName: '赤焰狐忍' });
+    expect(store.getSnapshot().bestEndlessWave).toBe(14);
+    expect(store.getSnapshot().endlessRecords[0].wave).toBe(14);
   });
 });

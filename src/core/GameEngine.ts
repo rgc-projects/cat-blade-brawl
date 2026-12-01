@@ -4,21 +4,24 @@ import {
   ITEMS,
   SYNERGY_LIST,
   TIER_META,
-  WAVES,
   WEAPON_LIST,
   WEAPONS,
 } from './catalog';
+import { BLESSINGS, CHAPTERS, ChapterWaveSpec, getWaveSpecForRun } from './chapters';
 import { HEROES, resolveHeroSkin } from './heroes';
 import { lerpAngle, PhysicsChain } from './ik';
 import { TalentLevels, TALENTS } from './meta';
 import {
   ActiveSynergyState,
   AfterimageEntity,
+  BlessingDef,
+  ChapterId,
   EnemyEntity,
   EnemyKind,
   EquippedWeapon,
   FloatingTextEntity,
   GamePhase,
+  HazardZoneEntity,
   HeroDef,
   HeroId,
   HeroSkinDef,
@@ -67,6 +70,8 @@ export interface InputState {
 export class GameEngine {
   public phase: GamePhase = 'menu';
   public paused = false;
+  public chapterId: ChapterId = 'bamboo';
+  public endlessMode = false;
   public waveIndex = 0;
   public waveTimeLeft = 0;
   public totalKills = 0;
@@ -76,6 +81,10 @@ export class GameEngine {
   public comboTimer = 0;
   public maxCombo = 0;
   public skillDamageDealt = 0;
+  public ownedBlessings: string[] = [];
+  public pendingBlessings: BlessingDef[] = [];
+  public blessingPicksRemaining = 0;
+  public blessingExtraAdsUsed = 0;
 
   public activeHeroId: HeroId = 'star_cat';
   public activeSkinId: string = HEROES.star_cat.defaultSkinId;
@@ -116,6 +125,7 @@ export class GameEngine {
   public afterimages: AfterimageEntity[] = [];
   public slashBursts: SlashBurstEntity[] = [];
   public lightningBolts: LightningBoltEntity[] = [];
+  public hazards: HazardZoneEntity[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
@@ -134,6 +144,7 @@ export class GameEngine {
   private spawnTimer = 0;
   private nextId = 1;
   private dashTrailAccum = 0;
+  private eliteSpawnedThisWave = false;
 
   constructor(private readonly rng: () => number = Math.random) {}
 
@@ -152,6 +163,9 @@ export class GameEngine {
       goldBonusPct: 0,
       bonusPierce: 0,
       waveBonusGold: 0,
+      burnOnCrit: false,
+      healOnSkill: 0,
+      healOnGold: false,
     };
   }
 
@@ -300,11 +314,14 @@ export class GameEngine {
     heroId: HeroId = this.activeHeroId,
     skinId: string = this.activeSkinId,
     talents: TalentLevels = {},
+    opts: { chapterId?: ChapterId; endless?: boolean } = {},
   ): void {
     const hero = HEROES[heroId];
     const skin = resolveHeroSkin(heroId, skinId);
     this.activeHeroId = hero.id;
     this.activeSkinId = skin.id;
+    this.chapterId = opts.chapterId ?? 'bamboo';
+    this.endlessMode = Boolean(opts.endless);
     this.dashMaxCooldown = hero.skill.cooldownSec;
 
     this.stats = this.createDefaultStats();
@@ -312,6 +329,10 @@ export class GameEngine {
     this.applyTalentBonuses(talents);
 
     this.ownedItems = [];
+    this.ownedBlessings = [];
+    this.pendingBlessings = [];
+    this.blessingPicksRemaining = 0;
+    this.blessingExtraAdsUsed = 0;
     this.weapons = [];
     this.shopOffers = [];
     this.gold = 12 + (talents.fortune ?? 0) * TALENTS.fortune.perLevelValue;
@@ -354,13 +375,15 @@ export class GameEngine {
   }
 
   public startWave(index: number): void {
-    this.waveIndex = Math.min(index, WAVES.length - 1);
-    const spec = WAVES[this.waveIndex];
+    const ch = CHAPTERS[this.chapterId];
+    this.waveIndex = this.endlessMode ? index : Math.min(index, ch.waves.length - 1);
+    const spec = this.getCurrentWaveSpec();
     this.phase = 'combat';
     this.waveTimeLeft = spec.durationSec;
     this.spawnTimer = 0.25;
     this.hitstopTimer = 0;
     this.dashCooldown = 0;
+    this.eliteSpawnedThisWave = false;
 
     this.playerX = ARENA_W / 2;
     this.playerY = ARENA_H / 2;
@@ -378,6 +401,7 @@ export class GameEngine {
     this.afterimages = [];
     this.slashBursts = [];
     this.lightningBolts = [];
+    this.hazards = [];
     this.paused = false;
 
     for (const w of this.weapons) {
@@ -395,13 +419,73 @@ export class GameEngine {
       const ang = (i / 5) * Math.PI * 2 + 0.4;
       this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 280, this.playerY + Math.sin(ang) * 230);
     }
-    if (spec.hasBoss) {
-      this.spawnEnemyAt('boss', this.playerX, this.playerY - 310);
+    if (spec.bossKind) {
+      this.spawnEnemyAt(spec.bossKind, this.playerX, this.playerY - 310);
     }
   }
 
-  public getCurrentWaveSpec() {
-    return WAVES[this.waveIndex] ?? WAVES[WAVES.length - 1];
+  public getCurrentWaveSpec(): ChapterWaveSpec {
+    return getWaveSpecForRun(this.chapterId, this.waveIndex, this.endlessMode);
+  }
+
+  public getTotalWavesInChapter(): number {
+    return CHAPTERS[this.chapterId].waves.length;
+  }
+
+  public getActiveBoss(): EnemyEntity | null {
+    return this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
+  }
+
+  /** 打开精英宝箱三选一金色祝福 */
+  public openBlessingSelection(): void {
+    const available = BLESSINGS.filter((b) => !this.ownedBlessings.includes(b.id));
+    const pool = available.length >= 3 ? [...available] : [...BLESSINGS];
+    const picks: BlessingDef[] = [];
+    for (let i = 0; i < 3 && pool.length > 0; i++) {
+      const idx = Math.floor(this.rng() * pool.length);
+      picks.push(pool.splice(idx, 1)[0]);
+    }
+    this.pendingBlessings = picks;
+    this.blessingPicksRemaining = 1;
+    this.phase = 'blessing';
+    this.onSound?.('merge');
+  }
+
+  public chooseBlessing(blessingId: string): boolean {
+    if (this.phase !== 'blessing') return false;
+    const idx = this.pendingBlessings.findIndex((b) => b.id === blessingId);
+    if (idx < 0) return false;
+    const chosen = this.pendingBlessings.splice(idx, 1)[0];
+    this.ownedBlessings.push(chosen.id);
+    this.applyBlessingEffects(chosen);
+    this.blessingPicksRemaining -= 1;
+    this.onSound?.('buy');
+
+    if (this.blessingPicksRemaining <= 0 || this.pendingBlessings.length === 0) {
+      this.pendingBlessings = [];
+      this.blessingPicksRemaining = 0;
+      this.phase = 'combat';
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.9);
+    }
+    return true;
+  }
+
+  /** 看广告「三选二全拿」（每局最多 2 次） */
+  public grantExtraBlessingPickWithAd(): boolean {
+    if (this.phase !== 'blessing' || this.blessingExtraAdsUsed >= 2) return false;
+    if (this.pendingBlessings.length <= this.blessingPicksRemaining) return false;
+    this.blessingExtraAdsUsed += 1;
+    this.blessingPicksRemaining += 1;
+    this.onSound?.('merge');
+    return true;
+  }
+
+  private applyBlessingEffects(b: BlessingDef): void {
+    const eff = b.effects;
+    this.applyItemEffects(eff);
+    if (eff.burnOnCrit) this.stats.burnOnCrit = true;
+    if (eff.healOnSkill) this.stats.healOnSkill += eff.healOnSkill;
+    if (eff.healOnGold) this.stats.healOnGold = true;
   }
 
   /**
@@ -654,6 +738,19 @@ export class GameEngine {
     if (Math.abs(dx) > 0.05) this.playerFacingX = dx > 0 ? 1 : -1;
 
     this.dashCooldown = this.getEffectiveSkillCooldown();
+    if (this.stats.healOnSkill > 0) {
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.healOnSkill);
+      this.floatingTexts.push({
+        x: this.playerX,
+        y: this.playerY - 30,
+        vy: -42,
+        text: `+${this.stats.healOnSkill} HP`,
+        color: '#34d399',
+        crit: false,
+        life: 0.65,
+        maxLife: 0.65,
+      });
+    }
     // 6 灵能羁绊质变：释放主动技瞬间重置全部灵能武器冷却！
     if (arcaneLv >= 6) {
       for (const w of this.weapons) {
@@ -882,17 +979,18 @@ export class GameEngine {
     // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
     this.updateWeapons(dt, input);
 
-    // 4. 更新弹道、敌人 AI、拾取物与粒子
+    // 4. 更新弹道、地面预警区、敌人 AI、拾取物与粒子
     this.updateProjectiles(dt);
+    this.updateHazards(dt);
     this.updateEnemies(dt);
     this.updatePickups(dt);
     this.updateVisualLists(dt);
 
-    // 5. 波次结算判定
+    // 5. 波次结算判定（有 Boss 时需击败 Boss 才过波）
     this.waveTimeLeft = Math.max(0, this.waveTimeLeft - dt);
     const spec = this.getCurrentWaveSpec();
-    const bossAlive = spec.hasBoss && this.enemies.some((e) => e.isBoss);
-    if (this.waveTimeLeft <= 0 && !bossAlive) {
+    const bossAlive = Boolean(spec.bossKind) && this.enemies.some((e) => e.isBoss);
+    if (this.waveTimeLeft <= 0 && !bossAlive && this.phase === 'combat') {
       this.completeWave();
     }
   }
@@ -979,6 +1077,26 @@ export class GameEngine {
     const spec = this.getCurrentWaveSpec();
     if (this.waveTimeLeft <= 1.5) return;
 
+    // 精英波次中段刷新一只头顶金冠的精英宝箱怪
+    if (spec.hasElite && !this.eliteSpawnedThisWave && this.waveTimeLeft <= spec.durationSec * 0.72) {
+      this.eliteSpawnedThisWave = true;
+      const eliteKind = spec.pool[spec.pool.length - 1] ?? 'samurai';
+      const ang = this.rng() * Math.PI * 2;
+      const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
+      const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
+      this.spawnEnemyAt(eliteKind, sx, sy, true);
+      this.floatingTexts.push({
+        x: sx,
+        y: sy - 32,
+        vy: -30,
+        text: '★ 金冠精英登场!',
+        color: '#fde047',
+        crit: true,
+        life: 1.4,
+        maxLife: 1.4,
+      });
+    }
+
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.enemies.length < spec.maxAlive) {
       this.spawnTimer = spec.spawnIntervalSec * (0.85 + this.rng() * 0.3);
@@ -987,14 +1105,19 @@ export class GameEngine {
       const dist = 420 + this.rng() * 140;
       const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
       const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
-      this.spawnEnemyAt(kind, sx, sy);
+      this.spawnEnemyAt(kind, sx, sy, false);
     }
   }
 
-  public spawnEnemyAt(kind: EnemyKind, x: number, y: number): EnemyEntity {
+  public spawnEnemyAt(kind: EnemyKind, x: number, y: number, isElite = false): EnemyEntity {
     const def = ENEMIES[kind];
-    const hpScale = 1 + this.waveIndex * 0.24;
-    const dmgScale = 1 + this.waveIndex * 0.1;
+    const ch = CHAPTERS[this.chapterId];
+    const endlessExtra =
+      this.endlessMode && this.waveIndex >= ch.waves.length
+        ? Math.pow(1.16, this.waveIndex - ch.waves.length + 1)
+        : 1;
+    const hpScale = (1 + this.waveIndex * 0.22) * ch.hpMult * endlessExtra * (isElite ? 3.2 : 1);
+    const dmgScale = (1 + this.waveIndex * 0.09) * ch.dmgMult * (isElite ? 1.25 : 1);
     const maxHp = Math.round(def.baseHp * hpScale);
 
     const enemy: EnemyEntity = {
@@ -1006,10 +1129,10 @@ export class GameEngine {
       vy: 0,
       hp: maxHp,
       maxHp,
-      speed: def.speed * (1 + this.waveIndex * 0.025),
+      speed: def.speed * (1 + this.waveIndex * 0.022) * (isElite ? 1.08 : 1),
       damage: Math.round(def.damage * dmgScale),
-      radius: def.radius,
-      goldDrop: def.goldDrop,
+      radius: Math.round(def.radius * (isElite ? 1.32 : 1)),
+      goldDrop: Math.round(def.goldDrop * (isElite ? 3 : 1)),
       facingX: x >= this.playerX ? -1 : 1,
       walkPhase: this.rng() * Math.PI * 2,
       flashTimer: 0,
@@ -1021,9 +1144,39 @@ export class GameEngine {
       aimAngle: 0,
       attackSwing: 0,
       isBoss: Boolean(def.isBoss),
+      isElite,
     };
     this.enemies.push(enemy);
     return enemy;
+  }
+
+  private spawnHazard(x: number, y: number, radius: number, delaySec: number, damage: number, color: string): void {
+    this.hazards.push({
+      id: this.nextId++,
+      x: Math.max(48, Math.min(ARENA_W - 48, x)),
+      y: Math.max(48, Math.min(ARENA_H - 48, y)),
+      radius,
+      delaySec,
+      maxDelaySec: delaySec,
+      damage,
+      color,
+      detonated: false,
+    });
+  }
+
+  private updateHazards(dt: number): void {
+    for (let i = this.hazards.length - 1; i >= 0; i--) {
+      const h = this.hazards[i];
+      h.delaySec -= dt;
+      if (h.delaySec <= 0) {
+        this.emitRing(h.x, h.y, h.color, h.radius);
+        this.spawnBurstParticles(h.x, h.y, h.color, 14);
+        if (Math.hypot(this.playerX - h.x, this.playerY - h.y) <= h.radius + 10) {
+          this.damagePlayer(h.damage);
+        }
+        this.hazards.splice(i, 1);
+      }
+    }
   }
 
   private getWeaponSlotOffset(index: number, total: number): Vec2 {
@@ -1474,15 +1627,219 @@ export class GameEngine {
             e.aiTimer = 2.3 + this.rng() * 0.8;
           }
         }
-      } else if (e.kind === 'samurai' || e.kind === 'boss') {
+      } else if (e.kind === 'parasol') {
+        // 纸伞妖灵：周期撑开红伞护盾（aiState='action' 时正面减伤 65% 且加速滑行）
+        e.aiTimer -= dt;
+        if (e.aiState === 'chase' && e.aiTimer <= 0) {
+          e.aiState = 'action';
+          e.aiTimer = 1.65;
+          e.aimAngle = Math.atan2(dy, dx);
+        } else if (e.aiState === 'action') {
+          e.vx = nx * e.speed * 1.25;
+          e.vy = ny * e.speed * 1.25;
+          if (e.aiTimer <= 0) {
+            e.aiState = 'chase';
+            e.aiTimer = 2.4;
+          }
+        }
+      } else if (e.kind === 'lantern') {
+        // 鬼火自爆灯：靠近主角进入 0.9s 红圈蓄力，随后剧烈自爆！
+        if (e.aiState === 'chase' && dist < 118) {
+          e.aiState = 'charge';
+          e.aiTimer = 0.85;
+          this.spawnHazard(e.x, e.y, 78, 0.85, Math.round(e.damage * 1.25), '#fb923c');
+        } else if (e.aiState === 'charge') {
+          moveSpeed = 16;
+          e.aiTimer -= dt;
+          if (e.aiTimer <= 0) {
+            e.hp = 0; // 自爆消失（由 hazard 完成伤害）
+            this.enemies.splice(i, 1);
+            continue;
+          }
+        }
+      } else if (e.kind === 'turret') {
+        // 脉冲激光塔：锁定红线蓄力后发射高速三连激光弹
+        e.aiTimer -= dt;
+        if (e.aiState === 'chase') {
+          moveSpeed = dist < 240 ? -e.speed * 0.35 : dist < 330 ? 0 : e.speed;
+          if (e.aiTimer <= 0 && dist < 430) {
+            e.aiState = 'charge';
+            e.aiTimer = 0.72;
+            e.aimAngle = Math.atan2(dy, dx);
+          }
+        } else if (e.aiState === 'charge') {
+          moveSpeed = 0;
+          if (e.aiTimer <= 0) {
+            for (const offset of [-0.14, 0, 0.14]) {
+              const a = e.aimAngle + offset;
+              this.projectiles.push({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x + Math.cos(a) * 18,
+                y: e.y + Math.sin(a) * 18,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 340,
+                vy: Math.sin(a) * 340,
+                angle: a,
+                damage: e.damage,
+                radius: 5.5,
+                color: '#f43f5e',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.2,
+                knockback: 0,
+                critChance: 0,
+                shape: 'beam',
+              });
+            }
+            e.aiState = 'chase';
+            e.aiTimer = 2.6;
+          }
+        }
+      } else if (e.kind === 'samurai' || e.isBoss) {
         if (dist < e.radius + 48 && e.attackSwing <= 0) {
           e.attackSwing = 1.0; // 近身举刀挥砍动画
         }
         if (e.isBoss) {
           e.aiTimer -= dt;
-          if (e.aiTimer <= 0) {
+          if (e.kind === 'boss_samurai') {
+            // 竹林鬼武者：交替释放居合冲刺斩与 10 向青红剑气扇弹
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              if (this.rng() < 0.5) {
+                e.aiState = 'charge';
+                e.aiTimer = 0.65;
+                e.aimAngle = Math.atan2(dy, dx);
+              } else {
+                e.aiTimer = 2.9;
+                const baseA = Math.atan2(dy, dx);
+                for (let k = -4; k <= 4; k++) {
+                  const a = baseA + k * 0.22;
+                  this.projectiles.push({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 260,
+                    vy: Math.sin(a) * 260,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.75),
+                    radius: 7,
+                    color: '#34d399',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.8,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'wave',
+                  });
+                }
+                this.emitRing(e.x, e.y, '#34d399', 105);
+              }
+            } else if (e.aiState === 'charge') {
+              moveSpeed = 8;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'action';
+                e.aiTimer = 0.45;
+              }
+            } else if (e.aiState === 'action') {
+              e.vx = Math.cos(e.aimAngle) * e.speed * 4.2;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 4.2;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'chase';
+                e.aiTimer = 2.7;
+              }
+            }
+          } else if (e.kind === 'boss_fox') {
+            // 九尾炎魔狐：3 处红圈火柱点名 + 12 向狐火螺旋弹幕
+            if (e.aiTimer <= 0) {
+              e.aiTimer = 2.8;
+              if (this.rng() < 0.55) {
+                for (let k = 0; k < 3; k++) {
+                  const ang = (k / 3) * Math.PI * 2 + this.rng();
+                  const off = k === 0 ? 0 : 95;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(ang) * off,
+                    this.playerY + Math.sin(ang) * off,
+                    70,
+                    1.05,
+                    Math.round(e.damage * 0.9),
+                    '#fb923c',
+                  );
+                }
+              } else {
+                for (let k = 0; k < 12; k++) {
+                  const a = (k / 12) * Math.PI * 2 + this.elapsedSec * 1.4;
+                  this.projectiles.push({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 240,
+                    vy: Math.sin(a) * 240,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.72),
+                    radius: 7,
+                    color: '#fb923c',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 3.1,
+                    knockback: 0,
+                    critChance: 0,
+                  });
+                }
+                this.emitRing(e.x, e.y, '#fbbf24', 110);
+              }
+            }
+          } else if (e.kind === 'boss_catgod') {
+            // 零号机械猫神：4 处轨道空袭红圈 + 14 向全屏等离子弹幕
+            if (e.aiTimer <= 0) {
+              e.aiTimer = 2.6;
+              if (this.rng() < 0.5) {
+                for (let k = 0; k < 4; k++) {
+                  const ang = (k / 4) * Math.PI * 2 + this.elapsedSec;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(ang) * (k === 0 ? 0 : 120),
+                    this.playerY + Math.sin(ang) * (k === 0 ? 0 : 120),
+                    74,
+                    0.98,
+                    Math.round(e.damage * 0.95),
+                    '#c084fc',
+                  );
+                }
+              } else {
+                for (let k = 0; k < 14; k++) {
+                  const a = (k / 14) * Math.PI * 2 + this.elapsedSec;
+                  this.projectiles.push({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 255,
+                    vy: Math.sin(a) * 255,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.74),
+                    radius: 7,
+                    color: '#67e8f9',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 3.2,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'beam',
+                  });
+                }
+                this.emitRing(e.x, e.y, '#c084fc', 120);
+              }
+            }
+          } else if (e.aiTimer <= 0) {
             e.aiTimer = 3.2;
-            // Boss 环形 8 向能量弹幕
             for (let k = 0; k < 8; k++) {
               const a = (k / 8) * Math.PI * 2 + this.elapsedSec;
               this.projectiles.push({
@@ -1564,16 +1921,19 @@ export class GameEngine {
     source?: number | 'skill',
     allowThunderProc = true,
   ): void {
-    enemy.hp -= damage;
+    // 纸伞妖灵开伞护盾态减伤 65%
+    const finalDamage =
+      enemy.kind === 'parasol' && enemy.aiState === 'action' ? Math.max(1, Math.round(damage * 0.35)) : damage;
+    enemy.hp -= finalDamage;
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
 
     // 累加武器或主动技伤害贡献统计
     if (source === 'skill') {
-      this.skillDamageDealt += damage;
+      this.skillDamageDealt += finalDamage;
     } else if (typeof source === 'number') {
       const w = this.weapons.find((it) => it.uid === source);
-      if (w) w.damageDealt += damage;
+      if (w) w.damageDealt += finalDamage;
     }
 
     if (!enemy.isBoss && knockback > 0) {
@@ -1592,7 +1952,7 @@ export class GameEngine {
       x: enemy.x + (this.rng() - 0.5) * 14,
       y: enemy.y - enemy.radius - 6,
       vy: crit ? -68 : -48,
-      text: crit ? `${damage}!` : `${damage}`,
+      text: crit ? `${finalDamage}!` : `${finalDamage}`,
       color: crit ? '#fde047' : '#f8fafc',
       crit,
       life: 0.62,
@@ -1603,6 +1963,17 @@ export class GameEngine {
     if (crit) {
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
       this.onSound?.('crit');
+      // 金色祝福「烈焰爆裂」：暴击引爆范围炎爆
+      if (this.stats.burnOnCrit && allowThunderProc) {
+        this.emitRing(enemy.x, enemy.y, '#fb923c', 76);
+        const burnDmg = Math.max(8, Math.round(finalDamage * 0.45));
+        for (const other of this.enemies) {
+          if (other.id === enemy.id || other.hp <= 0) continue;
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 76 + other.radius) {
+            this.damageEnemy(other, burnDmg, false, enemy.x, enemy.y, 120, source, false);
+          }
+        }
+      }
     } else {
       this.onSound?.('hit');
     }
@@ -1695,9 +2066,33 @@ export class GameEngine {
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
 
     const def = ENEMIES[e.kind];
-    this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : 11);
-    this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : 34);
+    this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : e.isElite ? 18 : 11);
+    this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : e.isElite ? 85 : 34);
     this.onSound?.('kill');
+
+    // 分裂数据体死亡时分裂出 2 只小型急速史莱姆
+    if (e.kind === 'splitter' && this.enemies.length < 65) {
+      for (const offset of [-18, 18]) {
+        const child = this.spawnEnemyAt('slime', e.x + offset, e.y + (this.rng() - 0.5) * 14, false);
+        child.hp = Math.max(12, Math.round(child.hp * 0.55));
+        child.maxHp = child.hp;
+        child.radius = 11;
+        child.speed *= 1.25;
+      }
+    }
+
+    // 击杀金冠精英掉落「星辰宝箱」触发三选一金色祝福！
+    if (e.isElite) {
+      this.pickups.push({
+        id: this.nextId++,
+        kind: 'chest',
+        x: e.x,
+        y: e.y,
+        value: 1,
+        magnetized: false,
+        lifeSec: 40,
+      });
+    }
 
     const goldMult = 1 + this.stats.goldBonusPct + this.getComboGoldBonusPct();
     const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
@@ -1783,10 +2178,17 @@ export class GameEngine {
         pk.x += (dx / d) * spd * dt;
         pk.y += (dy / d) * spd * dt;
       }
-      if (d < 22) {
+      if (d < 22 || (pk.kind === 'chest' && d < 32)) {
         if (pk.kind === 'gold') {
           this.gold += pk.value;
+          if (this.stats.healOnGold) {
+            this.playerHp = Math.min(this.stats.maxHp, this.playerHp + 1);
+          }
           this.onSound?.('gold');
+        } else if (pk.kind === 'chest') {
+          this.pickups.splice(i, 1);
+          this.openBlessingSelection();
+          return;
         } else {
           this.playerHp = Math.min(this.stats.maxHp, this.playerHp + pk.value);
           this.floatingTexts.push({
@@ -1814,9 +2216,11 @@ export class GameEngine {
     this.pickups = [];
     this.enemies = [];
     this.projectiles = [];
+    this.hazards = [];
     this.onSound?.('wave_clear');
 
-    if (this.waveIndex >= WAVES.length - 1) {
+    const totalWaves = CHAPTERS[this.chapterId].waves.length;
+    if (!this.endlessMode && this.waveIndex >= totalWaves - 1) {
       this.phase = 'victory';
       return;
     }

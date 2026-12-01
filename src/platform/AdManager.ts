@@ -11,7 +11,8 @@ export type AdScene =
   | 'double_stardust'
   | 'unlock_hero'
   | 'unlock_skin'
-  | 'hero_trial';
+  | 'hero_trial'
+  | 'blessing_extra';
 
 const AD_UNIT_MAP: Record<AdScene, string> = {
   shop_refresh: 'REPLACE_WITH_TAPTAP_SHOP_REFRESH_AD_UNIT_ID',
@@ -21,6 +22,7 @@ const AD_UNIT_MAP: Record<AdScene, string> = {
   unlock_hero: 'REPLACE_WITH_TAPTAP_UNLOCK_HERO_AD_UNIT_ID',
   unlock_skin: 'REPLACE_WITH_TAPTAP_UNLOCK_SKIN_AD_UNIT_ID',
   hero_trial: 'REPLACE_WITH_TAPTAP_HERO_TRIAL_AD_UNIT_ID',
+  blessing_extra: 'REPLACE_WITH_TAPTAP_BLESSING_EXTRA_AD_UNIT_ID',
 };
 
 interface MiniGameAd {
