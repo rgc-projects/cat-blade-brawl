@@ -315,12 +315,15 @@ export interface EnemyEntity {
   isBoss: boolean;
   isElite?: boolean;
   slowTimer?: number;
+  killedBySkill?: boolean;
+  lastHitWeaponDefId?: string;
 }
 
 export interface ProjectileEntity {
   id: number;
   fromEnemy: boolean;
   sourceWeaponUid?: number;
+  sourceWeaponDefId?: string;
   x: number;
   y: number;
   prevX: number;
@@ -338,6 +341,31 @@ export interface ProjectileEntity {
   critChance: number;
   explosiveRadius?: number;
   shape?: ProjectileShape;
+  homing?: boolean;
+}
+
+export interface BeamEffectEntity {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  color: string;
+  coreColor: string;
+  width: number;
+  life: number;
+  maxLife: number;
+}
+
+export interface ShockwaveRingEntity {
+  x: number;
+  y: number;
+  maxRadius: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+  kind: 'ring' | 'plasma' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'blood_moon';
+  rotation: number;
 }
 
 export interface LightningBoltEntity {

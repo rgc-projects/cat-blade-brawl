@@ -578,3 +578,84 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
     }
   });
 });
+
+
+describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magnet & Heirloom Loadout', () => {
+  it('triggers Swarm Rush at <=12s remaining and spawns a dense wave ring', () => {
+    const engine = new GameEngine(() => 0.4);
+    engine.startNewRun('star_cat');
+    engine.enemies = [];
+    engine.waveTimeLeft = 11.9;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.swarmRushTriggered).toBe(true);
+    expect(engine.swarmRushBannerTimer).toBeGreaterThan(1.5);
+    expect(engine.enemies.length).toBeGreaterThanOrEqual(12);
+  });
+
+  it('fires instant piercing neon beam for laser_prism and awards 2x magnetized gold on Ult kill', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, {
+      customStarterWeaponIds: ['laser_prism', 'wand'],
+    });
+    engine.enemies = [];
+    const e1 = engine.spawnEnemyAt('slime', engine.playerX + 120, engine.playerY);
+    const e2 = engine.spawnEnemyAt('slime', engine.playerX + 200, engine.playerY);
+    e1.hp = 500;
+    e2.hp = 500;
+    for (const w of engine.weapons) w.cooldownTimer = 0;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.beams.length).toBeGreaterThanOrEqual(1);
+    expect(e1.hp).toBeLessThan(500);
+    expect(e2.hp).toBeLessThan(500);
+
+    // 大招击杀掉落 2 倍金币且直接磁吸 + 释放产生光柱/冲击波 + 击杀缩减冷却
+    const victim = engine.spawnEnemyAt('slime', engine.playerX + 80, engine.playerY);
+    victim.hp = 10;
+    const baseDrop = victim.goldDrop;
+    expect(engine.triggerActiveSkill({ moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false })).toBe(true);
+    expect(engine.ultCutInTimer).toBeGreaterThan(0.2);
+    expect(engine.shockwaves.length).toBeGreaterThanOrEqual(1);
+    const cdAfterUlt = engine.dashCooldown;
+    engine.hitstopTimer = 0;
+    engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    const ultGold = engine.pickups.find((pk) => pk.kind === 'gold');
+    expect(ultGold).toBeDefined();
+    expect(ultGold!.value).toBeGreaterThanOrEqual(baseDrop * 2);
+    expect(ultGold!.magnetized).toBe(true);
+    expect(engine.dashCooldown).toBeLessThan(cdAfterUlt);
+  });
+
+  it('persists custom dual starter weapons and Lv.5 Heirloom Tier-2 start in ProgressStore', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-02');
+    store.recordDiscovery('weapon', 'laser_prism');
+    expect(store.setHeroLoadoutSlot('star_cat', 0, 'laser_prism')).toBe(true);
+    expect(store.getHeroLoadout('star_cat')[0]).toBe('laser_prism');
+
+    // 累计击杀带出熟练度直达 Lv.5 传家宝
+    const res = store.recordRunResult(320, 8, false, 45, {
+      weaponKills: { laser_prism: 310 },
+      weaponMaxTier: { laser_prism: 3 },
+    });
+    expect(res.masteryUps.some((m) => m.weaponId === 'laser_prism' && m.newLevel === 5)).toBe(true);
+
+    // 重新从存档加载验证持久化，并在开局自动装配二阶传家宝
+    const reloaded = new ProgressStore(backend, () => '2026-12-02');
+    expect(reloaded.getHeroLoadout('star_cat')[0]).toBe('laser_prism');
+    expect(reloaded.getWeaponMastery('laser_prism').level).toBe(5);
+
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, {
+      customStarterWeaponIds: reloaded.getHeroLoadout('star_cat'),
+      weaponMastery: reloaded.getWeaponMasteryLevelMap(),
+    });
+    expect(engine.weapons[0].defId).toBe('laser_prism');
+    expect(engine.weapons[0].tier).toBe(2);
+  });
+});

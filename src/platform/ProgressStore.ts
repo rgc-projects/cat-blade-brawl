@@ -1,3 +1,4 @@
+import { WEAPONS } from '@core/catalog';
 import { CHAPTERS } from '@core/chapters';
 import { HERO_LIST, HERO_SKINS, HEROES, SKIN_BY_ID } from '@core/heroes';
 import {
@@ -43,6 +44,12 @@ export interface CodexDiscoveryState {
   blessings: string[];
 }
 
+export interface WeaponMasteryEntry {
+  kills: number;
+  maxTier: number;
+  level: number;
+}
+
 export interface ProgressSnapshot {
   version: number;
   selectedHeroId: HeroId;
@@ -63,6 +70,8 @@ export interface ProgressSnapshot {
   endlessRecords: EndlessRecord[];
   qualityMode: QualityMode;
   codex: CodexDiscoveryState;
+  customLoadoutByHero: Partial<Record<HeroId, [string, string]>>;
+  weaponMastery: Record<string, WeaponMasteryEntry>;
   bgmVolume: number;
   sfxVolume: number;
   tutorialSeenCombat: boolean;
@@ -81,7 +90,12 @@ export interface RunUnlockResult {
   newHeroes: HeroId[];
   newSkins: string[];
   stardustEarned: number;
+  masteryUps: Array<{ weaponId: string; newLevel: number }>;
 }
+
+export const WEAPON_MASTERY_MAX_LEVEL = 5;
+export const WEAPON_MASTERY_KILL_MILESTONES = [0, 25, 75, 160, 300] as const;
+export const WEAPON_MASTERY_STARDUST_COSTS = [45, 90, 150, 240] as const;
 
 export interface DailyQuestProgressItem {
   def: DailyQuestDef;
@@ -195,6 +209,8 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
       enemies: [],
       blessings: [],
     },
+    customLoadoutByHero: {},
+    weaponMastery: {},
     bgmVolume: 0.75,
     sfxVolume: 0.85,
     tutorialSeenCombat: false,
@@ -303,8 +319,30 @@ export class ProgressStore {
         blessings: Array.isArray(parsed.codex?.blessings) ? Array.from(new Set(parsed.codex.blessings)) : [],
       };
 
+      const customLoadoutByHero: Partial<Record<HeroId, [string, string]>> = {};
+      if (parsed.customLoadoutByHero && typeof parsed.customLoadoutByHero === 'object') {
+        for (const hero of HERO_LIST) {
+          const pair = parsed.customLoadoutByHero[hero.id];
+          if (Array.isArray(pair) && pair.length === 2 && pair[0] in WEAPONS && pair[1] in WEAPONS) {
+            customLoadoutByHero[hero.id] = [pair[0], pair[1]];
+          }
+        }
+      }
+
+      const weaponMastery: Record<string, WeaponMasteryEntry> = {};
+      if (parsed.weaponMastery && typeof parsed.weaponMastery === 'object') {
+        for (const [wid, entry] of Object.entries(parsed.weaponMastery)) {
+          if (!(wid in WEAPONS) || !entry || typeof entry !== 'object') continue;
+          weaponMastery[wid] = {
+            kills: Math.max(0, Math.floor(Number(entry.kills) || 0)),
+            maxTier: Math.max(1, Math.min(4, Math.floor(Number(entry.maxTier) || 1))),
+            level: Math.max(1, Math.min(WEAPON_MASTERY_MAX_LEVEL, Math.floor(Number(entry.level) || 1))),
+          };
+        }
+      }
+
       return {
-        version: 4,
+        version: 5,
         selectedHeroId,
         selectedSkinByHero,
         unlockedHeroIds: Array.from(unlockedHeroes),
@@ -323,6 +361,8 @@ export class ProgressStore {
         endlessRecords,
         qualityMode,
         codex,
+        customLoadoutByHero,
+        weaponMastery,
         bgmVolume:
           typeof parsed.bgmVolume === 'number' ? Math.max(0, Math.min(1, parsed.bgmVolume)) : 0.75,
         sfxVolume:
@@ -377,6 +417,82 @@ export class ProgressStore {
     const skin = SKIN_BY_ID[skinId];
     if (!skin || skin.heroId !== heroId || !this.isSkinUnlocked(skinId)) return false;
     this.data.selectedSkinByHero[heroId] = skinId;
+    this.save();
+    return true;
+  }
+
+  // ===== 大厅双初始武器自由配装 & 武器熟练度/传家宝带出 =====
+
+  public getDefaultHeroLoadout(heroId: HeroId): [string, string] {
+    const sw = HEROES[heroId].starterWeapons;
+    const first = sw[0]?.defId ?? 'katana';
+    const second = sw[1]?.defId ?? first;
+    return [first, second];
+  }
+
+  public getHeroLoadout(heroId: HeroId): [string, string] {
+    const custom = this.data.customLoadoutByHero[heroId];
+    if (custom && custom[0] in WEAPONS && custom[1] in WEAPONS) {
+      return [custom[0], custom[1]];
+    }
+    return this.getDefaultHeroLoadout(heroId);
+  }
+
+  public isWeaponUnlockedForLoadout(weaponId: string, heroId: HeroId): boolean {
+    if (!(weaponId in WEAPONS)) return false;
+    if (this.data.codex.weapons.includes(weaponId)) return true;
+    return HEROES[heroId].starterWeapons.some((sw) => sw.defId === weaponId);
+  }
+
+  public setHeroLoadoutSlot(heroId: HeroId, slotIdx: 0 | 1, weaponId: string): boolean {
+    if (!this.isWeaponUnlockedForLoadout(weaponId, heroId)) return false;
+    const current = this.getHeroLoadout(heroId);
+    current[slotIdx] = weaponId;
+    this.data.customLoadoutByHero[heroId] = current;
+    this.save();
+    return true;
+  }
+
+  public resetHeroLoadout(heroId: HeroId): void {
+    delete this.data.customLoadoutByHero[heroId];
+    this.save();
+  }
+
+  public getWeaponMastery(weaponId: string): WeaponMasteryEntry {
+    return this.data.weaponMastery[weaponId] ?? { kills: 0, maxTier: 1, level: 1 };
+  }
+
+  public getWeaponMasteryLevelMap(): Record<string, number> {
+    const map: Record<string, number> = {};
+    for (const [wid, entry] of Object.entries(this.data.weaponMastery)) {
+      map[wid] = entry.level;
+    }
+    return map;
+  }
+
+  public getWeaponMasteryUpgradeCost(weaponId: string): number {
+    const lv = this.getWeaponMastery(weaponId).level;
+    if (lv >= WEAPON_MASTERY_MAX_LEVEL) return 0;
+    return WEAPON_MASTERY_STARDUST_COSTS[lv - 1] ?? 240;
+  }
+
+  public canUpgradeWeaponMastery(weaponId: string): boolean {
+    if (!(weaponId in WEAPONS)) return false;
+    const lv = this.getWeaponMastery(weaponId).level;
+    if (lv >= WEAPON_MASTERY_MAX_LEVEL) return false;
+    return this.data.stardust >= this.getWeaponMasteryUpgradeCost(weaponId);
+  }
+
+  public upgradeWeaponMastery(weaponId: string): boolean {
+    if (!this.canUpgradeWeaponMastery(weaponId)) return false;
+    const cost = this.getWeaponMasteryUpgradeCost(weaponId);
+    const prev = this.getWeaponMastery(weaponId);
+    this.data.stardust -= cost;
+    this.data.weaponMastery[weaponId] = {
+      kills: prev.kills,
+      maxTier: prev.maxTier,
+      level: Math.min(WEAPON_MASTERY_MAX_LEVEL, prev.level + 1),
+    };
     this.save();
     return true;
   }
@@ -639,7 +755,13 @@ export class ProgressStore {
     waveReached: number,
     cleared: boolean,
     maxCombo = 0,
-    runMeta?: { chapterId?: ChapterId; endless?: boolean; heroName?: string },
+    runMeta?: {
+      chapterId?: ChapterId;
+      endless?: boolean;
+      heroName?: string;
+      weaponKills?: Record<string, number>;
+      weaponMaxTier?: Record<string, number>;
+    },
   ): RunUnlockResult {
     this.ensureToday();
     const kills = Math.max(0, Math.floor(killsThisRun));
@@ -674,12 +796,46 @@ export class ProgressStore {
     this.data.daily.bestComboToday = Math.max(this.data.daily.bestComboToday, combo);
     this.data.daily.runsToday += 1;
 
+    // 战利品带出结算：本局使用的武器永久累积熟练度，达成里程碑自动升阶！
+    const masteryUps: Array<{ weaponId: string; newLevel: number }> = [];
+    const touchedIds = new Set<string>([
+      ...Object.keys(runMeta?.weaponKills ?? {}),
+      ...Object.keys(runMeta?.weaponMaxTier ?? {}),
+    ]);
+    for (const wid of touchedIds) {
+      if (!(wid in WEAPONS)) continue;
+      if (!this.data.codex.weapons.includes(wid)) {
+        this.data.codex.weapons.push(wid);
+      }
+      const prev = this.getWeaponMastery(wid);
+      const runKills = Math.max(0, Math.floor(runMeta?.weaponKills?.[wid] ?? 0));
+      const runTier = Math.max(1, Math.min(4, Math.floor(runMeta?.weaponMaxTier?.[wid] ?? 1)));
+      const tierBonusKills = runTier >= 4 ? 35 : runTier >= 3 ? 15 : 0;
+      const nextKills = prev.kills + runKills + tierBonusKills;
+      const nextMaxTier = Math.max(prev.maxTier, runTier);
+      let nextLevel = prev.level;
+      while (
+        nextLevel < WEAPON_MASTERY_MAX_LEVEL &&
+        nextKills >= WEAPON_MASTERY_KILL_MILESTONES[nextLevel]
+      ) {
+        nextLevel += 1;
+      }
+      this.data.weaponMastery[wid] = {
+        kills: nextKills,
+        maxTier: nextMaxTier,
+        level: nextLevel,
+      };
+      if (nextLevel > prev.level) {
+        masteryUps.push({ weaponId: wid, newLevel: nextLevel });
+      }
+    }
+
     const stardustEarned = calculateRunStardust(kills, wave, cleared);
     this.data.stardust += stardustEarned;
 
     const unlocks = this.syncProgressUnlocks();
     this.save();
-    return { ...unlocks, stardustEarned };
+    return { ...unlocks, stardustEarned, masteryUps };
   }
 
   private syncProgressUnlocks(): { newHeroes: HeroId[]; newSkins: string[] } {

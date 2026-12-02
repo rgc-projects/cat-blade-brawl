@@ -253,6 +253,13 @@ export class SoundEngine {
         this.tone(720, 200, 0.14, 'sawtooth', 0.08);
         this.tone(1100, 440, 0.12, 'triangle', 0.06, 0.02);
         break;
+      case 'ult':
+        // 史诗大招低音炮 + 赛博能量和弦释放
+        this.tone(130, 42, 0.32, 'sine', 0.14);
+        this.tone(240, 75, 0.24, 'sawtooth', 0.09);
+        this.tone(587, 1174, 0.2, 'triangle', 0.075, 0.03);
+        this.tone(880, 1760, 0.18, 'sine', 0.06, 0.07);
+        break;
       case 'hurt':
         this.tone(150, 62, 0.18, 'sawtooth', 0.11);
         break;

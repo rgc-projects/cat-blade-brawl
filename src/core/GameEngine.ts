@@ -14,6 +14,7 @@ import { TalentLevels, TALENTS } from './meta';
 import {
   ActiveSynergyState,
   AfterimageEntity,
+  BeamEffectEntity,
   BlessingDef,
   ChapterId,
   EnemyEntity,
@@ -30,6 +31,7 @@ import {
   PickupEntity,
   PlayerStats,
   ProjectileEntity,
+  ShockwaveRingEntity,
   ShopOffer,
   SlashBurstEntity,
   Vec2,
@@ -51,6 +53,7 @@ export type SoundEvent =
   | 'kill'
   | 'gold'
   | 'dash'
+  | 'ult'
   | 'hurt'
   | 'buy'
   | 'merge'
@@ -129,17 +132,27 @@ export class GameEngine {
   public afterimages: AfterimageEntity[] = [];
   public slashBursts: SlashBurstEntity[] = [];
   public lightningBolts: LightningBoltEntity[] = [];
+  public beams: BeamEffectEntity[] = [];
+  public shockwaves: ShockwaveRingEntity[] = [];
   public hazards: HazardZoneEntity[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
   public shopRerollCost = 6;
 
-  // 镜头震动 & 微顿帧
+  // 镜头震动、微顿帧、大招特写与怪潮提示
   public shakeTime = 0;
   public shakeMagnitude = 0;
   public hitstopTimer = 0;
+  public ultCutInTimer = 0;
+  public swarmRushTriggered = false;
+  public swarmRushBannerTimer = 0;
   public elapsedSec = 0;
+
+  // 局内武器击杀/最高阶数与局外熟练度加成
+  public weaponKillsThisRun: Record<string, number> = {};
+  public weaponMaxTierThisRun: Record<string, WeaponTier> = {};
+  public weaponMasteryLevels: Record<string, number> = {};
 
   // 音效 & 图鉴发现回调（由表现层注入，内核无 DOM/音频依赖）
   public onSound?: (event: SoundEvent) => void;
@@ -286,19 +299,44 @@ export class GameEngine {
     return resolveHeroSkin(this.activeHeroId, this.activeSkinId);
   }
 
+  public getWeaponMasteryBonuses(defId: string): { dmgMult: number; critBonus: number; startTier: WeaponTier } {
+    const lv = Math.max(1, Math.min(5, this.weaponMasteryLevels[defId] ?? 1));
+    return {
+      dmgMult: 1 + (lv - 1) * 0.06,
+      critBonus: (lv - 1) * 0.02,
+      startTier: lv >= 5 ? 2 : 1,
+    };
+  }
+
   /**
    * 切换大厅舞台预览角色与皮肤（同步切换手中展示的初始武器）
    */
-  public setPreviewHero(heroId: HeroId, skinId?: string): void {
+  public setPreviewHero(
+    heroId: HeroId,
+    skinId?: string,
+    customStarterWeaponIds?: [string, string],
+    weaponMastery?: Record<string, number>,
+  ): void {
     const hero = HEROES[heroId];
     const skin = resolveHeroSkin(heroId, skinId);
     this.activeHeroId = hero.id;
     this.activeSkinId = skin.id;
     this.dashMaxCooldown = hero.skill.cooldownSec;
+    if (weaponMastery) this.weaponMasteryLevels = { ...weaponMastery };
     if (this.phase === 'menu') {
       this.weapons = [];
-      for (const sw of hero.starterWeapons) {
-        this.addOrMergeWeapon(sw.defId, sw.tier, false);
+      if (customStarterWeaponIds) {
+        for (const defId of customStarterWeaponIds) {
+          if (WEAPONS[defId]) {
+            const tier = this.getWeaponMasteryBonuses(defId).startTier;
+            this.addOrMergeWeapon(defId, tier, false);
+          }
+        }
+      } else {
+        for (const sw of hero.starterWeapons) {
+          const tier = Math.max(sw.tier, this.getWeaponMasteryBonuses(sw.defId).startTier) as WeaponTier;
+          this.addOrMergeWeapon(sw.defId, tier, false);
+        }
       }
       this.positionWeaponsForPreview();
     }
@@ -320,7 +358,12 @@ export class GameEngine {
     heroId: HeroId = this.activeHeroId,
     skinId: string = this.activeSkinId,
     talents: TalentLevels = {},
-    opts: { chapterId?: ChapterId; endless?: boolean } = {},
+    opts: {
+      chapterId?: ChapterId;
+      endless?: boolean;
+      customStarterWeaponIds?: [string, string];
+      weaponMastery?: Record<string, number>;
+    } = {},
   ): void {
     const hero = HEROES[heroId];
     const skin = resolveHeroSkin(heroId, skinId);
@@ -341,6 +384,9 @@ export class GameEngine {
     this.blessingExtraAdsUsed = 0;
     this.weapons = [];
     this.shopOffers = [];
+    this.weaponKillsThisRun = {};
+    this.weaponMaxTierThisRun = {};
+    this.weaponMasteryLevels = { ...(opts.weaponMastery ?? {}) };
     this.gold = 12 + (talents.fortune ?? 0) * TALENTS.fortune.perLevelValue;
     this.totalKills = 0;
     this.waveIndex = 0;
@@ -352,12 +398,25 @@ export class GameEngine {
     this.skillDamageDealt = 0;
     this.playerSpeedBoostTimer = 0;
     this.playerOverdriveTimer = 0;
+    this.ultCutInTimer = 0;
+    this.swarmRushTriggered = false;
+    this.swarmRushBannerTimer = 0;
     this.shopFreeRerollsUsed = 0;
     this.playerHp = this.stats.maxHp;
 
-    // 按当前出战英雄装配初始武器（允许双持同名 1 阶武器，如赤焰狐忍的双匕首）
-    for (const sw of hero.starterWeapons) {
-      this.addOrMergeWeapon(sw.defId, sw.tier, false);
+    // 按当前出战英雄或玩家自定义配装装配双初始武器（Lv.5 传家宝开局即为二阶）
+    if (opts.customStarterWeaponIds && opts.customStarterWeaponIds.length > 0) {
+      for (const defId of opts.customStarterWeaponIds) {
+        if (WEAPONS[defId]) {
+          const tier = this.getWeaponMasteryBonuses(defId).startTier;
+          this.addOrMergeWeapon(defId, tier, false);
+        }
+      }
+    } else {
+      for (const sw of hero.starterWeapons) {
+        const tier = Math.max(sw.tier, this.getWeaponMasteryBonuses(sw.defId).startTier) as WeaponTier;
+        this.addOrMergeWeapon(sw.defId, tier, false);
+      }
     }
 
     this.startWave(0);
@@ -409,7 +468,12 @@ export class GameEngine {
     this.afterimages = [];
     this.slashBursts = [];
     this.lightningBolts = [];
+    this.beams = [];
+    this.shockwaves = [];
     this.hazards = [];
+    this.ultCutInTimer = 0;
+    this.swarmRushTriggered = false;
+    this.swarmRushBannerTimer = 0;
     this.paused = false;
 
     for (const w of this.weapons) {
@@ -421,11 +485,12 @@ export class GameEngine {
       w.angleHistory = [];
     }
 
-    // 预刷 5 只外围先锋怪，确保开局 1.5 秒内即可挥刀交战
-    for (let i = 0; i < 5; i++) {
+    // 预刷 8 只外围先锋怪，开局 1 秒即进入爽快割草节奏
+    const initCount = this.ecoMode ? 6 : 8;
+    for (let i = 0; i < initCount; i++) {
       const kind = spec.pool[i % spec.pool.length];
-      const ang = (i / 5) * Math.PI * 2 + 0.4;
-      this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 280, this.playerY + Math.sin(ang) * 230);
+      const ang = (i / initCount) * Math.PI * 2 + 0.35;
+      this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 285, this.playerY + Math.sin(ang) * 235);
     }
     if (spec.bossKind) {
       this.spawnEnemyAt(spec.bossKind, this.playerX, this.playerY - 310);
@@ -522,6 +587,8 @@ export class GameEngine {
             this.weapons = this.weapons.filter((w) => w.uid !== second.uid);
           }
         }
+        const prevMax = this.weaponMaxTierThisRun[defId] ?? 0;
+        if (match.tier > prevMax) this.weaponMaxTierThisRun[defId] = match.tier;
         return 'merged';
       }
     }
@@ -549,6 +616,8 @@ export class GameEngine {
       damageDealt: 0,
       shotsFired: 0,
     });
+    const prevMax = this.weaponMaxTierThisRun[defId] ?? 0;
+    if (tier > prevMax) this.weaponMaxTierThisRun[defId] = tier;
     this.onDiscover?.('weapon', defId);
     return 'equipped';
   }
@@ -772,59 +841,91 @@ export class GameEngine {
         }
       }
     }
+
+    // 史诗大招通用战略激励：微暗聚光灯 + 短暂霸体无敌 + 清除周围 260px 敌弹 + 全场金币磁吸！
+    this.ultCutInTimer = 0.28;
+    this.hitstopTimer = Math.max(this.hitstopTimer, 0.062);
+    this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.42);
+    this.projectiles = this.projectiles.filter(
+      (p) => !p.fromEnemy || Math.hypot(p.x - this.playerX, p.y - this.playerY) > 260 * skillScale,
+    );
+    for (const pk of this.pickups) {
+      if (pk.kind === 'gold') pk.magnetized = true;
+    }
+    this.onSound?.('ult');
+
     const skillKind = hero.skill.kind;
 
     if (skillKind === 'frost_nova') {
-      // ❄️ 绝对零度：210px 冰晶新星爆裂 + 全场命中敌人冰冻减速 65%（持续 2.4 秒）
+      // ❄️ 绝对零度：235px 巨型六瓣霜华冰星绽放 + 全场冰冻减速 65%（持续 2.6 秒）
       const cx = this.playerX;
       const cy = this.playerY;
-      const radius = 210 * skillScale;
-      this.playerDashTimer = 0.25;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.38);
+      const radius = 235 * skillScale;
+      this.playerDashTimer = 0.28;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.48);
 
-      this.emitRing(cx, cy, primaryCol, radius);
-      this.emitRing(cx, cy, secondaryCol, radius * 0.65);
+      this.shockwaves.push({
+        x: cx,
+        y: cy,
+        maxRadius: radius,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        kind: 'frost_star',
+        life: 0.42,
+        maxLife: 0.42,
+        rotation: this.elapsedSec,
+      });
+      this.emitRing(cx, cy, secondaryCol, radius * 0.72);
       this.slashBursts.push({
         x: cx,
         y: cy,
         angle: this.elapsedSec,
-        radius: radius * 0.88,
+        radius: radius * 0.9,
         spread: Math.PI * 1.96,
         color: primaryCol,
-        life: 0.28,
-        maxLife: 0.28,
+        life: 0.32,
+        maxLife: 0.32,
       });
-      this.spawnBurstParticles(cx, cy, secondaryCol, 18);
+      this.spawnBurstParticles(cx, cy, secondaryCol, 22);
 
-      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult * skillScale);
+      const dmg = Math.round((36 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
       let hitAny = false;
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (Math.hypot(e.x - cx, e.y - cy) < radius + e.radius) {
           hitAny = true;
-          e.slowTimer = Math.max(e.slowTimer ?? 0, 2.4);
-          this.damageEnemy(e, dmg, true, cx, cy, 190, 'skill');
+          e.slowTimer = Math.max(e.slowTimer ?? 0, 2.6);
+          this.damageEnemy(e, dmg, true, cx, cy, 220, 'skill');
         }
       }
-      this.hitstopTimer = hitAny ? 0.036 : 0;
-      this.triggerShake(0.18, hitAny ? 6 : 3);
-      this.onSound?.('merge');
+      this.triggerShake(0.24, hitAny ? 8 : 4.5);
       return true;
     }
 
     if (skillKind === 'bullet_barrage') {
-      // 🔫 弹幕过载：向四周齐射 12 发穿透星弹 + 2 秒攻速超频 (+55%)
+      // 🔫 弹幕过载：16 向霓虹激光射线齐发 + 穿透星弹雨 + 2.4 秒攻速超频 (+55%)
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.22;
-      this.playerOverdriveTimer = 2.0;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.25);
+      this.playerDashTimer = 0.24;
+      this.playerOverdriveTimer = 2.4;
 
-      const shotCount = arcaneLv >= 4 ? 16 : 12;
-      const baseDmg = Math.round((20 + this.waveIndex * 6) * this.stats.damageMult * skillScale);
+      const shotCount = arcaneLv >= 4 ? 18 : 16;
+      const baseDmg = Math.round((24 + this.waveIndex * 6.5) * this.stats.damageMult * skillScale);
       for (let k = 0; k < shotCount; k++) {
         const a = (k / shotCount) * Math.PI * 2 + this.elapsedSec * 0.6;
-        const spd = 620;
+        const spd = 650;
+        const col = k % 2 === 0 ? primaryCol : secondaryCol;
+        this.beams.push({
+          x1: cx + Math.cos(a) * 16,
+          y1: cy + Math.sin(a) * 16,
+          x2: cx + Math.cos(a) * (240 * skillScale),
+          y2: cy + Math.sin(a) * (240 * skillScale),
+          color: col,
+          coreColor: '#ffffff',
+          width: 7,
+          life: 0.22,
+          maxLife: 0.22,
+        });
         this.projectiles.push({
           id: this.nextId++,
           fromEnemy: false,
@@ -836,111 +937,158 @@ export class GameEngine {
           vy: Math.sin(a) * spd,
           angle: a,
           damage: baseDmg,
-          radius: 6,
-          color: k % 2 === 0 ? primaryCol : secondaryCol,
-          pierceLeft: 2 + this.stats.bonusPierce,
+          radius: 6.5,
+          color: col,
+          pierceLeft: 3 + this.stats.bonusPierce,
           hitIds: new Set(),
-          lifeSec: 0.72,
-          knockback: 140,
-          critChance: 0.25 + this.getEffectiveCritBonus(),
+          lifeSec: 0.78,
+          knockback: 160,
+          critChance: 0.3 + this.getEffectiveCritBonus(),
           shape: 'bolt',
         });
       }
-      this.emitRing(cx, cy, primaryCol, 110);
-      this.spawnBurstParticles(cx, cy, secondaryCol, 14);
-      this.triggerShake(0.14, 4.5);
-      this.onSound?.('shotgun');
+      this.shockwaves.push({
+        x: cx,
+        y: cy,
+        maxRadius: 155 * skillScale,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        kind: 'plasma',
+        life: 0.32,
+        maxLife: 0.32,
+        rotation: 0,
+      });
+      this.spawnBurstParticles(cx, cy, secondaryCol, 18);
+      this.triggerShake(0.2, 6);
       return true;
     }
 
     if (skillKind === 'flame_whirlwind') {
-      // 🔥 烈焰旋风斩：360° 双环烈焰斩 + 疾风移速爆发
+      // 🔥 烈焰旋风斩：3 层烈焰火龙卷震荡环 + 360° 双环火刃 + 1.8s 疾风加速
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.28;
-      this.playerSpeedBoostTimer = 1.6;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.32);
+      this.playerDashTimer = 0.3;
+      this.playerSpeedBoostTimer = 1.8;
 
+      this.shockwaves.push(
+        {
+          x: cx,
+          y: cy,
+          maxRadius: 185 * skillScale,
+          color: primaryCol,
+          accentColor: '#fef08a',
+          kind: 'flame_vortex',
+          life: 0.42,
+          maxLife: 0.42,
+          rotation: this.elapsedSec * 2,
+        },
+        {
+          x: cx,
+          y: cy,
+          maxRadius: 125 * skillScale,
+          color: secondaryCol,
+          accentColor: '#ffffff',
+          kind: 'flame_vortex',
+          life: 0.34,
+          maxLife: 0.34,
+          rotation: -this.elapsedSec * 2.5,
+        },
+      );
       this.slashBursts.push({
         x: cx,
         y: cy,
         angle: this.elapsedSec * 2,
-        radius: 132 * skillScale,
-        spread: Math.PI * 1.92,
+        radius: 162 * skillScale,
+        spread: Math.PI * 1.94,
         color: primaryCol,
-        life: 0.26,
-        maxLife: 0.26,
+        life: 0.3,
+        maxLife: 0.3,
       });
       this.slashBursts.push({
         x: cx,
         y: cy,
         angle: this.elapsedSec * 2 + Math.PI,
-        radius: 92 * skillScale,
-        spread: Math.PI * 1.75,
+        radius: 112 * skillScale,
+        spread: Math.PI * 1.8,
         color: secondaryCol,
-        life: 0.22,
-        maxLife: 0.22,
+        life: 0.25,
+        maxLife: 0.25,
       });
-      this.emitRing(cx, cy, primaryCol, 140 * skillScale);
-      this.spawnBurstParticles(cx, cy, secondaryCol, 16);
+      this.spawnBurstParticles(cx, cy, secondaryCol, 22);
 
-      const dmg = Math.round((30 + this.waveIndex * 8) * this.stats.damageMult * skillScale);
+      const dmg = Math.round((36 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
       let hitAny = false;
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 138 * skillScale + e.radius) {
+        if (Math.hypot(e.x - cx, e.y - cy) < 175 * skillScale + e.radius) {
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 300, 'skill');
+          this.damageEnemy(e, dmg, true, cx, cy, 340, 'skill');
         }
       }
-      if (hitAny) {
-        this.hitstopTimer = 0.036;
-        this.triggerShake(0.2, 6.5);
-      } else {
-        this.triggerShake(0.1, 3);
-      }
-      this.onSound?.('slash');
+      this.triggerShake(0.24, hitAny ? 8 : 4.5);
       return true;
     }
 
     if (skillKind === 'emp_shockwave') {
-      // 🌩️ 电磁震荡：超大半径电磁爆破 + 强击退 + 清弹幕 + 0.55s 无敌护盾
+      // 🌩️ 电磁震荡：双层巨型等离子冲击波 + 6 道天降轨道雷柱 + 0.6s 护盾
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.26;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.55);
+      this.playerDashTimer = 0.28;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.6);
 
-      this.emitRing(cx, cy, primaryCol, 245 * skillScale);
-      this.emitRing(cx, cy, secondaryCol, 165 * skillScale);
-      this.slashBursts.push({
-        x: cx,
-        y: cy,
-        angle: 0,
-        radius: 215 * skillScale,
-        spread: Math.PI * 1.96,
-        color: primaryCol,
-        life: 0.24,
-        maxLife: 0.24,
-      });
-      this.spawnBurstParticles(cx, cy, secondaryCol, 20);
-
-      // 清除周围敌方弹幕
-      this.projectiles = this.projectiles.filter(
-        (p) => !p.fromEnemy || Math.hypot(p.x - cx, p.y - cy) > 280 * skillScale,
+      this.shockwaves.push(
+        {
+          x: cx,
+          y: cy,
+          maxRadius: 265 * skillScale,
+          color: primaryCol,
+          accentColor: '#ffffff',
+          kind: 'plasma',
+          life: 0.4,
+          maxLife: 0.4,
+          rotation: 0,
+        },
+        {
+          x: cx,
+          y: cy,
+          maxRadius: 175 * skillScale,
+          color: secondaryCol,
+          accentColor: primaryCol,
+          kind: 'plasma',
+          life: 0.3,
+          maxLife: 0.3,
+          rotation: 0,
+        },
       );
+      this.spawnBurstParticles(cx, cy, secondaryCol, 24);
 
-      const dmg = Math.round((34 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
+      const dmg = Math.round((40 + this.waveIndex * 10) * this.stats.damageMult * skillScale);
       let hitAny = false;
+      const struck: EnemyEntity[] = [];
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 245 * skillScale + e.radius) {
+        if (Math.hypot(e.x - cx, e.y - cy) < 265 * skillScale + e.radius) {
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 460, 'skill');
+          struck.push(e);
+          this.damageEnemy(e, dmg, true, cx, cy, 480, 'skill');
         }
       }
-      this.hitstopTimer = hitAny ? 0.042 : 0;
-      this.triggerShake(0.24, hitAny ? 8 : 4);
-      this.onSound?.('shotgun');
+      // 轨道天雷点名轰击最多 6 个范围内目标
+      const boltTargets = struck.slice(0, 6);
+      for (const t of boltTargets) {
+        this.lightningBolts.push({
+          points: [
+            { x: t.x + (this.rng() - 0.5) * 24, y: t.y - 230 },
+            { x: t.x + (this.rng() - 0.5) * 28, y: t.y - 115 },
+            { x: t.x, y: t.y },
+          ],
+          color: '#fef08a',
+          life: 0.28,
+          maxLife: 0.28,
+          width: 4.5,
+        });
+      }
+      this.triggerShake(0.28, hitAny ? 9.5 : 5);
       return true;
     }
 
@@ -948,80 +1096,121 @@ export class GameEngine {
     const isShadowTwin = skillKind === 'shadow_twin_slash';
     const startX = this.playerX;
     const startY = this.playerY;
-    const dashDist = isShadowTwin ? 195 : 175;
+    const dashDist = isShadowTwin ? 215 : 195;
     const endX = Math.max(36, Math.min(ARENA_W - 36, startX + dx * dashDist));
     const endY = Math.max(36, Math.min(ARENA_H - 36, startY + dy * dashDist));
     const angle = Math.atan2(endY - startY, endX - startX);
 
-    for (let i = 0; i < (isShadowTwin ? 6 : 5); i++) {
-      const frac = i / (isShadowTwin ? 6 : 5);
+    for (let i = 0; i < (isShadowTwin ? 7 : 6); i++) {
+      const frac = i / (isShadowTwin ? 7 : 6);
       this.afterimages.push({
         x: startX + (endX - startX) * frac,
         y: startY + (endY - startY) * frac,
         facingX: this.playerFacingX,
         color: i % 2 === 0 ? primaryCol : secondaryCol,
-        life: 0.26 - frac * 0.03,
-        maxLife: 0.26,
+        life: 0.3 - frac * 0.03,
+        maxLife: 0.3,
       });
     }
 
     this.playerX = endX;
     this.playerY = endY;
-    this.playerDashTimer = 0.22;
-    this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, isShadowTwin ? 0.36 : 0.28);
+    this.playerDashTimer = 0.24;
+
+    // 贯穿空间的巨型次元裂隙激光斩！
+    this.beams.push({
+      x1: startX - dx * 24,
+      y1: startY - dy * 24,
+      x2: endX + dx * 48,
+      y2: endY + dy * 48,
+      color: primaryCol,
+      coreColor: '#ffffff',
+      width: isShadowTwin ? 30 : 36,
+      life: 0.32,
+      maxLife: 0.32,
+    });
 
     if (isShadowTwin) {
       this.slashBursts.push({
         x: startX,
         y: startY,
         angle: angle + Math.PI,
-        radius: 108 * skillScale,
+        radius: 118 * skillScale,
         spread: Math.PI * 1.9,
         color: secondaryCol,
-        life: 0.24,
-        maxLife: 0.24,
+        life: 0.28,
+        maxLife: 0.28,
       });
-      this.emitRing(startX, startY, primaryCol, 108 * skillScale);
-      this.spawnBurstParticles(startX, startY, primaryCol, 10);
+      this.shockwaves.push(
+        {
+          x: startX,
+          y: startY,
+          maxRadius: 135 * skillScale,
+          color: primaryCol,
+          accentColor: secondaryCol,
+          kind: 'arcane_hex',
+          life: 0.42,
+          maxLife: 0.42,
+          rotation: angle,
+        },
+        {
+          x: endX,
+          y: endY,
+          maxRadius: 150 * skillScale,
+          color: secondaryCol,
+          accentColor: primaryCol,
+          kind: 'arcane_hex',
+          life: 0.42,
+          maxLife: 0.42,
+          rotation: -angle,
+        },
+      );
+      this.spawnBurstParticles(startX, startY, primaryCol, 14);
+    } else {
+      this.shockwaves.push({
+        x: endX,
+        y: endY,
+        maxRadius: 130 * skillScale,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        kind: 'plasma',
+        life: 0.34,
+        maxLife: 0.34,
+        rotation: angle,
+      });
     }
 
     this.slashBursts.push({
-      x: endX + dx * 16,
-      y: endY + dy * 16,
+      x: endX + dx * 18,
+      y: endY + dy * 18,
       angle,
-      radius: (isShadowTwin ? 126 : 112) * skillScale,
-      spread: isShadowTwin ? Math.PI * 1.12 : Math.PI * 0.92,
+      radius: (isShadowTwin ? 142 : 132) * skillScale,
+      spread: isShadowTwin ? Math.PI * 1.2 : Math.PI * 1.05,
       color: primaryCol,
-      life: 0.23,
-      maxLife: 0.23,
+      life: 0.28,
+      maxLife: 0.28,
     });
-    this.emitRing(endX, endY, primaryCol, (isShadowTwin ? 115 : 88) * skillScale);
+    this.spawnBurstParticles(endX, endY, secondaryCol, 16);
 
-    const dmg = Math.round(((isShadowTwin ? 38 : 32) + this.waveIndex * 8) * this.stats.damageMult * skillScale);
+    const dmg = Math.round(((isShadowTwin ? 44 : 38) + this.waveIndex * 9) * this.stats.damageMult * skillScale);
     let hitAny = false;
     const hitSet = new Set<number>();
-    const sampleFracs = isShadowTwin ? [0, 0.35, 0.7, 1.0] : [0.35, 0.7, 1.0];
+    const sampleFracs = isShadowTwin ? [0, 0.33, 0.66, 1.0] : [0.25, 0.62, 1.0];
     for (const frac of sampleFracs) {
       const cx = startX + (endX - startX) * frac;
       const cy = startY + (endY - startY) * frac;
-      const hitRadius = (isShadowTwin ? 105 : 92) * skillScale;
+      const hitRadius = (isShadowTwin ? 120 : 108) * skillScale;
       for (const e of this.enemies) {
         if (hitSet.has(e.id) || e.hp <= 0) continue;
         if (Math.hypot(e.x - cx, e.y - cy) < hitRadius + e.radius) {
           hitSet.add(e.id);
           hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 320, 'skill');
+          this.damageEnemy(e, dmg, true, cx, cy, 340, 'skill');
         }
       }
     }
 
-    if (hitAny) {
-      this.hitstopTimer = isShadowTwin ? 0.044 : 0.038;
-      this.triggerShake(0.18, isShadowTwin ? 7 : 6);
-    } else {
-      this.triggerShake(0.08, 2.5);
-    }
-    this.onSound?.('dash');
+    this.triggerShake(0.22, hitAny ? 8.5 : 4);
     return true;
   }
 
@@ -1054,6 +1243,8 @@ export class GameEngine {
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
     if (this.playerSpeedBoostTimer > 0) this.playerSpeedBoostTimer = Math.max(0, this.playerSpeedBoostTimer - dt);
     if (this.playerOverdriveTimer > 0) this.playerOverdriveTimer = Math.max(0, this.playerOverdriveTimer - dt);
+    if (this.ultCutInTimer > 0) this.ultCutInTimer = Math.max(0, this.ultCutInTimer - dt);
+    if (this.swarmRushBannerTimer > 0) this.swarmRushBannerTimer = Math.max(0, this.swarmRushBannerTimer - dt);
     if (this.comboTimer > 0) {
       this.comboTimer = Math.max(0, this.comboTimer - dt);
       if (this.comboTimer <= 0) this.comboCount = 0;
@@ -1190,12 +1381,32 @@ export class GameEngine {
       });
     }
 
+    // ⚡ 怪潮来袭（每波倒计时 12 秒触发一轮环形怪海围剿，制造真实割草压力与大招释放爽点）
+    if (!this.swarmRushTriggered && this.waveTimeLeft <= 12 && this.waveTimeLeft > 3) {
+      this.swarmRushTriggered = true;
+      this.swarmRushBannerTimer = 2.2;
+      const rushCount = this.ecoMode ? 10 : 14;
+      const maxCap = this.ecoMode ? Math.round(spec.maxAlive * 0.68) : spec.maxAlive;
+      for (let i = 0; i < rushCount && this.enemies.length < maxCap; i++) {
+        const ang = (i / rushCount) * Math.PI * 2 + this.rng() * 0.2;
+        const dist = 330 + this.rng() * 90;
+        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        const kind = i === 0 ? spec.pool[spec.pool.length - 1] : spec.pool[i % Math.min(2, spec.pool.length)];
+        this.spawnEnemyAt(kind, sx, sy, false);
+      }
+      this.triggerShake(0.16, 4);
+      this.onSound?.('wave_clear');
+    }
+
+    const maxAlive = this.ecoMode ? Math.round(spec.maxAlive * 0.68) : spec.maxAlive;
     this.spawnTimer -= dt;
-    if (this.spawnTimer <= 0 && this.enemies.length < spec.maxAlive) {
-      this.spawnTimer = spec.spawnIntervalSec * (0.85 + this.rng() * 0.3);
+    if (this.spawnTimer <= 0 && this.enemies.length < maxAlive) {
+      const rushFactor = this.swarmRushTriggered ? 0.72 : 1;
+      this.spawnTimer = spec.spawnIntervalSec * rushFactor * (0.85 + this.rng() * 0.3);
       const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
       const ang = this.rng() * Math.PI * 2;
-      const dist = 420 + this.rng() * 140;
+      const dist = 410 + this.rng() * 140;
       const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
       const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
       this.spawnEnemyAt(kind, sx, sy, false);
@@ -1487,8 +1698,9 @@ export class GameEngine {
     const bladeLv = this.getSynergyLevel('blade');
     const bladeDmgBonus = bladeLv >= 2 ? 1.15 : 1;
     const effectiveRange = bladeLv >= 4 ? def.range * 1.22 : def.range;
-    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult * bladeDmgBonus;
-    const critChance = def.critChance + this.getEffectiveCritBonus();
+    const mastery = this.getWeaponMasteryBonuses(def.id);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult * bladeDmgBonus;
+    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
 
     for (const e of this.enemies) {
       if (e.hp <= 0 || w.hitIdsThisSwing.has(e.id)) continue;
@@ -1509,9 +1721,23 @@ export class GameEngine {
         const isCrit = this.rng() < critChance;
         const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
         this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid);
-        // 磁暴电弧圈自带连锁电弧弹跳
+        // 绯月镰刀首次命中释放 360° 血月收割环
+        if (def.id === 'scythe' && w.hitIdsThisSwing.size === 1) {
+          this.shockwaves.push({
+            x: w.mountX,
+            y: w.mountY,
+            maxRadius: effectiveRange * 0.96,
+            color: '#f43f5e',
+            accentColor: '#fda4af',
+            kind: 'blood_moon',
+            life: 0.24,
+            maxLife: 0.24,
+            rotation: w.attackTargetAngle,
+          });
+        }
+        // 磁暴电弧圈自带粗高压连锁电弧弹跳
         if (def.chainTargets && def.chainTargets > 0) {
-          this.triggerChainLightning(e, Math.round(dmg * 0.65), def.chainTargets, w.uid, def.color);
+          this.triggerChainLightning(e, Math.round(dmg * 0.68), def.chainTargets, w.uid, def.color, 3.6);
         }
       }
     }
@@ -1528,12 +1754,56 @@ export class GameEngine {
     const count = (def.projectileCount ?? 1) * salvoMult;
     const spread = (def.spreadRad ?? 0) + (salvoMult > 1 ? 0.14 : 0);
     const speed = def.projectileSpeed ?? 560;
-    const rawDmg = def.baseDamage * tierDmgMult * this.stats.damageMult;
-    const critChance = def.critChance + this.getEffectiveCritBonus();
+    const mastery = this.getWeaponMasteryBonuses(def.id);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult;
+    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
     const extraPierce = this.stats.bonusPierce + (gunLv >= 2 ? 1 : 0);
 
     const muzzleX = w.mountX + Math.cos(w.attackTargetAngle) * (def.visualLength + 4);
     const muzzleY = w.mountY + Math.sin(w.attackTargetAngle) * (def.visualLength + 4);
+
+    // 棱镜激光炮专属：瞬发贯穿全射程的霓虹激光光柱（告别普通小点弹道）
+    if (def.id === 'laser_prism') {
+      const beamCount = salvoMult > 1 ? 2 : 1;
+      const beamLen = def.range * 1.12;
+      for (let b = 0; b < beamCount; b++) {
+        const ang = w.attackTargetAngle + (beamCount > 1 ? (b === 0 ? -0.08 : 0.08) : 0);
+        const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
+        const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
+        this.beams.push({
+          x1: muzzleX,
+          y1: muzzleY,
+          x2: endX,
+          y2: endY,
+          color: def.color,
+          coreColor: '#ffffff',
+          width: 11 + w.tier * 2,
+          life: 0.19,
+          maxLife: 0.19,
+        });
+        const vx = endX - muzzleX;
+        const vy = endY - muzzleY;
+        const lenSq = vx * vx + vy * vy || 1;
+        for (const e of this.enemies) {
+          if (e.hp <= 0) continue;
+          const t = Math.max(0, Math.min(1, ((e.x - muzzleX) * vx + (e.y - muzzleY) * vy) / lenSq));
+          const px = muzzleX + t * vx;
+          const py = muzzleY + t * vy;
+          if (Math.hypot(e.x - px, e.y - py) <= e.radius + 14) {
+            const isCrit = this.rng() < critChance;
+            const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
+            this.damageEnemy(e, dmg, isCrit, muzzleX, muzzleY, def.knockback, w.uid);
+            this.spawnBurstParticles(e.x, e.y, def.accentColor, 4);
+          }
+        }
+      }
+      w.recoilVel = -210;
+      w.offsetAlongAim = -4;
+      w.muzzleFlashTimer = 0.1;
+      this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, 6);
+      this.onSound?.('shoot');
+      return;
+    }
 
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
@@ -1542,6 +1812,8 @@ export class GameEngine {
         id: this.nextId++,
         fromEnemy: false,
         sourceWeaponUid: w.uid,
+        sourceWeaponDefId: def.id,
+        homing: def.id === 'wand',
         x: muzzleX,
         y: muzzleY,
         prevX: muzzleX,
@@ -1585,6 +1857,20 @@ export class GameEngine {
       const p = this.projectiles[i];
       p.prevX = p.x;
       p.prevY = p.y;
+
+      // 紫晶法杖专属：自动追踪星陨彗星（平滑转向最近敌人）
+      if (p.homing && !p.fromEnemy) {
+        const target = this.findNearestEnemy(p.x, p.y, 380);
+        if (target && !p.hitIds.has(target.id)) {
+          const spd = Math.hypot(p.vx, p.vy) || 450;
+          const desired = Math.atan2(target.y - p.y, target.x - p.x);
+          const nextAng = lerpAngle(p.angle, desired, Math.min(1, 7.5 * dt));
+          p.angle = nextAng;
+          p.vx = Math.cos(nextAng) * spd;
+          p.vy = Math.sin(nextAng) * spd;
+        }
+      }
+
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.lifeSec -= dt;
@@ -1619,9 +1905,34 @@ export class GameEngine {
             p.sourceWeaponUid,
           );
 
-          // 雷鸣手雷爆炸溅射 AoE
+          // 紫晶法杖命中绽放奥术六芒星环
+          if (p.sourceWeaponDefId === 'wand') {
+            this.shockwaves.push({
+              x: e.x,
+              y: e.y,
+              maxRadius: 42,
+              color: '#c084fc',
+              accentColor: '#f5d0fe',
+              kind: 'arcane_hex',
+              life: 0.22,
+              maxLife: 0.22,
+              rotation: p.angle,
+            });
+          }
+
+          // 雷鸣手雷爆炸溅射 AoE + 双层等离子冲击波
           if (p.explosiveRadius && p.explosiveRadius > 0) {
-            this.emitRing(p.x, p.y, p.color, p.explosiveRadius);
+            this.shockwaves.push({
+              x: p.x,
+              y: p.y,
+              maxRadius: p.explosiveRadius,
+              color: p.color,
+              accentColor: '#fef08a',
+              kind: 'plasma',
+              life: 0.28,
+              maxLife: 0.28,
+              rotation: 0,
+            });
             this.spawnBurstParticles(p.x, p.y, '#fb923c', 12);
             const splashDmg = Math.round(dmg * 0.72);
             for (const other of this.enemies) {
@@ -2024,12 +2335,17 @@ export class GameEngine {
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
 
-    // 累加武器或主动技伤害贡献统计
+    // 累加武器或主动技伤害贡献统计 + 记录致命一击来源（用于大招双倍金币 & 武器熟练度）
     if (source === 'skill') {
       this.skillDamageDealt += finalDamage;
+      enemy.killedBySkill = true;
     } else if (typeof source === 'number') {
       const w = this.weapons.find((it) => it.uid === source);
-      if (w) w.damageDealt += finalDamage;
+      if (w) {
+        w.damageDealt += finalDamage;
+        enemy.lastHitWeaponDefId = w.defId;
+        enemy.killedBySkill = false;
+      }
     }
 
     if (!enemy.isBoss && knockback > 0) {
@@ -2058,6 +2374,7 @@ export class GameEngine {
     this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 7 : 4);
     if (crit) {
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
+      if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.04);
       this.onSound?.('crit');
       // 金色祝福「烈焰爆裂」：暴击引爆范围炎爆
       if (this.stats.burnOnCrit && allowThunderProc) {
@@ -2121,6 +2438,7 @@ export class GameEngine {
     maxBounces: number,
     source: number | 'skill' | undefined,
     color: string,
+    width = 2.6,
   ): void {
     const visited = new Set<number>([origin.id]);
     let curr: EnemyEntity = origin;
@@ -2148,9 +2466,9 @@ export class GameEngine {
       this.lightningBolts.push({
         points: boltPts,
         color,
-        life: 0.18,
-        maxLife: 0.18,
-        width: 2.6,
+        life: 0.2,
+        maxLife: 0.2,
+        width,
       });
     }
   }
@@ -2160,6 +2478,12 @@ export class GameEngine {
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
+    // 每次击杀缩减大招冷却 0.06s，形成割草 → 放大的爽快闭环
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.06);
+    // 记录武器击杀数，结算时永久累积武器熟练度
+    if (e.lastHitWeaponDefId) {
+      this.weaponKillsThisRun[e.lastHitWeaponDefId] = (this.weaponKillsThisRun[e.lastHitWeaponDefId] ?? 0) + 1;
+    }
 
     const def = ENEMIES[e.kind];
     this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : e.isElite ? 18 : 11);
@@ -2190,7 +2514,9 @@ export class GameEngine {
       });
     }
 
-    const goldMult = 1 + this.stats.goldBonusPct + this.getComboGoldBonusPct();
+    // 大招击杀掉落双倍金币并直接磁吸飞回玩家！
+    const ultGoldMult = e.killedBySkill ? 2 : 1;
+    const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult;
     const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
     this.pickups.push({
       id: this.nextId++,
@@ -2198,7 +2524,7 @@ export class GameEngine {
       x: e.x,
       y: e.y,
       value: goldVal,
-      magnetized: false,
+      magnetized: Boolean(e.killedBySkill),
       lifeSec: 25,
     });
 
@@ -2362,6 +2688,16 @@ export class GameEngine {
     for (let i = this.lightningBolts.length - 1; i >= 0; i--) {
       this.lightningBolts[i].life -= dt;
       if (this.lightningBolts[i].life <= 0) this.lightningBolts.splice(i, 1);
+    }
+
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      this.beams[i].life -= dt;
+      if (this.beams[i].life <= 0) this.beams.splice(i, 1);
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      this.shockwaves[i].life -= dt;
+      if (this.shockwaves[i].life <= 0) this.shockwaves.splice(i, 1);
     }
   }
 

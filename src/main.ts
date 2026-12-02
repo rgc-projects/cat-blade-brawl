@@ -7,7 +7,14 @@ import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
 import { ChapterId, HeroId, ItemDef, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
-import { DAILY_HERO_TRIAL_LIMIT, progressStore, QualityMode, RunUnlockResult } from '@platform/ProgressStore';
+import {
+  DAILY_HERO_TRIAL_LIMIT,
+  progressStore,
+  QualityMode,
+  RunUnlockResult,
+  WEAPON_MASTERY_KILL_MILESTONES,
+  WEAPON_MASTERY_MAX_LEVEL,
+} from '@platform/ProgressStore';
 import {
   AGE_RATING_CONTENT,
   AGE_RATING_TITLE,
@@ -40,6 +47,7 @@ const bossHpEl = document.getElementById('hud-boss-hp')!;
 const bossFillEl = document.getElementById('hud-boss-fill')!;
 const bossWarnEl = document.getElementById('hud-boss-warning')!;
 const bossWarnNameEl = document.getElementById('hud-boss-warning-name')!;
+const swarmBannerEl = document.getElementById('hud-swarm-banner')!;
 const ftueCombatTipEl = document.getElementById('hud-ftue-tip')!;
 const dismissFtueBtn = document.getElementById('btn-dismiss-ftue')!;
 const hudSynergies = document.getElementById('hud-synergies')!;
@@ -202,6 +210,7 @@ let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
 let settingsOpen = false;
 let legalModal: 'age' | 'privacy' | null = null;
+let loadoutPickerSlot: 0 | 1 | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
 let confirmResetPending = false;
@@ -212,7 +221,7 @@ let selectedEndless = false;
 let lastPhase = engine.phase;
 let runRecorded = false;
 let doubledStardustThisRun = false;
-let lastRunUnlocks: RunUnlockResult = { newHeroes: [], newSkins: [], stardustEarned: 0 };
+let lastRunUnlocks: RunUnlockResult = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
 
 interface PortraitTarget {
   canvas: HTMLCanvasElement;
@@ -353,11 +362,14 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   inspectedSkinId = finalSkin;
   runRecorded = false;
   doubledStardustThisRun = false;
-  lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0 };
+  lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
+  loadoutPickerSlot = null;
 
   engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels(), {
     chapterId: selectedChapterId,
     endless: selectedEndless && progressStore.isEndlessUnlocked(),
+    customStarterWeaponIds: progressStore.getHeroLoadout(finalHero),
+    weaponMastery: progressStore.getWeaponMasteryLevelMap(),
   });
   joystick.reset();
   lastPhase = engine.phase;
@@ -456,6 +468,9 @@ function syncHud(): void {
     bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
     bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
   }
+
+  // 怪潮来袭预警横幅
+  swarmBannerEl.classList.toggle('hidden', engine.swarmRushBannerTimer <= 0);
 
   const hero = engine.getActiveHero();
   const skin = engine.getActiveSkin();
@@ -564,8 +579,11 @@ function renderLobbyOverlay(): void {
   const unclaimedCount = progressStore.getUnclaimedQuestCount();
   const remainingTrials = progressStore.getRemainingHeroTrials();
 
+  const heroLoadout = progressStore.getHeroLoadout(inspectedHeroId);
+  const masteryMap = progressStore.getWeaponMasteryLevelMap();
+
   engine.chapterId = selectedChapterId;
-  engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
+  engine.setPreviewHero(inspectedHeroId, inspectedSkinId, heroLoadout, masteryMap);
 
   const endlessUnlocked = progressStore.isEndlessUnlocked();
   const chapterStripHtml = `
@@ -671,9 +689,28 @@ function renderLobbyOverlay(): void {
     `;
   }
 
-  const starterSummary = activeHero.starterWeapons
-    .map((sw) => `${WEAPONS[sw.defId].name}·${TIER_META[sw.tier].label}`)
+  const starterSummary = heroLoadout
+    .map((wid) => {
+      const m = progressStore.getWeaponMastery(wid);
+      return `${WEAPONS[wid].name}${m.level >= 5 ? '·二阶传家宝' : `·Lv.${m.level}`}`;
+    })
     .join(' / ');
+
+  const renderFlankSlot = (slotIdx: 0 | 1): string => {
+    const wid = heroLoadout[slotIdx];
+    const def = WEAPONS[wid];
+    const m = progressStore.getWeaponMastery(wid);
+    const isHeirloom = m.level >= WEAPON_MASTERY_MAX_LEVEL;
+    const tier: WeaponTier = isHeirloom ? 2 : 1;
+    return `
+      <button class="flank-weapon-slot ${isHeirloom ? 'heirloom' : ''}" type="button" data-open-loadout="${slotIdx}" title="点击更换${slotIdx === 0 ? '左' : '右'}手初始武器或强化熟练度">
+        <span class="flank-slot-tag">${slotIdx === 0 ? '左武装' : '右武装'}</span>
+        <canvas class="flank-slot-canvas" data-weapon-thumb="${wid}" data-weapon-tier="${tier}" data-w="64" data-h="46"></canvas>
+        <span class="flank-slot-name" style="color:${def.color}">${def.name}</span>
+        <span class="flank-slot-lv ${isHeirloom ? 'max' : ''}">${isHeirloom ? '★ 传家宝 T2' : `熟练 Lv.${m.level}`}</span>
+      </button>
+    `;
+  };
 
   const talentsHtml = TALENT_LIST.map((td) => {
     const lv = progressStore.getTalentLevel(td.id);
@@ -801,7 +838,9 @@ function renderLobbyOverlay(): void {
             </div>
 
             <div class="showcase-pedestal">
-              <canvas class="showcase-canvas" data-portrait-hero="${activeHero.id}" data-portrait-skin="${activeSkin.id}" data-portrait-scale="2.15" data-w="280" data-h="220"></canvas>
+              ${renderFlankSlot(0)}
+              <canvas class="showcase-canvas" data-portrait-hero="${activeHero.id}" data-portrait-skin="${activeSkin.id}" data-portrait-scale="2.15" data-w="240" data-h="210"></canvas>
+              ${renderFlankSlot(1)}
             </div>
 
             <div class="skill-spotlight">
@@ -913,6 +952,67 @@ function renderLobbyOverlay(): void {
     `
     : '';
 
+  const loadoutModalHtml =
+    loadoutPickerSlot !== null
+      ? (() => {
+          const currentWid = heroLoadout[loadoutPickerSlot];
+          const cards = WEAPON_LIST.map((w) => {
+            const unlocked = progressStore.isWeaponUnlockedForLoadout(w.id, inspectedHeroId);
+            const m = progressStore.getWeaponMastery(w.id);
+            const isEquipped = w.id === currentWid;
+            const isMax = m.level >= WEAPON_MASTERY_MAX_LEVEL;
+            const cost = progressStore.getWeaponMasteryUpgradeCost(w.id);
+            const canUp = unlocked && progressStore.canUpgradeWeaponMastery(w.id);
+            const nextKillTarget = isMax ? m.kills : WEAPON_MASTERY_KILL_MILESTONES[m.level];
+            const bonusDmg = (m.level - 1) * 6;
+            const bonusCrit = (m.level - 1) * 2;
+            const tier: WeaponTier = isMax ? 2 : 1;
+            return `
+              <div class="loadout-card ${isEquipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}">
+                <div class="loadout-card-top">
+                  <canvas data-weapon-thumb="${w.id}" data-weapon-tier="${tier}" data-w="74" data-h="46"></canvas>
+                  <div class="loadout-card-meta">
+                    <div class="loadout-card-name" style="color:${unlocked ? w.color : '#64748b'}">${w.name}</div>
+                    <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练度 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL}`}</div>
+                  </div>
+                </div>
+                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}% · 累计击败 ${m.kills}` : `${w.description}（击败 ${m.kills}/${nextKillTarget} 自动升阶）`) : '局内黑市获得过即可带出装备'}</div>
+                <div class="loadout-card-actions">
+                  ${
+                    unlocked
+                      ? `<button class="btn ${isEquipped ? 'btn-ghost' : 'btn-primary'} loadout-btn" type="button" data-pick-loadout="${w.id}" ${isEquipped ? 'disabled' : ''}>${isEquipped ? '已装配' : '装配'}</button>
+                         ${
+                           !isMax
+                             ? `<button class="btn btn-cyan loadout-btn" type="button" data-upgrade-mastery="${w.id}" ${canUp ? '' : 'disabled'}>${ICONS.stardust(11)} ${cost} 升阶</button>`
+                             : `<span class="loadout-max-tag">传家宝已满</span>`
+                         }`
+                      : `<span class="loadout-lock-tag">${ICONS.lock(11)} 未收录</span>`
+                  }
+                </div>
+              </div>
+            `;
+          }).join('');
+          return `
+            <div class="modal-backdrop" style="z-index:48;">
+              <div class="modal-card loadout-modal">
+                <div class="modal-header">
+                  <div>
+                    <div class="brand-title" style="font-size:20px;">军械配装 · ${loadoutPickerSlot === 0 ? '左武装槽' : '右武装槽'}</div>
+                    <div class="brand-code">带出战利品：局内获得的武器均可在此自由带入开局 · 满级 Lv.5 传家宝开局即为二阶！</div>
+                  </div>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <span class="pill stardust-pill">${ICONS.stardust(13)} <strong>${snap.stardust}</strong></span>
+                    <button id="btn-reset-loadout" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">恢复默认</button>
+                    <button id="btn-close-loadout" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
+                  </div>
+                </div>
+                <div class="loadout-grid">${cards}</div>
+              </div>
+            </div>
+          `;
+        })()
+      : '';
+
   const legalModalHtml = legalModal
     ? `
       <div class="modal-backdrop" style="z-index:50;">
@@ -936,7 +1036,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.0</span>
+          <span class="brand-code">CYBER BLADE // V1.1</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -970,13 +1070,68 @@ function renderLobbyOverlay(): void {
       </nav>
 
       ${settingsModalHtml}
+      ${loadoutModalHtml}
       ${legalModalHtml}
     </div>
   `;
 
-  if (lobbyTab === 'heroes') bindPortraitCanvases();
-  else portraitTargets = [];
+  if (lobbyTab === 'heroes') {
+    bindPortraitCanvases();
+    paintWeaponThumbs(overlayRoot);
+  } else {
+    portraitTargets = [];
+  }
   if (lobbyTab === 'codex' && codexSubTab === 'weapons') paintWeaponThumbs(overlayRoot);
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-open-loadout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      loadoutPickerSlot = Number(btn.dataset.openLoadout) === 1 ? 1 : 0;
+      renderLobbyOverlay();
+    });
+  });
+
+  document.getElementById('btn-close-loadout')?.addEventListener('click', () => {
+    sound.playUiClick();
+    loadoutPickerSlot = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-reset-loadout')?.addEventListener('click', () => {
+    sound.playUiClick();
+    progressStore.resetHeroLoadout(inspectedHeroId);
+    showToast('已恢复英雄默认双初始武器');
+    renderLobbyOverlay();
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-loadout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      if (loadoutPickerSlot === null) return;
+      const wid = btn.dataset.pickLoadout!;
+      if (progressStore.setHeroLoadoutSlot(inspectedHeroId, loadoutPickerSlot, wid)) {
+        sound.play('buy');
+        showToast(`已装备「${WEAPONS[wid].name}」到${loadoutPickerSlot === 0 ? '左' : '右'}武装槽！`);
+        loadoutPickerSlot = null;
+        renderLobbyOverlay();
+      }
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-upgrade-mastery]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const wid = btn.dataset.upgradeMastery!;
+      if (progressStore.upgradeWeaponMastery(wid)) {
+        const m = progressStore.getWeaponMastery(wid);
+        sound.play('merge');
+        showToast(
+          m.level >= WEAPON_MASTERY_MAX_LEVEL
+            ? `★「${WEAPONS[wid].name}」晋升 Lv.5 传家宝！开局直接二阶！`
+            : `「${WEAPONS[wid].name}」熟练度提升至 Lv.${m.level}！`,
+        );
+        renderLobbyOverlay();
+      }
+    });
+  });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -1771,6 +1926,8 @@ function renderOverlay(): void {
         chapterId: engine.chapterId,
         endless: engine.endlessMode,
         heroName: engine.getActiveHero().name,
+        weaponKills: engine.weaponKillsThisRun,
+        weaponMaxTier: engine.weaponMaxTierThisRun,
       },
     );
     if (engine.endlessMode) {
@@ -1782,6 +1939,9 @@ function renderOverlay(): void {
     ...lastRunUnlocks.newHeroes.map((hid) => `英雄「${HEROES[hid].name}」`),
     ...lastRunUnlocks.newSkins.map((sid) => `皮肤「${SKIN_BY_ID[sid].name}」`),
   ];
+  const masteryUpLabels = lastRunUnlocks.masteryUps.map(
+    (mu) => `${WEAPONS[mu.weaponId]?.name ?? mu.weaponId} ${mu.newLevel >= WEAPON_MASTERY_MAX_LEVEL ? '★Lv.5 传家宝' : `Lv.${mu.newLevel}`}`,
+  );
   const mvp = engine.getDamageBreakdown()[0];
   const earnedDust = lastRunUnlocks.stardustEarned;
   const chapterName = CHAPTERS[engine.chapterId].name;
@@ -1800,6 +1960,11 @@ function renderOverlay(): void {
       <div class="stardust-reward-box">
         ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
       </div>
+      ${
+        masteryUpLabels.length > 0
+          ? `<div class="unlock-banner" style="border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.14);color:#bae6fd;">带出战利品 · 武器熟练度提升：${masteryUpLabels.join('、')}</div>`
+          : ''
+      }
       ${
         unlockedLabels.length > 0
           ? `<div class="unlock-banner">进度达成 · 免费解锁：${unlockedLabels.join('、')}</div>`
