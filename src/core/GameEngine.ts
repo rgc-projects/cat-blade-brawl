@@ -38,6 +38,7 @@ import {
   ShockwaveRingEntity,
   ShopOffer,
   SlashBurstEntity,
+  UltimateZoneEntity,
   Vec2,
   WeaponTag,
   WeaponTier,
@@ -149,6 +150,7 @@ export class GameEngine {
   public shockwaves: ShockwaveRingEntity[] = [];
   public rotatingLasers: RotatingLaserEntity[] = [];
   public hazards: HazardZoneEntity[] = [];
+  public ultZones: UltimateZoneEntity[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
@@ -253,15 +255,15 @@ export class GameEngine {
     const swiftLv = this.getSynergyLevel('swift');
     const gunBonus = isRanged && gunLv >= 4 ? 0.2 : 0;
     const swiftBonus = swiftLv >= 6 ? (this.getEffectiveMoveSpeed() * 0.25) / 235 : 0;
-    const overdriveBonus = this.playerOverdriveTimer > 0 ? 0.55 : 0;
+    const overdriveBonus = this.playerOverdriveTimer > 0 ? 0.65 : 0;
     return Math.max(0.35, this.stats.attackSpeedMult + gunBonus + swiftBonus + overdriveBonus);
   }
 
   public getEffectiveSkillCooldown(): number {
     const hero = this.getActiveHero();
     const arcaneLv = this.getSynergyLevel('arcane');
-    const cdMult = Math.max(0.35, this.stats.skillCdMult * (arcaneLv >= 2 ? 0.85 : 1));
-    return (hero.skill.cooldownSec * cdMult) / Math.max(0.5, this.stats.attackSpeedMult);
+    const cdMult = Math.max(0.45, this.stats.skillCdMult * (arcaneLv >= 2 ? 0.85 : 1));
+    return Math.max(3.2, hero.skill.cooldownSec * cdMult);
   }
 
   public getComboGoldBonusPct(): number {
@@ -495,6 +497,7 @@ export class GameEngine {
     this.shockwaves = [];
     this.rotatingLasers = [];
     this.hazards = [];
+    this.ultZones = [];
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -978,12 +981,12 @@ export class GameEngine {
     const skillKind = hero.skill.kind;
 
     if (skillKind === 'frost_nova') {
-      // ❄️ 绝对零度：235px 巨型六瓣霜华冰星绽放 + 全场冰冻减速 65%（持续 2.6 秒）
+      // ❄️ 极寒冰域（霜月剑猫）：原地展开 4.5 秒 260px 暴风雪持续领域（70% 冰缓 + 持续霜刃切割），结束时引爆巨额碎冰核爆！
       const cx = this.playerX;
       const cy = this.playerY;
-      const radius = 235 * skillScale;
-      this.playerDashTimer = 0.28;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.48);
+      const radius = 260 * skillScale;
+      this.playerDashTimer = 0.26;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.55);
 
       this.shockwaves.push({
         x: cx,
@@ -992,83 +995,65 @@ export class GameEngine {
         color: primaryCol,
         accentColor: secondaryCol,
         kind: 'frost_star',
-        life: 0.42,
-        maxLife: 0.42,
+        life: 0.45,
+        maxLife: 0.45,
         rotation: this.elapsedSec,
-      });
-      this.emitRing(cx, cy, secondaryCol, radius * 0.72);
-      this.slashBursts.push({
-        x: cx,
-        y: cy,
-        angle: this.elapsedSec,
-        radius: radius * 0.9,
-        spread: Math.PI * 1.96,
-        color: primaryCol,
-        life: 0.32,
-        maxLife: 0.32,
       });
       this.spawnBurstParticles(cx, cy, secondaryCol, 22);
 
-      const dmg = Math.round((36 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
-      let hitAny = false;
+      const pulseDmg = Math.round((24 + this.waveIndex * 6) * this.stats.damageMult * skillScale);
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < radius + e.radius) {
-          hitAny = true;
-          e.slowTimer = Math.max(e.slowTimer ?? 0, 2.6);
-          this.damageEnemy(e, dmg, true, cx, cy, 220, 'skill', true, 'ice');
+        if (Math.hypot(e.x - cx, e.y - cy) <= radius + e.radius) {
+          e.slowTimer = Math.max(e.slowTimer ?? 0, 2.4);
         }
       }
-      this.triggerShake(0.24, hitAny ? 8 : 4.5);
+      this.ultZones.push({
+        id: this.nextId++,
+        kind: 'frost_domain',
+        x: cx,
+        y: cy,
+        radius,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        life: 4.5,
+        maxLife: 4.5,
+        tickTimer: 0.05,
+        tickInterval: 0.42,
+        damage: pulseDmg,
+        followPlayer: false,
+        rotation: 0,
+        pulsesDone: 0,
+      });
+      this.triggerShake(0.24, 6.5);
       return true;
     }
 
     if (skillKind === 'bullet_barrage') {
-      // 🔫 弹幕过载：16 向霓虹激光射线齐发 + 穿透星弹雨 + 2.4 秒攻速超频 (+55%)
+      // 🔫 星穹狂潮（星穹双枪兔）：3.6 秒攻速超频 +65% + 浮游炮每 0.24s 螺旋倾泻 6 向穿透星弹雨！
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.24;
-      this.playerOverdriveTimer = 2.4;
+      this.playerDashTimer = 0.22;
+      this.playerOverdriveTimer = 3.6;
 
-      const shotCount = arcaneLv >= 4 ? 18 : 16;
-      const baseDmg = Math.round((24 + this.waveIndex * 6.5) * this.stats.damageMult * skillScale);
-      for (let k = 0; k < shotCount; k++) {
-        const a = (k / shotCount) * Math.PI * 2 + this.elapsedSec * 0.6;
-        const spd = 650;
-        const col = k % 2 === 0 ? primaryCol : secondaryCol;
-        this.beams.push({
-          x1: cx + Math.cos(a) * 16,
-          y1: cy + Math.sin(a) * 16,
-          x2: cx + Math.cos(a) * (240 * skillScale),
-          y2: cy + Math.sin(a) * (240 * skillScale),
-          color: col,
-          coreColor: '#ffffff',
-          width: 7,
-          life: 0.22,
-          maxLife: 0.22,
-        });
-        this.projectiles.push({
-          id: this.nextId++,
-          fromEnemy: false,
-          element: 'thunder',
-          x: cx + Math.cos(a) * 18,
-          y: cy + Math.sin(a) * 18,
-          prevX: cx,
-          prevY: cy,
-          vx: Math.cos(a) * spd,
-          vy: Math.sin(a) * spd,
-          angle: a,
-          damage: baseDmg,
-          radius: 6.5,
-          color: col,
-          pierceLeft: 3 + this.stats.bonusPierce,
-          hitIds: new Set(),
-          lifeSec: 0.78,
-          knockback: 160,
-          critChance: 0.3 + this.getEffectiveCritBonus(),
-          shape: 'bolt',
-        });
-      }
+      const boltDmg = Math.round((22 + this.waveIndex * 5.8) * this.stats.damageMult * skillScale);
+      this.ultZones.push({
+        id: this.nextId++,
+        kind: 'bullet_storm',
+        x: cx,
+        y: cy,
+        radius: 115 * skillScale,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        life: 3.6,
+        maxLife: 3.6,
+        tickTimer: 0.01,
+        tickInterval: 0.24,
+        damage: boltDmg,
+        followPlayer: true,
+        rotation: this.elapsedSec,
+        pulsesDone: 0,
+      });
       this.shockwaves.push({
         x: cx,
         y: cy,
@@ -1081,140 +1066,105 @@ export class GameEngine {
         rotation: 0,
       });
       this.spawnBurstParticles(cx, cy, secondaryCol, 18);
-      this.triggerShake(0.2, 6);
+      this.triggerShake(0.22, 6);
       return true;
     }
 
     if (skillKind === 'flame_whirlwind') {
-      // 🔥 烈焰旋风斩：3 层烈焰火龙卷震荡环 + 360° 双环火刃 + 1.8s 疾风加速
+      // 🔥 焚天炎轮（赤焰狐忍）：开启 4.0 秒护体炎轮（跟随主角）+ 疾风加速 +35% + 持续绞杀周身并沿途爆燃火痕！
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.3;
-      this.playerSpeedBoostTimer = 1.8;
+      this.playerDashTimer = 0.26;
+      this.playerSpeedBoostTimer = 4.0;
 
-      this.shockwaves.push(
-        {
-          x: cx,
-          y: cy,
-          maxRadius: 185 * skillScale,
-          color: primaryCol,
-          accentColor: '#fef08a',
-          kind: 'flame_vortex',
-          life: 0.42,
-          maxLife: 0.42,
-          rotation: this.elapsedSec * 2,
-        },
-        {
-          x: cx,
-          y: cy,
-          maxRadius: 125 * skillScale,
-          color: secondaryCol,
-          accentColor: '#ffffff',
-          kind: 'flame_vortex',
-          life: 0.34,
-          maxLife: 0.34,
-          rotation: -this.elapsedSec * 2.5,
-        },
-      );
-      this.slashBursts.push({
+      const tickDmg = Math.round((28 + this.waveIndex * 7.2) * this.stats.damageMult * skillScale);
+      this.ultZones.push({
+        id: this.nextId++,
+        kind: 'flame_vortex',
         x: cx,
         y: cy,
-        angle: this.elapsedSec * 2,
-        radius: 162 * skillScale,
-        spread: Math.PI * 1.94,
+        radius: 158 * skillScale,
         color: primaryCol,
-        life: 0.3,
-        maxLife: 0.3,
+        accentColor: '#fef08a',
+        life: 4.0,
+        maxLife: 4.0,
+        tickTimer: 0.02,
+        tickInterval: 0.28,
+        damage: tickDmg,
+        followPlayer: true,
+        rotation: this.elapsedSec * 2,
+        pulsesDone: 0,
       });
-      this.slashBursts.push({
+      this.shockwaves.push({
         x: cx,
         y: cy,
-        angle: this.elapsedSec * 2 + Math.PI,
-        radius: 112 * skillScale,
-        spread: Math.PI * 1.8,
-        color: secondaryCol,
-        life: 0.25,
-        maxLife: 0.25,
+        maxRadius: 175 * skillScale,
+        color: primaryCol,
+        accentColor: '#fef08a',
+        kind: 'flame_vortex',
+        life: 0.4,
+        maxLife: 0.4,
+        rotation: this.elapsedSec,
       });
-      this.spawnBurstParticles(cx, cy, secondaryCol, 22);
-
-      const dmg = Math.round((36 + this.waveIndex * 9) * this.stats.damageMult * skillScale);
-      let hitAny = false;
-      for (const e of this.enemies) {
-        if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 175 * skillScale + e.radius) {
-          hitAny = true;
-          this.damageEnemy(e, dmg, true, cx, cy, 340, 'skill', true, 'fire');
-        }
-      }
-      this.triggerShake(0.24, hitAny ? 8 : 4.5);
+      this.spawnBurstParticles(cx, cy, secondaryCol, 20);
+      this.triggerShake(0.24, 7);
       return true;
     }
 
     if (skillKind === 'emp_shockwave') {
-      // 🌩️ 电磁震荡：双层巨型等离子冲击波 + 6 道天降轨道雷柱 + 0.6s 护盾
+      // 🌩️ 天雷劫域（雷霆机甲猫）：召唤 5.2 秒 320px 超大雷暴领域，持续不断从天劈下密集落雷轰炸！（CD 最长）
       const cx = this.playerX;
       const cy = this.playerY;
-      this.playerDashTimer = 0.28;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.6);
+      const radius = 320 * skillScale;
+      this.playerDashTimer = 0.26;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.72);
 
-      this.shockwaves.push(
-        {
-          x: cx,
-          y: cy,
-          maxRadius: 265 * skillScale,
-          color: primaryCol,
-          accentColor: '#ffffff',
-          kind: 'plasma',
-          life: 0.4,
-          maxLife: 0.4,
-          rotation: 0,
-        },
-        {
-          x: cx,
-          y: cy,
-          maxRadius: 175 * skillScale,
-          color: secondaryCol,
-          accentColor: primaryCol,
-          kind: 'plasma',
-          life: 0.3,
-          maxLife: 0.3,
-          rotation: 0,
-        },
-      );
-      this.spawnBurstParticles(cx, cy, secondaryCol, 24);
+      this.shockwaves.push({
+        x: cx,
+        y: cy,
+        maxRadius: radius,
+        color: primaryCol,
+        accentColor: '#fef08a',
+        kind: 'plasma',
+        life: 0.45,
+        maxLife: 0.45,
+        rotation: 0,
+      });
+      this.spawnBurstParticles(cx, cy, '#fef08a', 24);
 
-      const dmg = Math.round((40 + this.waveIndex * 10) * this.stats.damageMult * skillScale);
-      let hitAny = false;
-      const struck: EnemyEntity[] = [];
-      for (const e of this.enemies) {
-        if (e.hp <= 0) continue;
-        if (Math.hypot(e.x - cx, e.y - cy) < 265 * skillScale + e.radius) {
-          hitAny = true;
-          struck.push(e);
-          this.damageEnemy(e, dmg, true, cx, cy, 480, 'skill', true, 'thunder');
-        }
-      }
-      // 轨道天雷点名轰击最多 6 个范围内目标
-      const boltTargets = struck.slice(0, 6);
-      for (const t of boltTargets) {
-        this.lightningBolts.push({
-          points: [
-            { x: t.x + (this.rng() - 0.5) * 24, y: t.y - 230 },
-            { x: t.x + (this.rng() - 0.5) * 28, y: t.y - 115 },
-            { x: t.x, y: t.y },
-          ],
-          color: '#fef08a',
-          life: 0.28,
-          maxLife: 0.28,
-          width: 4.5,
-        });
-      }
-      this.triggerShake(0.28, hitAny ? 9.5 : 5);
+      const boltDmg = Math.round((34 + this.waveIndex * 8.5) * this.stats.damageMult * skillScale);
+      this.ultZones.push({
+        id: this.nextId++,
+        kind: 'thunder_storm',
+        x: cx,
+        y: cy,
+        radius,
+        color: primaryCol,
+        accentColor: '#fef08a',
+        life: 5.2,
+        maxLife: 5.2,
+        tickTimer: 0.02,
+        tickInterval: 0.22,
+        damage: boltDmg,
+        followPlayer: true,
+        rotation: 0,
+        pulsesDone: 0,
+      });
+      this.floatingTexts.push({
+        x: cx,
+        y: cy - 38,
+        vy: -32,
+        text: '⚡ 天雷劫域降临!',
+        color: '#fef08a',
+        crit: true,
+        life: 1.2,
+        maxLife: 1.2,
+      });
+      this.triggerShake(0.32, 9);
       return true;
     }
 
-    // ⚡ 瞬步斩（star_cat）或 🌌 影阵双斩（shadow_king）
+    // ⚡ 瞬步斩（star_cat：经典保留原手感）或 🌌 影界绝狱（shadow_king：瞬步 + 3.2 秒虚空引力奇点聚怪 + 4 次双点次元交叉斩）
     const isShadowTwin = skillKind === 'shadow_twin_slash';
     const startX = this.playerX;
     const startY = this.playerY;
@@ -1253,6 +1203,23 @@ export class GameEngine {
     });
 
     if (isShadowTwin) {
+      this.ultZones.push({
+        id: this.nextId++,
+        kind: 'shadow_singularity',
+        x: startX,
+        y: startY,
+        radius: 190 * skillScale,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        life: 3.2,
+        maxLife: 3.2,
+        tickTimer: 0.55,
+        tickInterval: 0.65,
+        damage: Math.round((36 + this.waveIndex * 8.2) * this.stats.damageMult * skillScale),
+        followPlayer: false,
+        rotation: angle,
+        pulsesDone: 0,
+      });
       this.slashBursts.push({
         x: startX,
         y: startY,
@@ -1267,7 +1234,7 @@ export class GameEngine {
         {
           x: startX,
           y: startY,
-          maxRadius: 135 * skillScale,
+          maxRadius: 155 * skillScale,
           color: primaryCol,
           accentColor: secondaryCol,
           kind: 'arcane_hex',
@@ -1386,10 +1353,11 @@ export class GameEngine {
     // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
     this.updateWeapons(dt, input);
 
-    // 4. 更新弹道、旋转激光、地面预警区、敌人 AI、拾取物与粒子
+    // 4. 更新弹道、旋转激光、地面预警区、持续大招领域、敌人 AI、拾取物与粒子
     this.updateProjectiles(dt);
     this.updateRotatingLasers(dt);
     this.updateHazards(dt);
+    this.updateUltZones(dt);
     this.updateEnemies(dt);
     this.updatePickups(dt);
     this.updateVisualLists(dt);
@@ -1403,6 +1371,244 @@ export class GameEngine {
     const bossAlive = isBossWave && this.enemies.some((e) => e.isBoss);
     if (this.phase === 'combat' && ((isBossWave && !bossAlive) || (!isBossWave && this.waveTimeLeft <= 0))) {
       this.completeWave();
+    }
+  }
+
+  /**
+   * 持续型英雄专属大招更新器（天雷劫域持续劈雷 / 极寒冰域+碎冰爆 / 焚天炎轮 / 星穹螺旋弹幕 / 影界引力奇点）
+   */
+  private updateUltZones(dt: number): void {
+    for (let i = this.ultZones.length - 1; i >= 0; i--) {
+      const z = this.ultZones[i];
+      z.life -= dt;
+      z.rotation += dt * 3.2;
+      if (z.followPlayer) {
+        z.x = this.playerX;
+        z.y = this.playerY;
+      }
+
+      // 影界绝狱：持续引力拉扯范围内非 Boss 妖灵向奇点中心汇聚
+      if (z.kind === 'shadow_singularity') {
+        for (const e of this.enemies) {
+          if (e.hp <= 0 || e.isBoss) continue;
+          const dx = z.x - e.x;
+          const dy = z.y - e.y;
+          const d = Math.hypot(dx, dy);
+          if (d > 14 && d < z.radius * 1.25) {
+            const pull = 195 * dt;
+            e.x += (dx / d) * pull;
+            e.y += (dy / d) * pull;
+          }
+        }
+      }
+
+      z.tickTimer -= dt;
+      if (z.tickTimer <= 0) {
+        z.tickTimer += z.tickInterval;
+        z.pulsesDone += 1;
+
+        if (z.kind === 'thunder_storm') {
+          // 🌩️ 雷霆机甲猫「天雷劫域」：每 0.22s 从天劈下 2~3 道粗壮雷击！优先劈领域内敌人，没怪也会在范围内随机落雷！
+          const candidates = this.enemies.filter(
+            (e) => e.hp > 0 && Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius,
+          );
+          const strikeCount = candidates.length >= 4 ? 3 : 2;
+          for (let s = 0; s < strikeCount; s++) {
+            let tx: number;
+            let ty: number;
+            if (candidates.length > 0) {
+              const picked = candidates[Math.floor(this.rng() * candidates.length)];
+              tx = picked.x + (this.rng() - 0.5) * 26;
+              ty = picked.y + (this.rng() - 0.5) * 26;
+            } else {
+              const ang = this.rng() * Math.PI * 2;
+              const dist = Math.sqrt(this.rng()) * z.radius * 0.85;
+              tx = Math.max(40, Math.min(ARENA_W - 40, z.x + Math.cos(ang) * dist));
+              ty = Math.max(40, Math.min(ARENA_H - 40, z.y + Math.sin(ang) * dist));
+            }
+            // 从高空垂直劈下的锯齿状天雷！
+            this.lightningBolts.push({
+              points: [
+                { x: tx + (this.rng() - 0.5) * 34, y: ty - 340 },
+                { x: tx + (this.rng() - 0.5) * 44, y: ty - 220 },
+                { x: tx + (this.rng() - 0.5) * 36, y: ty - 110 },
+                { x: tx, y: ty },
+              ],
+              color: s === 0 ? '#fef08a' : '#67e8f9',
+              life: 0.24,
+              maxLife: 0.24,
+              width: s === 0 ? 5.2 : 3.8,
+            });
+            this.shockwaves.push({
+              x: tx,
+              y: ty,
+              maxRadius: 68,
+              color: '#38bdf8',
+              accentColor: '#fef08a',
+              kind: 'plasma',
+              life: 0.24,
+              maxLife: 0.24,
+              rotation: 0,
+            });
+            this.spawnBurstParticles(tx, ty, '#fef08a', 6);
+            for (const e of this.enemies) {
+              if (e.hp <= 0) continue;
+              if (Math.hypot(e.x - tx, e.y - ty) <= 68 + e.radius) {
+                if (!e.isBoss && this.rng() < 0.35) {
+                  e.stunTimer = Math.max(e.stunTimer ?? 0, 0.25);
+                }
+                this.damageEnemy(e, z.damage, this.rng() < 0.35, tx, ty, 130, 'skill', true, 'thunder');
+              }
+            }
+          }
+          if (z.pulsesDone % 2 === 0) {
+            this.triggerShake(0.08, 3.2);
+          }
+        } else if (z.kind === 'frost_domain') {
+          // ❄️ 霜月剑猫「极寒冰域」：持续霜华切割 + 70% 冰缓
+          this.shockwaves.push({
+            x: z.x,
+            y: z.y,
+            maxRadius: z.radius * 0.96,
+            color: z.color,
+            accentColor: z.accentColor,
+            kind: 'frost_star',
+            life: 0.36,
+            maxLife: 0.36,
+            rotation: z.rotation,
+          });
+          for (const e of this.enemies) {
+            if (e.hp <= 0) continue;
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
+              e.slowTimer = Math.max(e.slowTimer ?? 0, 1.4);
+              this.damageEnemy(e, z.damage, false, z.x, z.y, 45, 'skill', true, 'ice');
+            }
+          }
+        } else if (z.kind === 'flame_vortex') {
+          // 🔥 赤焰狐忍「焚天炎轮」：贴身火刃绞杀 + 沿途滞留火焰爆裂
+          this.slashBursts.push({
+            x: z.x,
+            y: z.y,
+            angle: z.rotation,
+            radius: z.radius,
+            spread: Math.PI * 1.45,
+            color: z.color,
+            life: 0.24,
+            maxLife: 0.24,
+          });
+          this.spawnBurstParticles(z.x, z.y, '#fb923c', 6);
+          for (const e of this.enemies) {
+            if (e.hp <= 0) continue;
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
+              this.damageEnemy(e, z.damage, this.rng() < 0.4, z.x, z.y, 180, 'skill', true, 'fire');
+            }
+          }
+        } else if (z.kind === 'bullet_storm') {
+          // 🔫 星穹双枪兔「星穹狂潮」：浮游炮每 0.24s 旋转倾泻 6 向穿透星弹
+          const volley = 6;
+          for (let k = 0; k < volley; k++) {
+            const a = (k / volley) * Math.PI * 2 + z.rotation * 0.85;
+            const col = k % 2 === 0 ? z.color : z.accentColor;
+            this.projectiles.push({
+              id: this.nextId++,
+              fromEnemy: false,
+              element: 'thunder',
+              x: z.x + Math.cos(a) * 20,
+              y: z.y + Math.sin(a) * 20,
+              prevX: z.x,
+              prevY: z.y,
+              vx: Math.cos(a) * 680,
+              vy: Math.sin(a) * 680,
+              angle: a,
+              damage: z.damage,
+              radius: 6,
+              color: col,
+              pierceLeft: 2 + this.stats.bonusPierce,
+              hitIds: new Set(),
+              lifeSec: 0.72,
+              knockback: 115,
+              critChance: 0.28 + this.getEffectiveCritBonus(),
+              shape: 'bolt',
+            });
+          }
+          if (z.pulsesDone % 2 === 1) {
+            this.onSound?.('shoot');
+          }
+        } else if (z.kind === 'shadow_singularity') {
+          // 🌌 影皇灵猫「影界绝狱」：奇点中心周期爆发 X 型次元交叉绝斩！
+          for (const off of [-0.75, 0.75]) {
+            const a = z.rotation + off;
+            this.beams.push({
+              x1: z.x - Math.cos(a) * z.radius,
+              y1: z.y - Math.sin(a) * z.radius,
+              x2: z.x + Math.cos(a) * z.radius,
+              y2: z.y + Math.sin(a) * z.radius,
+              color: z.color,
+              coreColor: '#ffffff',
+              width: 16,
+              life: 0.22,
+              maxLife: 0.22,
+            });
+          }
+          this.shockwaves.push({
+            x: z.x,
+            y: z.y,
+            maxRadius: z.radius,
+            color: z.accentColor,
+            accentColor: z.color,
+            kind: 'arcane_hex',
+            life: 0.32,
+            maxLife: 0.32,
+            rotation: z.rotation,
+          });
+          for (const e of this.enemies) {
+            if (e.hp <= 0) continue;
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
+              this.damageEnemy(e, z.damage, true, z.x, z.y, 60, 'skill', true, z.pulsesDone % 2 === 0 ? 'thunder' : 'ice');
+            }
+          }
+          this.onSound?.('slash');
+        }
+      }
+
+      // 领域到期结束：霜月剑猫引爆终焉碎冰核爆！
+      if (z.life <= 0) {
+        if (z.kind === 'frost_domain') {
+          const shatterDmg = Math.round(z.damage * 2.8);
+          this.shockwaves.push({
+            x: z.x,
+            y: z.y,
+            maxRadius: z.radius * 1.12,
+            color: '#e0f2fe',
+            accentColor: '#38bdf8',
+            kind: 'frost_star',
+            life: 0.48,
+            maxLife: 0.48,
+            rotation: z.rotation,
+          });
+          this.spawnBurstParticles(z.x, z.y, '#67e8f9', 26);
+          this.floatingTexts.push({
+            x: z.x,
+            y: z.y - 26,
+            vy: -36,
+            text: '❄️ 冰晶碎裂!',
+            color: '#67e8f9',
+            crit: true,
+            life: 1.0,
+            maxLife: 1.0,
+          });
+          for (const e of this.enemies) {
+            if (e.hp <= 0) continue;
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius * 1.05 + e.radius) {
+              if (!e.isBoss) e.stunTimer = Math.max(e.stunTimer ?? 0, 1.0);
+              this.damageEnemy(e, shatterDmg, true, z.x, z.y, 260, 'skill', true, 'ice');
+            }
+          }
+          this.triggerShake(0.28, 8.5);
+          this.onSound?.('ult');
+        }
+        this.ultZones.splice(i, 1);
+      }
     }
   }
 
@@ -3613,8 +3819,8 @@ export class GameEngine {
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-    // 每次击杀缩减大招冷却 0.06s，形成割草 → 放大的爽快闭环
-    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.06);
+    // 每次击杀小幅缩减大招冷却 0.025s（保持大招节奏感，不至于无限连放）
+    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
     // 记录武器击杀数，结算时永久累积武器熟练度
     if (e.lastHitWeaponDefId) {
       this.weaponKillsThisRun[e.lastHitWeaponDefId] = (this.weaponKillsThisRun[e.lastHitWeaponDefId] ?? 0) + 1;
@@ -3781,6 +3987,7 @@ export class GameEngine {
     this.projectiles = [];
     this.rotatingLasers = [];
     this.hazards = [];
+    this.ultZones = [];
     this.onSound?.('wave_clear');
 
     const spec = this.getCurrentWaveSpec();

@@ -1325,7 +1325,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.6</span>
+          <span class="brand-code">CYBER BLADE // V1.7</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1945,18 +1945,11 @@ function renderShopOverlay(): void {
             <div class="inspector-head">
               <div class="inspector-title-group">
                 <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
-                <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label} · T${sel.tier}</span>
+                <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
                 ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
                 <div class="inspector-tags">${tagsHtml}</div>
               </div>
-              <div class="inspector-actions">
-                ${
-                  canSell
-                    ? `<button class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" type="button" data-sell="${sel.uid}">出售 +${sellPrice} 金币</button>`
-                    : `<button class="btn btn-ghost" style="padding:5px 10px;font-size:11px;" type="button" disabled>主武器</button>`
-                }
-                <button id="btn-cancel-sell" class="btn btn-ghost" style="padding:5px 9px;font-size:11.5px;" type="button">收起</button>
-              </div>
+              <button id="btn-cancel-sell" class="inspector-close-btn" type="button" aria-label="收起详情" title="收起详情">✕</button>
             </div>
             <div class="inspector-stats">
               <div class="inspector-stat"><span>伤害</span><strong>${effDmg}</strong></div>
@@ -1965,7 +1958,14 @@ function renderShopOverlay(): void {
               <div class="inspector-stat"><span>射程</span><strong>${def.range}</strong></div>
               <div class="inspector-stat"><span>本局输出</span><strong style="color:#7dd3fc;">${Math.round(sel.damageDealt)}</strong></div>
             </div>
-            ${evoNote}
+            <div class="inspector-footer">
+              <div class="inspector-note">${evoNote}</div>
+              ${
+                canSell
+                  ? `<button class="btn btn-primary inspector-sell-btn" type="button" data-sell="${sel.uid}">${ICONS.sell(12)} 出售 +${sellPrice} 金币</button>`
+                  : `<button class="btn btn-ghost inspector-sell-btn" type="button" disabled>主武器不可售</button>`
+              }
+            </div>
           </div>
         `;
       })()

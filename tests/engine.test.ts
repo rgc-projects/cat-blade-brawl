@@ -129,7 +129,7 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
 
     const idleInput = { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
 
-    // 赤焰狐忍：开局双匕首 + 移速/暴击加成 + 烈焰旋风斩（双环斩 + 移速爆发）
+    // 赤焰狐忍：开局双匕首 + 移速/暴击加成 + 焚天炎轮（持续 4s 护体炎轮 + 移速爆发）
     const fox = new GameEngine(() => 0.5);
     fox.startNewRun('flame_fox', 'flame_fox_snow');
     expect(fox.weapons).toHaveLength(2);
@@ -137,8 +137,8 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
     expect(fox.weapons[1].defId).toBe('dagger');
     expect(fox.stats.moveSpeed).toBeGreaterThan(260);
     expect(fox.triggerActiveSkill(idleInput)).toBe(true);
-    expect(fox.slashBursts).toHaveLength(2);
-    expect(fox.playerSpeedBoostTimer).toBeGreaterThan(1);
+    expect(fox.ultZones.some((z) => z.kind === 'flame_vortex')).toBe(true);
+    expect(fox.playerSpeedBoostTimer).toBeGreaterThan(3);
 
     // 雷霆机甲猫：高血高甲 + 电磁震荡（清周围敌弹 + 击退受伤）
     const mecha = new GameEngine(() => 0.5);
@@ -460,8 +460,9 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     const rabbit = new GameEngine(() => 0.5);
     rabbit.startNewRun('cyber_rabbit', 'cyber_rabbit_neon');
     expect(rabbit.triggerActiveSkill(input)).toBe(true);
+    for (let i = 0; i < 8; i++) rabbit.step(0.05, input);
     expect(rabbit.projectiles.length).toBeGreaterThanOrEqual(12);
-    expect(rabbit.playerOverdriveTimer).toBeGreaterThan(1.5);
+    expect(rabbit.playerOverdriveTimer).toBeGreaterThan(2.5);
   });
 
   it('allows unlimited rewarded-ad shop rerolls and persists codex, quality mode, and save reset', () => {
@@ -924,5 +925,59 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     eliteMob.eliteSkillTimer = 0.01;
     normalEngine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     expect(eliteMob.shieldTimer).toBeGreaterThan(2);
+  });
+
+  it('implements V1.7 distinct 6-hero sustained ultimates & balanced longer cooldowns (longest CD for mecha_cat sky thunder storm)', () => {
+    const idleInput = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 初始免费角色星刃猫侠：瞬步斩机制保留，CD 加长至 7.5s
+    const starEngine = new GameEngine(() => 0.4);
+    starEngine.startNewRun('star_cat');
+    expect(starEngine.getEffectiveSkillCooldown()).toBeCloseTo(7.5, 1);
+    const startX = starEngine.playerX;
+    expect(starEngine.triggerActiveSkill({ ...idleInput, moveX: 1 })).toBe(true);
+    expect(starEngine.playerX).toBeGreaterThan(startX + 120);
+    expect(starEngine.dashCooldown).toBeCloseTo(7.5, 1);
+
+    // 2. 雷霆机甲猫：CD 全员最长（13.5s），召唤持续 5.2s 天雷劫域不断从天劈雷！
+    const mechaEngine = new GameEngine(() => 0.4);
+    mechaEngine.startNewRun('mecha_cat');
+    expect(mechaEngine.getEffectiveSkillCooldown()).toBeCloseTo(13.5, 1);
+    expect(mechaEngine.getEffectiveSkillCooldown()).toBeGreaterThan(starEngine.getEffectiveSkillCooldown());
+    const target = mechaEngine.spawnEnemyAt('golem', mechaEngine.playerX + 120, mechaEngine.playerY, false);
+    const hpBefore = target.hp;
+    expect(mechaEngine.triggerActiveSkill(idleInput)).toBe(true);
+    expect(mechaEngine.ultZones.some((z) => z.kind === 'thunder_storm')).toBe(true);
+    for (let i = 0; i < 16; i++) mechaEngine.step(0.05, idleInput); // 推进 0.8s，多次劈雷
+    expect(mechaEngine.lightningBolts.length).toBeGreaterThan(0);
+    expect(target.hp).toBeLessThan(hpBefore);
+
+    // 3. 霜月剑猫：4.5s 极寒冰域，到期引爆终焉碎冰核爆
+    const frostEngine = new GameEngine(() => 0.4);
+    frostEngine.startNewRun('frost_blade');
+    expect(frostEngine.triggerActiveSkill(idleInput)).toBe(true);
+    const fZone = frostEngine.ultZones.find((z) => z.kind === 'frost_domain');
+    expect(fZone).toBeDefined();
+    frostEngine.hitstopTimer = 0;
+    fZone!.life = 0.02;
+    const frostTarget = frostEngine.spawnEnemyAt('golem', fZone!.x + 60, fZone!.y, false);
+    const frostHpBefore = frostTarget.hp;
+    frostEngine.step(0.05, idleInput);
+    expect(frostEngine.ultZones).toHaveLength(0);
+    expect(frostTarget.hp).toBeLessThan(frostHpBefore);
+    expect(frostTarget.stunTimer).toBeGreaterThanOrEqual(0.9);
+
+    // 4. 赤焰狐忍 / 星穹双枪兔 / 影皇灵猫均生成各自独特持续领域
+    for (const [hid, expectedKind] of [
+      ['flame_fox', 'flame_vortex'],
+      ['cyber_rabbit', 'bullet_storm'],
+      ['shadow_king', 'shadow_singularity'],
+    ] as const) {
+      const eng = new GameEngine(() => 0.4);
+      eng.startNewRun(hid);
+      expect(eng.getEffectiveSkillCooldown()).toBeGreaterThanOrEqual(8);
+      expect(eng.triggerActiveSkill(idleInput)).toBe(true);
+      expect(eng.ultZones.some((z) => z.kind === expectedKind)).toBe(true);
+    }
   });
 });

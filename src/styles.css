@@ -4436,9 +4436,8 @@ body {
 .inspector-head {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 8px;
-  flex-wrap: wrap;
 }
 
 .inspector-title-group {
@@ -4447,6 +4446,52 @@ body {
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
+  flex: 1;
+}
+
+.inspector-close-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.85);
+  color: #94a3b8;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.inspector-close-btn:hover {
+  color: #ffffff;
+  border-color: rgba(248, 250, 252, 0.55);
+  background: rgba(30, 41, 59, 0.95);
+}
+
+.inspector-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.inspector-note {
+  flex: 1;
+  min-width: 0;
+}
+
+.inspector-sell-btn {
+  padding: 6px 14px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .inspector-name {
@@ -4605,7 +4650,7 @@ body {
 
 @media (max-width: 720px), (orientation: portrait) {
   .weapon-inspector-card {
-    margin-top: 7px;
+    margin-top: 6px;
     padding: 8px 9px;
     gap: 6px;
   }
@@ -4626,6 +4671,21 @@ body {
 
   .inspector-stat strong {
     font-size: 11px;
+  }
+
+  .inspector-footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 7px;
+    padding-top: 5px;
+  }
+
+  .inspector-sell-btn {
+    width: 100%;
+    min-height: 32px;
+    justify-content: center;
+    padding: 6px 12px !important;
+    font-size: 12px !important;
   }
 
   .daily-chest-card {

@@ -22,7 +22,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
       kind: 'dash_slash',
       icon: '⚡',
       name: '瞬步斩',
-      cooldownSec: 2.2,
+      cooldownSec: 7.5,
       description: '高速闪现并劈出大弧星刃斩，触发无敌帧与重击顿帧',
     },
     unlock: {
@@ -34,7 +34,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'flame_fox',
     name: '赤焰狐忍',
     title: '烈火双刃疾风妖狐',
-    tagline: '高移速高暴击 · 360° 烈焰旋风清群',
+    tagline: '高移速高暴击 · 持续 4 秒焚天炎轮灼烧路径',
     rarity: '进阶',
     defaultSkinId: 'flame_fox_default',
     starterWeapons: [
@@ -50,9 +50,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'flame_whirlwind',
       icon: '🔥',
-      name: '烈焰旋风斩',
-      cooldownSec: 2.6,
-      description: '原地爆发 360° 双环火刃风暴，并获得短暂疾风加速',
+      name: '焚天炎轮',
+      cooldownSec: 8.5,
+      description: '开启 4 秒护体炎轮并疾风加速 +35%，持续绞杀周身并沿途留下爆燃火痕',
     },
     unlock: {
       killsRequired: 50,
@@ -64,7 +64,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'mecha_cat',
     name: '雷霆机甲猫',
     title: '重装浮游炮盾战甲',
-    tagline: '高血高护甲 · 超大范围电磁震荡清场',
+    tagline: '高血高护甲 · 持续 5.2 秒大范围天降落雷轰炸',
     rarity: '强力',
     defaultSkinId: 'mecha_cat_default',
     starterWeapons: [
@@ -80,9 +80,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'emp_shockwave',
       icon: '🌩️',
-      name: '电磁震荡',
-      cooldownSec: 3.0,
-      description: '释放 250px 超大电磁冲击波，击退四周妖群并清除敌方弹幕',
+      name: '天雷劫域',
+      cooldownSec: 13.5,
+      description: '召唤 320px 雷暴领域持续 5.2 秒，不断从天劈下密集落雷轰杀范围内妖群并附带麻痹',
     },
     unlock: {
       waveRequired: 4,
@@ -94,7 +94,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'shadow_king',
     name: '影皇灵猫',
     title: '渊紫星穹双阶王者',
-    tagline: '开局双二阶神器 · 影阵双点同步爆斩',
+    tagline: '开局双二阶神器 · 虚空引力影分身连续绝斩',
     rarity: '稀有',
     defaultSkinId: 'shadow_king_default',
     starterWeapons: [
@@ -110,9 +110,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'shadow_twin_slash',
       icon: '🌌',
-      name: '影阵双斩',
-      cooldownSec: 2.5,
-      description: '虚空瞬步，并在起点与落点同时引爆紫金影阵剑气',
+      name: '影界绝狱',
+      cooldownSec: 9.0,
+      description: '瞬步并在原地留下 3.2 秒虚空引力奇点聚怪，期间连续 4 次引爆双点次元交叉斩',
     },
     unlock: {
       clearsRequired: 1,
@@ -124,7 +124,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'frost_blade',
     name: '霜月剑猫',
     title: '寒冰领域控场剑姬',
-    tagline: '镰刀太刀双切 · 大范围冰霜领域减速控场',
+    tagline: '镰刀太刀双切 · 4.5 秒极寒暴风雪领域与终焉碎冰爆',
     rarity: '进阶',
     defaultSkinId: 'frost_blade_default',
     starterWeapons: [
@@ -140,9 +140,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'frost_nova',
       icon: '❄️',
-      name: '绝对零度',
-      cooldownSec: 2.8,
-      description: '释放 210px 冰晶新星造成范围伤害，并将敌人冰冻减速 65% 持续 2.4 秒',
+      name: '极寒冰域',
+      cooldownSec: 10.0,
+      description: '展开 260px 暴风雪领域持续 4.5 秒，持续霜刃切割与 70% 减速，结束时引爆巨额碎冰核爆',
     },
     unlock: {
       killsRequired: 120,
@@ -154,7 +154,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'cyber_rabbit',
     name: '星穹双枪兔',
     title: '高频弹幕过载射手',
-    tagline: '超高攻速穿透 · 12 向星弹齐发 + 狂射过载',
+    tagline: '超高攻速穿透 · 3.6 秒螺旋星弹狂潮 + 超频狂射',
     rarity: '强力',
     defaultSkinId: 'cyber_rabbit_default',
     starterWeapons: [
@@ -170,9 +170,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'bullet_barrage',
       icon: '🔫',
-      name: '弹幕过载',
-      cooldownSec: 2.7,
-      description: '向四周齐射 12 发穿透星弹，并进入 2 秒超频狂射状态（攻速 +55%）',
+      name: '星穹狂潮',
+      cooldownSec: 9.5,
+      description: '进入 3.6 秒狂射超频（攻速 +65%），浮游炮持续向四周螺旋倾泻穿透星弹雨',
     },
     unlock: {
       waveRequired: 7,

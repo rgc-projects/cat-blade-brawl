@@ -485,6 +485,31 @@ export interface SlashBurstEntity {
   maxLife: number;
 }
 
+export type UltZoneKind =
+  | 'thunder_storm'
+  | 'frost_domain'
+  | 'flame_vortex'
+  | 'bullet_storm'
+  | 'shadow_singularity';
+
+export interface UltimateZoneEntity {
+  id: number;
+  kind: UltZoneKind;
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+  tickTimer: number;
+  tickInterval: number;
+  damage: number;
+  followPlayer: boolean;
+  rotation: number;
+  pulsesDone: number;
+}
+
 export interface ShopOffer {
   offerId: number;
   kind: 'weapon' | 'item';
