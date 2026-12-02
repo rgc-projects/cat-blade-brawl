@@ -206,8 +206,10 @@ const input: InputState = {
 
 type LobbyTab = 'heroes' | 'talents' | 'quests' | 'codex';
 type CodexSubTab = 'weapons' | 'enemies' | 'blessings';
+type QuestSubTab = 'daily' | 'milestones' | 'endless';
 let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
+let questSubTab: QuestSubTab = 'daily';
 let settingsOpen = false;
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
@@ -793,11 +795,45 @@ function renderLobbyOverlay(): void {
   }).join('');
 
   const questItems = progressStore.getDailyQuestStates();
-  const questsHtml = questItems
+  const dailyChest = progressStore.getDailyBonusChestState();
+  const milestoneItems = progressStore.getMilestoneStates();
+  const dailyCompletedCount = questItems.filter((q) => q.completed).length;
+  const dailyUnclaimedCount =
+    questItems.filter((q) => q.completed && !q.claimed).length + (dailyChest.ready ? 1 : 0);
+  const milestoneCompletedCount = milestoneItems.filter((m) => m.completed).length;
+  const milestoneUnclaimedCount = milestoneItems.filter((m) => m.completed && !m.claimed).length;
+
+  const sortedDailyQuests = [...questItems].sort((a, b) => {
+    const score = (q: typeof a) => (q.completed && !q.claimed ? 0 : !q.claimed ? 1 : 2);
+    return score(a) - score(b);
+  });
+
+  const dailyChestPct = Math.min(100, Math.round((dailyChest.completedCount / dailyChest.target) * 100));
+  const dailyChestHtml = `
+    <div class="daily-chest-card ${dailyChest.ready ? 'ready' : ''} ${dailyChest.claimed ? 'claimed' : ''}">
+      <div class="quest-info">
+        <div class="quest-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="daily-chest-badge">全勤宝箱</span>
+          <span>每日全勤星辰宝箱</span>
+          <span style="font-size:11.5px;font-weight:700;color:#fde047;">完成任意 ${dailyChest.target} 项每日悬赏可开启</span>
+        </div>
+        <div class="prog-row">
+          <span>今日已完成 ${Math.min(dailyChest.completedCount, dailyChest.target)}/${dailyChest.target} 项</span>
+          <span style="color:#fef08a;font-weight:800;">${ICONS.stardust(12)} +${dailyChest.reward} 星尘</span>
+        </div>
+        <div class="prog-track"><div class="prog-fill chest-fill" style="width:${dailyChestPct}%"></div></div>
+      </div>
+      <button id="btn-claim-daily-chest" class="btn ${dailyChest.claimed ? 'btn-ghost' : dailyChest.ready ? 'btn-ad' : 'btn-ghost'}" type="button" ${dailyChest.ready ? '' : 'disabled'}>
+        ${dailyChest.claimed ? '已开启' : dailyChest.ready ? `开启 +${dailyChest.reward}` : `差 ${Math.max(0, dailyChest.target - dailyChest.completedCount)} 项`}
+      </button>
+    </div>
+  `;
+
+  const questsHtml = sortedDailyQuests
     .map((q) => {
       const pct = Math.round((q.current / q.def.target) * 100);
       return `
-        <div class="quest-card ${q.completed && !q.claimed ? 'ready' : ''}">
+        <div class="quest-card ${q.completed && !q.claimed ? 'ready' : ''} ${q.claimed ? 'claimed' : ''}">
           <div class="quest-info">
             <div class="quest-title">${q.def.title}</div>
             <div class="prog-row">
@@ -808,6 +844,38 @@ function renderLobbyOverlay(): void {
           </div>
           <button class="btn ${q.claimed ? 'btn-ghost' : q.completed ? 'btn-ad' : 'btn-ghost'}" type="button" data-claim-quest="${q.def.id}" ${q.completed && !q.claimed ? '' : 'disabled'}>
             ${q.claimed ? '已领取' : q.completed ? `领取 +${q.def.rewardStardust}` : '进行中'}
+          </button>
+        </div>
+      `;
+    })
+    .join('');
+
+  const sortedMilestones = [...milestoneItems].sort((a, b) => {
+    const score = (m: typeof a) => (m.completed && !m.claimed ? 0 : !m.claimed ? 1 : 2);
+    const diff = score(a) - score(b);
+    if (diff !== 0) return diff;
+    return b.current / b.def.target - a.current / a.def.target;
+  });
+
+  const milestonesHtml = sortedMilestones
+    .map((m) => {
+      const pct = Math.round((m.current / m.def.target) * 100);
+      return `
+        <div class="quest-card milestone-card ${m.completed && !m.claimed ? 'ready' : ''} ${m.claimed ? 'claimed' : ''}">
+          <div class="quest-info">
+            <div class="quest-title" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
+              <span class="milestone-tag">${m.claimed ? '已达成' : m.completed ? '可领取' : '永久成就'}</span>
+              <span>${m.def.title}</span>
+            </div>
+            <div class="milestone-desc">${m.def.desc}</div>
+            <div class="prog-row">
+              <span>进度 ${m.current}/${m.def.target}</span>
+              <span style="color:#fde047;font-weight:800;">${ICONS.stardust(12)} +${m.def.rewardStardust} 星尘</span>
+            </div>
+            <div class="prog-track"><div class="prog-fill" style="width:${pct}%"></div></div>
+          </div>
+          <button class="btn ${m.claimed ? 'btn-ghost' : m.completed ? 'btn-ad' : 'btn-ghost'}" type="button" data-claim-milestone="${m.def.id}" ${m.completed && !m.claimed ? '' : 'disabled'}>
+            ${m.claimed ? '已领取' : m.completed ? `领取 +${m.def.rewardStardust}` : '未达成'}
           </button>
         </div>
       `;
@@ -1015,13 +1083,40 @@ function renderLobbyOverlay(): void {
             <div class="codex-grid">${codexCardsHtml}</div>
           `
           : `
-            <div class="quest-list">${questsHtml}</div>
-            <div class="lb-panel">
-              <div class="side-section-title" style="margin-bottom:2px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
-              ${endlessLbHtml}
+            <div class="codex-bar">
+              <div class="nav-tabs codex-subtabs">
+                <button class="nav-tab ${questSubTab === 'daily' ? 'active' : ''}" type="button" data-quest-tab="daily">
+                  每日悬赏 (${dailyCompletedCount}/${questItems.length})${dailyUnclaimedCount > 0 ? `<span class="tab-dot">${dailyUnclaimedCount}</span>` : ''}
+                </button>
+                <button class="nav-tab ${questSubTab === 'milestones' ? 'active' : ''}" type="button" data-quest-tab="milestones">
+                  成就里程碑 (${milestoneCompletedCount}/${milestoneItems.length})${milestoneUnclaimedCount > 0 ? `<span class="tab-dot">${milestoneUnclaimedCount}</span>` : ''}
+                </button>
+                <button class="nav-tab ${questSubTab === 'endless' ? 'active' : ''}" type="button" data-quest-tab="endless">
+                  无尽榜
+                </button>
+              </div>
+              <span class="pill">今日刷新 <strong>${snap.daily.dateKey}</strong></span>
             </div>
+            ${
+              questSubTab === 'daily'
+                ? `${dailyChestHtml}<div class="quest-list">${questsHtml}</div>`
+                : questSubTab === 'milestones'
+                  ? `<div class="quest-list milestone-list">${milestonesHtml}</div>`
+                  : `
+                    <div class="lb-panel" style="flex:1;">
+                      <div class="side-section-title" style="margin-bottom:4px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
+                      ${endlessLbHtml}
+                    </div>
+                  `
+            }
             <div class="launch-dock subpage-back-dock">
-              <div class="launch-hint">每日悬赏按自然日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次</div>
+              <div class="launch-hint">
+                ${
+                  questSubTab === 'milestones'
+                    ? `永久成就已完成 <strong style="color:#fde047;">${milestoneCompletedCount}/${milestoneItems.length}</strong> 项 · 达成即领丰厚星尘强化天赋`
+                    : `每日悬赏每日刷新（${snap.daily.dateKey}）· 今日剩余强力英雄免费试玩 <strong>${remainingTrials}/${DAILY_HERO_TRIAL_LIMIT}</strong> 次`
+                }
+              </div>
               <button id="btn-back-heroes" class="btn btn-primary">${ICONS.play(13)} 返回选人出战</button>
             </div>
           `;
@@ -1230,7 +1325,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.4</span>
+          <span class="brand-code">CYBER BLADE // V1.5</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1556,10 +1651,40 @@ function renderLobbyOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-claim-quest]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      if (progressStore.claimDailyQuest(btn.dataset.claimQuest!) > 0) {
+      const earned = progressStore.claimDailyQuest(btn.dataset.claimQuest!);
+      if (earned > 0) {
         sound.play('gold');
+        showToast(`领取每日悬赏 +${earned} 星尘！`);
         renderLobbyOverlay();
       }
+    });
+  });
+
+  document.getElementById('btn-claim-daily-chest')?.addEventListener('click', () => {
+    const earned = progressStore.claimDailyBonusChest();
+    if (earned > 0) {
+      sound.play('merge');
+      showToast(`★ 开启每日全勤宝箱，获得 +${earned} 星尘！`);
+      renderLobbyOverlay();
+    }
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-claim-milestone]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const earned = progressStore.claimMilestone(btn.dataset.claimMilestone!);
+      if (earned > 0) {
+        sound.play('merge');
+        showToast(`★ 达成成就里程碑，获得 +${earned} 星尘！`);
+        renderLobbyOverlay();
+      }
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-quest-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      questSubTab = btn.dataset.questTab as QuestSubTab;
+      renderLobbyOverlay();
     });
   });
 
@@ -1771,10 +1896,10 @@ function renderShopOverlay(): void {
     const sellPrice = getWeaponSellPrice(w.defId, w.tier);
     const isPicked = selectedSellUid === w.uid;
     rackSlots.push(`
-      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : tm.color}" data-rack-pick="${w.uid}">
+      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : tm.color}" data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tm.label}」详细数值或出售">
+        <span class="rack-tier-badge" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
         <canvas class="rack-weapon-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="78" data-h="46"></canvas>
-        <span class="rack-tier-badge" style="color:${tm.color}">T${w.tier}</span>
-        <div class="rack-weapon-name" style="color:${tm.color}">${def.name}·T${w.tier}</div>
+        <div class="rack-weapon-name" style="color:${tm.color}">${def.name}</div>
         ${
           canSell
             ? `<button class="rack-sell-btn" type="button" data-sell="${w.uid}">${ICONS.sell(10)} +${sellPrice}</button>`
@@ -1784,18 +1909,67 @@ function renderShopOverlay(): void {
     `);
   }
 
-  const mobSellBarHtml =
-    selectedSellWeapon && canSell
-      ? `
-        <div class="mob-sell-bar">
-          <span>已选 <strong style="color:${TIER_META[selectedSellWeapon.tier].color}">${WEAPONS[selectedSellWeapon.defId].name}·T${selectedSellWeapon.tier}</strong></span>
-          <div style="display:flex;gap:6px;">
-            <button class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" type="button" data-sell="${selectedSellWeapon.uid}">出售 +${getWeaponSellPrice(selectedSellWeapon.defId, selectedSellWeapon.tier)} 金币</button>
-            <button id="btn-cancel-sell" class="btn btn-ghost" style="padding:5px 9px;font-size:11.5px;" type="button">取消</button>
+  const mobSellBarHtml = selectedSellWeapon
+    ? (() => {
+        const sel = selectedSellWeapon;
+        const def = WEAPONS[sel.defId];
+        const tm = TIER_META[sel.tier];
+        const mastery = engine.getWeaponMasteryBonuses(sel.defId);
+        const masteryLv = progressStore.getWeaponMastery(sel.defId).level;
+        const sellPrice = getWeaponSellPrice(sel.defId, sel.tier);
+        const effDmg = Math.round(def.baseDamage * tm.dmgMult * mastery.dmgMult * engine.stats.damageMult);
+        const effCd = (def.cooldownSec * tm.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
+        const effCrit = Math.min(
+          100,
+          Math.round((def.critChance + mastery.critBonus + engine.getEffectiveCritBonus()) * 100),
+        );
+        const elemPill = def.element
+          ? `<span class="tag-pill" style="color:${ELEMENT_META[def.element].color};border-color:${ELEMENT_META[def.element].color}55;background:${ELEMENT_META[def.element].bg}">${ELEMENT_META[def.element].short}·${ELEMENT_META[def.element].label}</span>`
+          : '';
+        const tagsHtml =
+          def.tags
+            .map(
+              (t) =>
+                `<span class="tag-pill" style="color:${SYNERGIES[t].color};border-color:${SYNERGIES[t].color}44">${getSynergyIconSvg(t, 10)} ${SYNERGIES[t].name}</span>`,
+            )
+            .join('') + elemPill;
+        const evoNote =
+          sel.tier >= 4 && def.evolutionT4
+            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${def.evolutionT3 ? ` · 三阶：${def.evolutionT3}` : ''}</div>`
+            : sel.tier >= 3 && def.evolutionT3
+              ? `<div class="inspector-evo" style="color:#d8b4fe;">✦ 三阶质变已激活：${def.evolutionT3}${def.evolutionT4 ? `（升神阶：${def.evolutionT4}）` : ''}</div>`
+              : `<div class="inspector-desc">${def.description}${def.evolutionT3 ? ` · <span style="color:#c4b5fd;">三阶质变：${def.evolutionT3}</span>` : ''}</div>`;
+
+        return `
+          <div class="weapon-inspector-card" style="--insp-accent:${tm.color}">
+            <div class="inspector-head">
+              <div class="inspector-title-group">
+                <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
+                <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label} · T${sel.tier}</span>
+                ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
+                <div class="inspector-tags">${tagsHtml}</div>
+              </div>
+              <div class="inspector-actions">
+                ${
+                  canSell
+                    ? `<button class="btn btn-primary" style="padding:5px 12px;font-size:11.5px;" type="button" data-sell="${sel.uid}">出售 +${sellPrice} 金币</button>`
+                    : `<button class="btn btn-ghost" style="padding:5px 10px;font-size:11px;" type="button" disabled>主武器</button>`
+                }
+                <button id="btn-cancel-sell" class="btn btn-ghost" style="padding:5px 9px;font-size:11.5px;" type="button">收起</button>
+              </div>
+            </div>
+            <div class="inspector-stats">
+              <div class="inspector-stat"><span>伤害</span><strong>${effDmg}</strong></div>
+              <div class="inspector-stat"><span>间隔</span><strong>${effCd.toFixed(2)}s</strong></div>
+              <div class="inspector-stat"><span>暴击</span><strong class="delta-pos">${effCrit}%</strong></div>
+              <div class="inspector-stat"><span>射程</span><strong>${def.range}</strong></div>
+              <div class="inspector-stat"><span>本局输出</span><strong style="color:#7dd3fc;">${Math.round(sel.damageDealt)}</strong></div>
+            </div>
+            ${evoNote}
           </div>
-        </div>
-      `
-      : '';
+        `;
+      })()
+    : '';
 
   const activeSynCount = engine.getSynergyStates().filter((s) => s.activeLevel > 0).length;
 
@@ -1883,7 +2057,7 @@ function renderShopOverlay(): void {
             }
           </button>
           <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;">
-            ${ICONS.play(12)} 看广告刷新
+            ${ICONS.play(12)} 看广告免费刷新
           </button>
         </div>
       </div>
@@ -1896,8 +2070,8 @@ function renderShopOverlay(): void {
           <div class="rack-box">
             <div class="rack-header">
               <span>装备武器 (${engine.weapons.length}/${MAX_WEAPONS})</span>
-              <span class="rack-header-tip" style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#64748b'};">
-                ${engine.weapons.length >= MAX_WEAPONS ? '槽位已满：点武器出售换槽，或同名同阶合成' : '点武器可出售 · 同名同阶自动合成'}
+              <span class="rack-header-tip" style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#94a3b8'};">
+                ${engine.weapons.length >= MAX_WEAPONS ? '槽位已满：点武器查看详情或出售换槽' : '点武器查看详细属性 · 同名同阶自动合成'}
               </span>
             </div>
             <div class="rack-slots">${rackSlots.join('')}</div>
@@ -1939,7 +2113,7 @@ function renderShopOverlay(): void {
             }
           </button>
           <button class="btn btn-ad" data-reroll-ad="1" type="button">
-            ${ICONS.play(12)} 看广告刷新
+            ${ICONS.play(12)} 看广告免费刷新
           </button>
         </div>
         <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">
@@ -1988,7 +2162,6 @@ function renderShopOverlay(): void {
   overlayRoot.querySelectorAll<HTMLElement>('[data-rack-pick]').forEach((slot) => {
     slot.addEventListener('click', (ev) => {
       if ((ev.target as HTMLElement | null)?.closest('[data-sell]')) return;
-      if (!canSell) return;
       sound.playUiClick();
       const uid = Number(slot.dataset.rackPick);
       selectedSellUid = selectedSellUid === uid ? null : uid;
@@ -2019,7 +2192,7 @@ function renderShopOverlay(): void {
       const refund = engine.sellWeapon(uid);
       selectedSellUid = null;
       if (refund > 0 && targetW) {
-        showToast(`已出售 ${WEAPONS[targetW.defId].name}·T${targetW.tier}，返还 +${refund} 金币`);
+        showToast(`已出售 ${WEAPONS[targetW.defId].name}·${TIER_META[targetW.tier].label}，返还 +${refund} 金币`);
       }
       renderShopOverlay();
     });

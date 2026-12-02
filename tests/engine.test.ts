@@ -4,6 +4,7 @@ import { BLESSINGS, CHAPTER_LIST, getWaveSpecForRun } from '@core/chapters';
 import { GameEngine } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
+import { getTalentUpgradeCost } from '@core/meta';
 import { AdManager } from '@platform/AdManager';
 import { ProgressStore, StorageBackend } from '@platform/ProgressStore';
 import {
@@ -294,8 +295,8 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     };
 
     const store = new ProgressStore(backend, () => '2026-12-01');
-    const res = store.recordRunResult(45, 3, false, 18);
-    expect(res.stardustEarned).toBeGreaterThanOrEqual(40);
+    const res = store.recordRunResult(120, 6, true, 30);
+    expect(res.stardustEarned).toBeGreaterThanOrEqual(80);
     expect(store.getSnapshot().stardust).toBe(res.stardustEarned);
 
     // 升级强韧心核 + 招财嗅觉
@@ -333,12 +334,13 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     expect(store.consumeHeroTrial()).toBe(true);
     expect(store.consumeHeroTrial()).toBe(false);
 
-    // 完成高斩敌/高连斩/高波次对局 -> 推进并领奖每日悬赏
-    store.recordRunResult(100, 4, false, 35);
+    // 完成高斩敌/高连斩/高波次对局 -> 推进并领奖每日悬赏（V1.5 扩充为 5 项阶梯任务）
+    store.recordRunResult(140, 5, false, 35);
+    store.recordRunResult(140, 5, false, 35);
     const quests = store.getDailyQuestStates();
-    expect(quests).toHaveLength(3);
+    expect(quests).toHaveLength(5);
     const ready = quests.filter((q) => q.completed && !q.claimed);
-    expect(ready.length).toBeGreaterThanOrEqual(2);
+    expect(ready.length).toBeGreaterThanOrEqual(3);
 
     const dustBefore = store.getSnapshot().stardust;
     const reward = store.claimDailyQuest(ready[0].def.id);
@@ -347,10 +349,18 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     // 不可重复领取
     expect(store.claimDailyQuest(ready[0].def.id)).toBe(0);
 
-    // 次日自动重置试玩次数与悬赏进度
+    // 每日全勤星辰宝箱：完成 >=3 项每日悬赏后可开启 +180 星尘且不可重复领取
+    const chestBefore = store.getDailyBonusChestState();
+    expect(chestBefore.ready).toBe(true);
+    const chestReward = store.claimDailyBonusChest();
+    expect(chestReward).toBe(180);
+    expect(store.claimDailyBonusChest()).toBe(0);
+
+    // 次日自动重置试玩次数、悬赏进度与全勤宝箱状态
     day = '2026-12-02';
     expect(store.getRemainingHeroTrials()).toBe(2);
     expect(store.getDailyQuestStates().every((q) => q.current === 0 && !q.claimed)).toBe(true);
+    expect(store.getDailyBonusChestState().claimed).toBe(false);
   });
 });
 
@@ -820,5 +830,37 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     boss!.hp = 0;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     expect(engine.phase).toBe('victory');
+  });
+
+  it('scales talent costs exponentially for long-term progression and tracks 10 permanent milestones', () => {
+    const c0 = getTalentUpgradeCost('vitality', 0);
+    const c5 = getTalentUpgradeCost('vitality', 5);
+    const c10 = getTalentUpgradeCost('vitality', 10);
+    expect(c5).toBeGreaterThan(c0 * 4);
+    expect(c10).toBeGreaterThan(c5 * 3);
+
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-02');
+    expect(store.getMilestoneStates()).toHaveLength(10);
+
+    store.recordRunResult(320, 10, true, 40, { chapterId: 'bamboo' });
+    const msList = store.getMilestoneStates();
+    const killsMs = msList.find((m) => m.def.id === 'ms_kills_300');
+    const clearMs = msList.find((m) => m.def.id === 'ms_clear_bamboo');
+    expect(killsMs?.completed).toBe(true);
+    expect(clearMs?.completed).toBe(true);
+    expect(store.getUnclaimedQuestCount()).toBeGreaterThanOrEqual(2);
+
+    const beforeDust = store.getSnapshot().stardust;
+    const reward = store.claimMilestone('ms_clear_bamboo');
+    expect(reward).toBe(180);
+    expect(store.getSnapshot().stardust).toBe(beforeDust + 180);
+    expect(store.claimMilestone('ms_clear_bamboo')).toBe(0);
   });
 });

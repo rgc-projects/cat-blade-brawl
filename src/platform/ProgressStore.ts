@@ -3,10 +3,14 @@ import { CHAPTERS } from '@core/chapters';
 import { HERO_LIST, HERO_SKINS, HEROES, SKIN_BY_ID } from '@core/heroes';
 import {
   calculateRunStardust,
+  DAILY_BONUS_CHEST_REWARD,
+  DAILY_BONUS_CHEST_TARGET,
   DailyQuestDef,
   getDailyQuestsForDate,
   getTalentUpgradeCost,
   getTodayDateKey,
+  MilestoneDef,
+  MILESTONES,
   TalentId,
   TalentLevels,
   TALENTS,
@@ -33,6 +37,7 @@ export interface DailyProgressState {
   bestWaveToday: number;
   runsToday: number;
   claimedQuestIds: string[];
+  bonusChestClaimed: boolean;
   trialsUsedToday: number;
 }
 
@@ -72,6 +77,7 @@ export interface ProgressSnapshot {
   codex: CodexDiscoveryState;
   customLoadoutByHero: Partial<Record<HeroId, [string, string]>>;
   weaponMastery: Record<string, WeaponMasteryEntry>;
+  claimedMilestoneIds: string[];
   bgmVolume: number;
   sfxVolume: number;
   tutorialSeenCombat: boolean;
@@ -99,6 +105,13 @@ export const WEAPON_MASTERY_STARDUST_COSTS = [45, 90, 150, 240] as const;
 
 export interface DailyQuestProgressItem {
   def: DailyQuestDef;
+  current: number;
+  completed: boolean;
+  claimed: boolean;
+}
+
+export interface MilestoneProgressItem {
+  def: MilestoneDef;
   current: number;
   completed: boolean;
   claimed: boolean;
@@ -173,6 +186,7 @@ function createFreshDaily(dateKey: string): DailyProgressState {
     bestWaveToday: 0,
     runsToday: 0,
     claimedQuestIds: [],
+    bonusChestClaimed: false,
     trialsUsedToday: 0,
   };
 }
@@ -211,6 +225,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     },
     customLoadoutByHero: {},
     weaponMastery: {},
+    claimedMilestoneIds: [],
     bgmVolume: 0.75,
     sfxVolume: 0.85,
     tutorialSeenCombat: false,
@@ -295,6 +310,7 @@ export class ProgressStore {
               claimedQuestIds: Array.isArray(parsed.daily.claimedQuestIds)
                 ? parsed.daily.claimedQuestIds.filter((q): q is string => typeof q === 'string')
                 : [],
+              bonusChestClaimed: Boolean(parsed.daily.bonusChestClaimed),
               trialsUsedToday: Math.max(0, Number(parsed.daily.trialsUsedToday) || 0),
             }
           : createFreshDaily(today);
@@ -363,6 +379,9 @@ export class ProgressStore {
         codex,
         customLoadoutByHero,
         weaponMastery,
+        claimedMilestoneIds: Array.isArray(parsed.claimedMilestoneIds)
+          ? Array.from(new Set(parsed.claimedMilestoneIds.filter((m): m is string => typeof m === 'string')))
+          : [],
         bgmVolume:
           typeof parsed.bgmVolume === 'number' ? Math.max(0, Math.min(1, parsed.bgmVolume)) : 0.75,
         sfxVolume:
@@ -620,8 +639,79 @@ export class ProgressStore {
     });
   }
 
+  public getDailyBonusChestState(): { completedCount: number; target: number; ready: boolean; claimed: boolean; reward: number } {
+    const completedCount = this.getDailyQuestStates().filter((q) => q.completed).length;
+    const claimed = Boolean(this.data.daily.bonusChestClaimed);
+    return {
+      completedCount,
+      target: DAILY_BONUS_CHEST_TARGET,
+      ready: completedCount >= DAILY_BONUS_CHEST_TARGET && !claimed,
+      claimed,
+      reward: DAILY_BONUS_CHEST_REWARD,
+    };
+  }
+
+  public claimDailyBonusChest(): number {
+    const st = this.getDailyBonusChestState();
+    if (!st.ready) return 0;
+    this.data.daily.bonusChestClaimed = true;
+    this.data.stardust += st.reward;
+    this.save();
+    return st.reward;
+  }
+
+  public getMilestoneStates(): MilestoneProgressItem[] {
+    const heirloomCount = Object.values(this.data.weaponMastery).filter(
+      (m) => m.level >= WEAPON_MASTERY_MAX_LEVEL,
+    ).length;
+    return MILESTONES.map((def) => {
+      let current = 0;
+      switch (def.metric) {
+        case 'total_kills':
+          current = this.data.totalKills;
+          break;
+        case 'clear_bamboo':
+          current = this.data.clearedChapters.includes('bamboo') ? 1 : 0;
+          break;
+        case 'clear_shrine':
+          current = this.data.clearedChapters.includes('shrine') ? 1 : 0;
+          break;
+        case 'clear_void':
+          current = this.data.clearedChapters.includes('void') ? 1 : 0;
+          break;
+        case 'endless_wave':
+          current = this.data.bestEndlessWave;
+          break;
+        case 'codex_weapons':
+          current = this.data.codex.weapons.length;
+          break;
+        case 'unlocked_heroes':
+          current = this.data.unlockedHeroIds.length;
+          break;
+        case 'heirloom_weapons':
+          current = heirloomCount;
+          break;
+      }
+      const completed = current >= def.target;
+      const claimed = this.data.claimedMilestoneIds.includes(def.id);
+      return { def, current: Math.min(current, def.target), completed, claimed };
+    });
+  }
+
+  public claimMilestone(milestoneId: string): number {
+    const item = this.getMilestoneStates().find((m) => m.def.id === milestoneId);
+    if (!item || !item.completed || item.claimed) return 0;
+    this.data.claimedMilestoneIds.push(milestoneId);
+    this.data.stardust += item.def.rewardStardust;
+    this.save();
+    return item.def.rewardStardust;
+  }
+
   public getUnclaimedQuestCount(): number {
-    return this.getDailyQuestStates().filter((q) => q.completed && !q.claimed).length;
+    const dailyCount = this.getDailyQuestStates().filter((q) => q.completed && !q.claimed).length;
+    const chestCount = this.getDailyBonusChestState().ready ? 1 : 0;
+    const msCount = this.getMilestoneStates().filter((m) => m.completed && !m.claimed).length;
+    return dailyCount + chestCount + msCount;
   }
 
   public claimDailyQuest(questId: string): number {

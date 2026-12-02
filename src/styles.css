@@ -2096,10 +2096,24 @@ body {
 .mob-only-btn,
 .mob-shop-dock,
 .shop-card-compact-stat,
-.rack-tier-badge,
 .rack-empty-plus,
 .shop-wave-chip {
   display: none;
+}
+
+.rack-tier-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid currentColor;
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1.25;
+  letter-spacing: 0.4px;
+  z-index: 2;
+  pointer-events: none;
 }
 
 /* 全端统一出售确认条（桌面 / 横屏 / 竖屏点任意武器格均弹出，确保 100% 可出售且防误触） */
@@ -2679,9 +2693,9 @@ body {
   }
 
   .rack-slot {
-    height: 52px;
-    min-height: 52px;
-    padding: 3px;
+    height: 60px;
+    min-height: 60px;
+    padding: 3px 3px 16px;
     justify-content: center;
     cursor: pointer;
   }
@@ -2697,13 +2711,19 @@ body {
   }
 
   .rack-tier-badge {
-    display: block;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
     position: absolute;
+    top: auto;
     bottom: 2px;
-    right: 4px;
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    padding: 0 5px;
     font-size: 9px;
     font-weight: 900;
-    font-family: var(--font-mono);
+    white-space: nowrap;
   }
 
   .rack-empty-plus {
@@ -4395,5 +4415,249 @@ body {
   .showcase-canvas {
     max-width: 184px !important;
     max-height: 204px !important;
+  }
+}
+
+/* ============================================================================
+   V1.5 商店已装备武器详情卡 + 每日全勤宝箱 + 成就里程碑样式
+   ============================================================================ */
+.weapon-inspector-card {
+  margin-top: 9px;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: linear-gradient(160deg, rgba(16, 25, 50, 0.96), rgba(9, 14, 28, 0.98));
+  border: 1.4px solid var(--insp-accent, rgba(56, 189, 248, 0.5));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inspector-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inspector-title-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.inspector-name {
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.inspector-tier-pill {
+  font-size: 10.5px;
+  font-weight: 900;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+}
+
+.inspector-mastery-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.inspector-tags {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.inspector-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.inspector-stats {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.inspector-stat {
+  background: rgba(8, 13, 28, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 5px;
+  padding: 4px 7px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.inspector-stat strong {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: #f8fafc;
+}
+
+.inspector-evo {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.4;
+}
+
+.inspector-desc {
+  font-size: 11px;
+  color: #cbd5e1;
+  line-height: 1.42;
+}
+
+/* 每日全勤星辰宝箱 & 成就里程碑 */
+.daily-chest-card {
+  background: linear-gradient(125deg, rgba(46, 31, 14, 0.92), rgba(16, 22, 46, 0.96));
+  border: 1.6px solid rgba(251, 191, 36, 0.42);
+  clip-path: var(--cut-sm);
+  padding: 14px 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-shrink: 0;
+}
+
+.daily-chest-card.ready {
+  border-color: #fde047;
+  box-shadow: 0 0 22px rgba(251, 191, 36, 0.3);
+}
+
+.daily-chest-card.claimed {
+  opacity: 0.72;
+  border-color: rgba(148, 163, 184, 0.25);
+}
+
+.daily-chest-badge {
+  font-size: 10px;
+  font-weight: 900;
+  color: #1c1917;
+  background: linear-gradient(135deg, #fde047, #f59e0b);
+  padding: 2px 7px;
+  border-radius: 3px;
+  letter-spacing: 0.5px;
+}
+
+.prog-fill.chest-fill {
+  background: linear-gradient(90deg, #f59e0b, #fde047);
+}
+
+.quest-list {
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.quest-card.claimed {
+  opacity: 0.65;
+}
+
+.milestone-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+
+.milestone-card {
+  padding: 13px 15px;
+  gap: 12px;
+}
+
+.milestone-tag {
+  font-size: 10px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 1px 6px;
+  border-radius: 3px;
+}
+
+.milestone-card.ready .milestone-tag {
+  color: #fef08a;
+  background: rgba(251, 191, 36, 0.2);
+  border-color: rgba(251, 191, 36, 0.55);
+}
+
+.milestone-desc {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .weapon-inspector-card {
+    margin-top: 7px;
+    padding: 8px 9px;
+    gap: 6px;
+  }
+
+  .inspector-name {
+    font-size: 13px;
+  }
+
+  .inspector-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .inspector-stat {
+    padding: 3px 6px;
+    font-size: 10.5px;
+  }
+
+  .inspector-stat strong {
+    font-size: 11px;
+  }
+
+  .daily-chest-card {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+
+  .quest-card {
+    padding: 11px 12px;
+    gap: 10px;
+  }
+
+  .milestone-list {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .weapon-inspector-card {
+    margin-top: 5px;
+    padding: 6px 9px;
+    gap: 4px;
+  }
+
+  .inspector-stats {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .inspector-stat {
+    padding: 2px 5px;
+    font-size: 10px;
   }
 }
