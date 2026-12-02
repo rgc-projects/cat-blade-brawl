@@ -22,7 +22,7 @@ import {
   HIGH_QUALITY_MAX_PIXELS,
   RigRenderer,
 } from '@render/RigRenderer';
-import { SoundEngine } from '@render/SoundEngine';
+import { MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
   it('solves 2-bone IK preserving exact bone segment lengths', () => {
@@ -1560,8 +1560,10 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(new ProgressStore(backend, () => '2026-12-03').getTargetFps()).toBe(60);
   });
 
-  it('switches V1.19 distinct soundtracks across all 4 map themes (bamboo/shrine/void/endless) & 3 Boss phases', () => {
+  it('composes V1.20 bespoke Boss themes (character-driven tempo, not sped-up combat) & supports Codex Jukebox preview', () => {
     const sfx = new SoundEngine();
+    expect(MUSIC_CATALOG).toHaveLength(4);
+
     const combatBpms = new Set<number>();
     const bossBpms = new Set<number>();
 
@@ -1571,7 +1573,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
       sfx.setMusicMode('menu');
       const menuBpm = sfx.getCurrentBpm();
-      expect(menuBpm).toBeGreaterThanOrEqual(90);
+      expect(menuBpm).toBeGreaterThanOrEqual(88);
 
       sfx.setMusicMode('combat');
       const combatBpm = sfx.getCurrentBpm();
@@ -1585,14 +1587,35 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       const p2 = sfx.getCurrentBpm();
       sfx.setBossPhase(3);
       const p3 = sfx.getCurrentBpm();
-      expect(p1).toBeGreaterThan(combatBpm);
       expect(p2).toBeGreaterThan(p1);
       expect(p3).toBeGreaterThan(p2);
       bossBpms.add(p1);
     }
 
-    // 四张地图均具备各自独立的战斗与 Boss 速度曲线
+    // 四张地图战斗与 Boss 速度曲线彼此独立
     expect(combatBpms.size).toBe(4);
     expect(bossBpms.size).toBe(4);
+
+    // 核心设计验证：第3章「零号机械猫神」采用厚重神谕半拍重工（104→109→115 BPM），刻意比 132 BPM 战斗曲更沉稳压迫，绝非简单加速
+    sfx.previewTrack('void', 'combat', 1);
+    const voidCombatBpm = sfx.getCurrentBpm();
+    sfx.previewTrack('void', 'boss', 1);
+    expect(sfx.getMusicTheme()).toBe('void');
+    expect(sfx.getMusicMode()).toBe('boss');
+    expect(sfx.getBossPhase()).toBe(1);
+    expect(sfx.getCurrentTrackTitle()).toBe('零号神谕');
+    expect(sfx.getCurrentBpm()).toBeLessThan(voidCombatBpm);
+    expect(sfx.getCurrentBpm()).toBe(104);
+
+    // 试听间切曲验证：第1章《鬼刃断月》& 第2章《九尾绯祭》
+    sfx.previewTrack('bamboo', 'boss', 2);
+    expect(sfx.getCurrentTrackTitle()).toBe('鬼刃断月');
+    expect(sfx.getBossPhase()).toBe(2);
+    expect(sfx.getCurrentBpm()).toBe(121);
+
+    sfx.previewTrack('shrine', 'boss', 3);
+    expect(sfx.getCurrentTrackTitle()).toBe('九尾绯祭');
+    expect(sfx.getBossPhase()).toBe(3);
+    expect(sfx.getCurrentBpm()).toBe(135);
   });
 });

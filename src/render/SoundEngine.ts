@@ -3,11 +3,20 @@ import { SoundEvent } from '@core/GameEngine';
 export type BgmMode = 'silent' | 'menu' | 'combat' | 'boss';
 export type BgmTheme = 'bamboo' | 'shrine' | 'void' | 'endless';
 
-type LeadTimbre = 'guzheng' | 'shamisen' | 'acid' | 'supersaw';
-type AccentTimbre = 'flute' | 'bell' | 'clang' | 'sparkle';
-type DrumStyle = 'bamboo' | 'shrine' | 'industrial' | 'trance';
+type LeadTimbre = 'guzheng' | 'shamisen' | 'acid' | 'supersaw' | 'erhu' | 'choir' | 'brass';
+type AccentTimbre = 'flute' | 'bell' | 'clang' | 'sparkle' | 'clapper' | 'gong' | 'brass_hit';
+type DrumStyle =
+  | 'bamboo'
+  | 'shrine'
+  | 'industrial'
+  | 'trance'
+  | 'boss_samurai'
+  | 'boss_fox'
+  | 'boss_catgod'
+  | 'boss_endless';
 
 interface TrackSpec {
+  title: string;
   bpm: number;
   lead: number[]; // 64 steps (4 bars)
   bass: number[]; // 64 steps (4 bars)
@@ -18,6 +27,8 @@ interface TrackSpec {
   drumStyle: DrumStyle;
   bassGrit: number;
   darkPad: boolean;
+  /** 是否为半拍重型史诗 Boss 曲（决定旋律持续时长、呼吸空间与过门力度） */
+  majesticBoss?: boolean;
 }
 
 interface ThemeSoundtrack {
@@ -26,16 +37,77 @@ interface ThemeSoundtrack {
   boss: TrackSpec;
 }
 
+export interface MusicCatalogEntry {
+  theme: BgmTheme;
+  mapName: string;
+  bossName: string;
+  styleTag: string;
+  instruments: string;
+  menuTitle: string;
+  combatTitle: string;
+  bossTitle: string;
+  bossDesc: string;
+}
+
+export const MUSIC_CATALOG: MusicCatalogEntry[] = [
+  {
+    theme: 'bamboo',
+    mapName: 'CH.01 夜竹幽林',
+    bossName: '竹林鬼武者',
+    styleTag: 'D 五声 / 剑豪对决',
+    instruments: '古筝 · 竹笛 · 战鼓太鼓 · 击柝木梆',
+    menuTitle: '夜竹霓虹',
+    combatTitle: '猫刃疾走',
+    bossTitle: '鬼刃断月（鬼武者专属）',
+    bossDesc: '116→126 BPM 肃杀武士决斗：重型太鼓战鼓 + 木梆断喝 + 凄厉弓弦长音，P2/P3 刀光爆发',
+  },
+  {
+    theme: 'shrine',
+    mapName: 'CH.02 霓虹神殿',
+    bossName: '九尾炎魔狐',
+    styleTag: 'E 都节 / 妖狐祭典',
+    instruments: '三味线 · 神殿风铃 · 青铜妖钟 · 幽灵圣咏',
+    menuTitle: '绯红鸟居',
+    combatTitle: '神殿狂祭',
+    bossTitle: '九尾绯祭（炎魔狐专属）',
+    bossDesc: '124→134 BPM 魅惑狂乱妖狐舞曲：3-3-2 切分妖舞三味线 + 神殿青铜大钟 + 幽暗唱诗管风琴',
+  },
+  {
+    theme: 'void',
+    mapName: 'CH.03 赛博虚空',
+    bossName: '零号机械猫神',
+    styleTag: 'C 工业暗黑 / 机械神谕',
+    instruments: '末日重铜管 · 大教堂管风琴 · 工业铁砧 · Acid',
+    menuTitle: '深空矩阵',
+    combatTitle: '数据突入',
+    bossTitle: '零号神谕（机械猫神专属）',
+    bossDesc: '104→118 BPM 巨神降临半拍史诗：毁灭级铜管 BWAAM + 宏大教堂管风琴 + 沉重机械踏步重锤',
+  },
+  {
+    theme: 'endless',
+    mapName: '∞ 无尽突围',
+    bossName: '星穹试炼首领',
+    styleTag: 'A 小调 / 星穹超限',
+    instruments: 'Supersaw 领奏 · 星光钟 · 极速 Trance 鼓',
+    menuTitle: '星穹备战',
+    combatTitle: '无尽狂潮',
+    bossTitle: '星穹霸主（无尽首领）',
+    bossDesc: '130→140 BPM 英雄燃向试炼：明亮飙升合成铜管 + 史诗和声托举 + 极限冲榜律动',
+  },
+];
+
 // ============================================================================
-// 4 大地图专属原声曲库（每张地图拥有独立的调式、音色、鼓组律动与 4 小节完整曲式）
+// 4 大地图 × 3 模式（共 12 首独立编曲）
+// V1.20 彻底重写全部 Boss 战曲：告别“战斗曲简单加速”，按每个 Boss 性格与战斗机制量身定制！
 // ============================================================================
 
 const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
   // --------------------------------------------------------------------------
-  // CH.01 夜竹幽林 · D 小调五声 / D 弗里吉亚（古筝 + 竹笛泛音 + 武士疾走电音）
+  // CH.01 夜竹幽林 · Boss：竹林鬼武者
   // --------------------------------------------------------------------------
   bamboo: {
     menu: {
+      title: '夜竹霓虹',
       bpm: 96,
       leadTimbre: 'guzheng',
       accentTimbre: 'flute',
@@ -43,10 +115,10 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       bassGrit: 0,
       darkPad: false,
       chords: [
-        [146.83, 220.0, 261.63, 329.63], // Dm9
-        [116.54, 174.61, 220.0, 293.66], // Bbmaj7
-        [130.81, 196.0, 220.0, 261.63], // C6
-        [110.0, 146.83, 196.0, 220.0], // Asus4
+        [146.83, 220.0, 261.63, 329.63],
+        [116.54, 174.61, 220.0, 293.66],
+        [130.81, 196.0, 220.0, 261.63],
+        [110.0, 146.83, 196.0, 220.0],
       ],
       lead: [
         293.66, 0, 0, 349.23, 440.0, 0, 523.25, 0, 440.0, 0, 0, 392.0, 349.23, 0, 0, 0,
@@ -68,7 +140,8 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       ],
     },
     combat: {
-      bpm: 130,
+      title: '猫刃疾走',
+      bpm: 128,
       leadTimbre: 'guzheng',
       accentTimbre: 'flute',
       drumStyle: 'bamboo',
@@ -99,47 +172,56 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
         261.63, 392.0, 523.25, 392.0, 220.0, 329.63, 440.0, 523.25,
       ],
     },
-    // Boss：竹林鬼武者（D Phrygian Dominant 霸气剑豪战鼓！）
+    // Boss 专属《鬼刃断月》：116 BPM 肃杀武士决斗！沉稳厚重太鼓 + 击柝木梆 + 凄厉弓弦长音（绝不急促！）
     boss: {
-      bpm: 144,
-      leadTimbre: 'supersaw',
-      accentTimbre: 'flute',
-      drumStyle: 'bamboo',
-      bassGrit: 320,
+      title: '鬼刃断月',
+      bpm: 116,
+      leadTimbre: 'erhu',
+      accentTimbre: 'clapper',
+      drumStyle: 'boss_samurai',
+      bassGrit: 220,
       darkPad: true,
+      majesticBoss: true,
       chords: [
-        [146.83, 220.0, 293.66, 369.99], // D
-        [155.56, 233.08, 311.13, 392.0], // Eb (bII)
-        [116.54, 174.61, 233.08, 293.66], // Bb
-        [110.0, 164.81, 220.0, 277.18], // A
+        [146.83, 220.0, 293.66], // D5 肃杀空五度
+        [155.56, 233.08, 311.13], // Eb5 幽暗半音压迫
+        [130.81, 196.0, 261.63], // C5 拔刀蓄势
+        [110.0, 164.81, 220.0], // A5 决胜回转
       ],
+      // 宽广呼吸感、带着悲壮与杀意的武士弓弦主旋律（大长音 + 剑气滑音，与 16 分碎音彻底拉开气质）
       lead: [
-        587.33, 0, 622.25, 0, 587.33, 440.0, 466.16, 440.0, 369.99, 0, 440.0, 0, 587.33, 0, 466.16, 440.0,
-        622.25, 0, 587.33, 466.16, 440.0, 0, 587.33, 622.25, 739.99, 0, 783.99, 0, 880.0, 0, 783.99, 739.99,
-        880.0, 0, 932.33, 0, 880.0, 783.99, 739.99, 783.99, 880.0, 0, 1174.66, 0, 932.33, 880.0, 783.99, 739.99,
-        783.99, 0, 739.99, 622.25, 587.33, 0, 622.25, 587.33, 466.16, 440.0, 369.99, 440.0, 466.16, 587.33, 622.25, 0,
+        // Bar 1: D5 凝视拔刀 -> Eb5 寒刃出鞘 -> D5 沉降
+        587.33, 0, 0, 0, 622.25, 0, 587.33, 0, 440.0, 0, 0, 0, 0, 0, 392.0, 0,
+        // Bar 2: Eb5 压境 -> C5 -> D5 剑影回旋
+        622.25, 0, 0, 0, 587.33, 0, 523.25, 0, 440.0, 0, 0, 466.16, 440.0, 0, 0, 0,
+        // Bar 3: A5 鬼刃断月凄厉制高点！
+        880.0, 0, 0, 0, 932.33, 0, 880.0, 0, 783.99, 0, 0, 698.46, 587.33, 0, 0, 0,
+        // Bar 4: 血樱落刃下行收势
+        622.25, 0, 587.33, 0, 523.25, 0, 440.0, 0, 466.16, 0, 440.0, 0, 392.0, 0, 440.0, 0,
       ],
+      // 沉稳武士低音持续脉冲（留白有力，配合太鼓重击）
       bass: [
-        73.42, 73.42, 146.83, 73.42, 73.42, 0, 146.83, 73.42, 77.78, 77.78, 155.56, 77.78, 73.42, 0, 146.83, 73.42,
-        77.78, 77.78, 155.56, 77.78, 65.41, 0, 130.81, 65.41, 73.42, 73.42, 146.83, 73.42, 92.5, 0, 110.0, 73.42,
-        58.27, 58.27, 116.54, 58.27, 58.27, 0, 116.54, 58.27, 55.0, 55.0, 110.0, 55.0, 73.42, 73.42, 146.83, 73.42,
-        77.78, 77.78, 155.56, 77.78, 58.27, 0, 116.54, 58.27, 55.0, 55.0, 110.0, 55.0, 65.41, 73.42, 77.78, 55.0,
+        73.42, 0, 0, 0, 73.42, 0, 73.42, 0, 73.42, 0, 0, 0, 110.0, 0, 73.42, 0,
+        77.78, 0, 0, 0, 77.78, 0, 77.78, 0, 77.78, 0, 0, 0, 73.42, 0, 65.41, 0,
+        65.41, 0, 0, 0, 65.41, 0, 98.0, 0, 73.42, 0, 0, 0, 87.31, 0, 73.42, 0,
+        55.0, 0, 0, 0, 55.0, 0, 55.0, 0, 77.78, 0, 73.42, 0, 65.41, 0, 55.0, 0,
       ],
+      // P2/P3 解锁的凌厉拔刀古筝切分伴奏
       arp: [
-        293.66, 369.99, 440.0, 587.33, 311.13, 392.0, 466.16, 622.25,
-        311.13, 392.0, 466.16, 587.33, 293.66, 369.99, 440.0, 739.99,
-        233.08, 293.66, 349.23, 466.16, 220.0, 293.66, 369.99, 440.0,
-        311.13, 392.0, 466.16, 622.25, 220.0, 311.13, 369.99, 587.33,
+        293.66, 0, 440.0, 587.33, 311.13, 0, 440.0, 587.33,
+        311.13, 0, 466.16, 622.25, 293.66, 0, 440.0, 587.33,
+        261.63, 0, 392.0, 523.25, 293.66, 0, 440.0, 587.33,
+        220.0, 0, 349.23, 440.0, 233.08, 0, 392.0, 440.0,
       ],
     },
   },
 
   // --------------------------------------------------------------------------
-  // CH.02 霓虹神殿 · E 都节/平调子音阶（E - F - A - B - C + D#）
-  // 绯红鸟居 + 妖异三味线疾弹 + 神殿风铃钟鸣 + 祭典切分鼓点！
+  // CH.02 霓虹神殿 · Boss：九尾炎魔狐
   // --------------------------------------------------------------------------
   shrine: {
     menu: {
+      title: '绯红鸟居',
       bpm: 100,
       leadTimbre: 'shamisen',
       accentTimbre: 'bell',
@@ -147,10 +229,10 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       bassGrit: 0,
       darkPad: true,
       chords: [
-        [164.81, 246.94, 329.63, 349.23], // Em(b9) 幽邃鸟居感
-        [174.61, 261.63, 329.63, 440.0], // Fmaj7
-        [130.81, 196.0, 246.94, 329.63], // Cmaj7
-        [123.47, 185.0, 246.94, 311.13], // B7 妖冶归属
+        [164.81, 246.94, 329.63, 349.23],
+        [174.61, 261.63, 329.63, 440.0],
+        [130.81, 196.0, 246.94, 329.63],
+        [123.47, 185.0, 246.94, 311.13],
       ],
       lead: [
         329.63, 0, 349.23, 0, 440.0, 0, 493.88, 0, 523.25, 0, 493.88, 440.0, 349.23, 0, 329.63, 0,
@@ -172,19 +254,19 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       ],
     },
     combat: {
-      bpm: 134,
+      title: '神殿狂祭',
+      bpm: 132,
       leadTimbre: 'shamisen',
       accentTimbre: 'bell',
       drumStyle: 'shrine',
-      bassGrit: 220,
+      bassGrit: 210,
       darkPad: true,
       chords: [
-        [164.81, 246.94, 329.63, 392.0], // Em
-        [174.61, 261.63, 349.23, 440.0], // F (bII 东方妖异色)
-        [130.81, 196.0, 261.63, 329.63], // C
-        [123.47, 185.0, 246.94, 311.13], // B7
+        [164.81, 246.94, 329.63, 392.0],
+        [174.61, 261.63, 349.23, 440.0],
+        [130.81, 196.0, 261.63, 329.63],
+        [123.47, 185.0, 246.94, 311.13],
       ],
-      // 极富辨识度的东方妖狐祭典三味线疾奏（E-F-A-B-C 跃动）
       lead: [
         659.25, 0, 698.46, 659.25, 493.88, 0, 523.25, 493.88, 440.0, 0, 493.88, 523.25, 659.25, 0, 0, 0,
         698.46, 0, 659.25, 523.25, 493.88, 0, 440.0, 349.23, 329.63, 0, 440.0, 493.88, 523.25, 0, 493.88, 0,
@@ -204,58 +286,67 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
         261.63, 349.23, 493.88, 659.25, 246.94, 311.13, 493.88, 622.25,
       ],
     },
-    // Boss：九尾炎魔狐（148→154→160 BPM · 绯红业火狂乱三味线 + 神殿妖钟！）
+    // Boss 专属《九尾绯祭》：124 BPM 魅惑狂乱妖狐舞曲（3-3-2 妖舞切分 + 青铜大钟 + 幽灵唱诗管风琴 + 摇曳三味线！）
     boss: {
-      bpm: 148,
-      leadTimbre: 'shamisen',
-      accentTimbre: 'bell',
-      drumStyle: 'shrine',
-      bassGrit: 380,
+      title: '九尾绯祭',
+      bpm: 124,
+      leadTimbre: 'choir',
+      accentTimbre: 'gong',
+      drumStyle: 'boss_fox',
+      bassGrit: 250,
       darkPad: true,
+      majesticBoss: true,
       chords: [
-        [164.81, 246.94, 329.63, 349.23], // Em(b9)
-        [174.61, 261.63, 349.23, 440.0], // F
-        [130.81, 196.0, 261.63, 311.13], // C / D# dim tension
-        [123.47, 185.0, 246.94, 311.13], // B7
+        [164.81, 246.94, 329.63, 349.23], // Em(b9) 妖火缭绕
+        [174.61, 261.63, 349.23, 440.0], // Fmaj 绯红盛放
+        [130.81, 196.0, 261.63, 311.13], // C / D# 妖异减七
+        [123.47, 185.0, 246.94, 311.13], // B7 魅惑终结
       ],
+      // 妖狐幽灵唱诗主旋律（带有华丽摇曳的 3-3-2 祭典舞步，妩媚又致命！）
       lead: [
-        659.25, 698.46, 659.25, 493.88, 523.25, 0, 659.25, 698.46, 880.0, 0, 698.46, 659.25, 523.25, 493.88, 440.0, 0,
-        698.46, 0, 880.0, 698.46, 659.25, 0, 622.25, 659.25, 880.0, 0, 987.77, 0, 1046.5, 0, 987.77, 880.0,
-        1318.5, 0, 1396.9, 1318.5, 1046.5, 987.77, 880.0, 987.77, 1046.5, 0, 1318.5, 0, 987.77, 880.0, 698.46, 659.25,
-        698.46, 659.25, 622.25, 659.25, 880.0, 698.46, 659.25, 523.25, 493.88, 523.25, 622.25, 659.25, 698.46, 880.0, 987.77, 0,
+        // Bar 1: E5 -> F5 妖媚半音起舞 -> B4 顿挫 -> C5
+        659.25, 0, 0, 698.46, 0, 0, 659.25, 0, 493.88, 0, 0, 523.25, 0, 0, 493.88, 0,
+        // Bar 2: F5 -> A5 狐火腾空 -> G#? 不，都节 B5 诡谲悬停
+        698.46, 0, 0, 880.0, 0, 0, 698.46, 0, 659.25, 0, 0, 622.25, 0, 0, 659.25, 0,
+        // Bar 3: C6 -> B5 -> A5 业火华彩高潮！
+        1046.5, 0, 0, 987.77, 0, 0, 880.0, 0, 698.46, 0, 0, 659.25, 0, 0, 880.0, 0,
+        // Bar 4: D#5 妖狐尖笑导音强悬念回落 E5
+        698.46, 0, 659.25, 0, 622.25, 0, 0, 0, 493.88, 0, 523.25, 0, 622.25, 0, 659.25, 0,
       ],
+      // 3-3-2 祭典摇曳贝斯线（与普通战斗 4/4 完全不同的狐狸舞步律动！）
       bass: [
-        82.41, 82.41, 164.81, 82.41, 87.31, 0, 174.61, 82.41, 82.41, 82.41, 164.81, 82.41, 130.81, 0, 123.47, 82.41,
-        87.31, 87.31, 174.61, 87.31, 87.31, 0, 174.61, 87.31, 61.74, 61.74, 123.47, 61.74, 77.78, 0, 123.47, 82.41,
-        65.41, 65.41, 130.81, 65.41, 87.31, 0, 174.61, 87.31, 82.41, 82.41, 164.81, 82.41, 61.74, 61.74, 123.47, 61.74,
-        87.31, 87.31, 174.61, 87.31, 65.41, 0, 130.81, 65.41, 61.74, 61.74, 123.47, 61.74, 77.78, 82.41, 87.31, 61.74,
+        82.41, 0, 0, 82.41, 0, 0, 87.31, 0, 82.41, 0, 0, 123.47, 0, 0, 87.31, 0,
+        87.31, 0, 0, 87.31, 0, 0, 130.81, 0, 82.41, 0, 0, 77.78, 0, 0, 82.41, 0,
+        65.41, 0, 0, 65.41, 0, 0, 98.0, 0, 87.31, 0, 0, 82.41, 0, 0, 65.41, 0,
+        61.74, 0, 0, 61.74, 0, 0, 77.78, 0, 61.74, 0, 92.5, 0, 123.47, 0, 61.74, 0,
       ],
+      // 妖狐三味线旋舞伴奏（P1 轻点、P2/P3 狂乱翻飞）
       arp: [
-        329.63, 349.23, 493.88, 659.25, 349.23, 440.0, 523.25, 698.46,
-        329.63, 493.88, 622.25, 659.25, 349.23, 523.25, 698.46, 880.0,
-        261.63, 329.63, 493.88, 659.25, 246.94, 311.13, 493.88, 622.25,
-        349.23, 440.0, 659.25, 698.46, 246.94, 329.63, 493.88, 659.25,
+        329.63, 349.23, 0, 493.88, 523.25, 0, 659.25, 493.88,
+        349.23, 440.0, 0, 523.25, 698.46, 0, 659.25, 523.25,
+        261.63, 329.63, 0, 493.88, 659.25, 0, 880.0, 659.25,
+        246.94, 311.13, 0, 493.88, 622.25, 0, 659.25, 493.88,
       ],
     },
   },
 
   // --------------------------------------------------------------------------
-  // CH.03 赛博虚空 · C 弗里吉亚/工业暗黑合成波（C - Db - Eb - F - G - Ab - Bb）
-  // 冰冷高科技酸味 Acid 主音 + 工业金属撞击打击乐 + 重型失真机械贝斯！
+  // CH.03 赛博虚空 · Boss：零号机械猫神
   // --------------------------------------------------------------------------
   void: {
     menu: {
-      bpm: 102,
+      title: '深空矩阵',
+      bpm: 92,
       leadTimbre: 'acid',
       accentTimbre: 'clang',
       drumStyle: 'industrial',
       bassGrit: 120,
       darkPad: true,
       chords: [
-        [130.81, 155.56, 196.0, 233.08], // Cm7
-        [138.59, 174.61, 207.65, 261.63], // Db maj7 (冰冷科幻半音)
-        [103.83, 130.81, 155.56, 196.0], // Abmaj7
-        [98.0, 130.81, 146.83, 196.0], // Gsus4
+        [130.81, 155.56, 196.0, 233.08],
+        [138.59, 174.61, 207.65, 261.63],
+        [103.83, 130.81, 155.56, 196.0],
+        [98.0, 130.81, 146.83, 196.0],
       ],
       lead: [
         261.63, 0, 311.13, 0, 392.0, 0, 349.23, 0, 311.13, 0, 277.18, 0, 261.63, 0, 0, 0,
@@ -277,19 +368,19 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       ],
     },
     combat: {
-      bpm: 136,
+      title: '数据突入',
+      bpm: 134,
       leadTimbre: 'acid',
       accentTimbre: 'clang',
       drumStyle: 'industrial',
-      bassGrit: 300,
+      bassGrit: 280,
       darkPad: true,
       chords: [
-        [130.81, 196.0, 261.63, 311.13], // Cm
-        [138.59, 207.65, 277.18, 349.23], // Db
-        [103.83, 155.56, 207.65, 261.63], // Ab
-        [98.0, 146.83, 196.0, 246.94], // G
+        [130.81, 196.0, 261.63, 311.13],
+        [138.59, 207.65, 277.18, 349.23],
+        [103.83, 155.56, 207.65, 261.63],
+        [98.0, 146.83, 196.0, 246.94],
       ],
-      // 纯正赛博朋克 Acid 科技脉冲动机（冷酷精准、极具压迫感）
       lead: [
         523.25, 0, 554.37, 523.25, 392.0, 0, 466.16, 0, 523.25, 0, 622.25, 554.37, 523.25, 0, 392.0, 0,
         554.37, 0, 523.25, 466.16, 415.3, 0, 392.0, 0, 349.23, 0, 392.0, 415.3, 392.0, 0, 0, 0,
@@ -309,58 +400,68 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
         196.0, 246.94, 293.66, 392.0, 261.63, 311.13, 392.0, 523.25,
       ],
     },
-    // Boss：零号机械猫神（150→156→162 BPM · 终极工业重金属机械神明降临！）
+    // Boss 专属《零号神谕》：104→110→116 BPM 巨型机械神明半拍末日史诗！
+    // 彻底抛弃急促 160 BPM 电音！用末日铜管 BWAAM + 宏大教堂管风琴圣咏 + 半拍机械巨步重锤营造神明压迫感！
     boss: {
-      bpm: 150,
-      leadTimbre: 'acid',
-      accentTimbre: 'clang',
-      drumStyle: 'industrial',
-      bassGrit: 460,
+      title: '零号神谕',
+      bpm: 104,
+      leadTimbre: 'brass',
+      accentTimbre: 'brass_hit',
+      drumStyle: 'boss_catgod',
+      bassGrit: 340,
       darkPad: true,
+      majesticBoss: true,
       chords: [
-        [130.81, 196.0, 261.63, 311.13], // Cm
-        [138.59, 207.65, 277.18, 311.13], // Db (机械警报半音)
-        [103.83, 155.56, 207.65, 261.63], // Ab
-        [98.0, 146.83, 196.0, 246.94], // G
+        [130.81, 196.0, 261.63, 311.13], // Cm 机械神殿威仪
+        [138.59, 207.65, 277.18, 349.23], // Db 末日半音降临
+        [103.83, 155.56, 207.65, 261.63], // Ab 苍穹审判
+        [98.0, 146.83, 196.0, 246.94], // G 终焉圣谕
       ],
+      // 史诗神明慢板铜管/圣咏旋律（大长音、大跨度五度与半音，庄严、恐怖、极具巨物感！）
       lead: [
-        523.25, 523.25, 554.37, 0, 523.25, 392.0, 415.3, 392.0, 311.13, 0, 392.0, 0, 523.25, 554.37, 622.25, 0,
-        554.37, 554.37, 622.25, 0, 698.46, 0, 622.25, 554.37, 523.25, 0, 698.46, 0, 783.99, 0, 830.61, 783.99,
-        1046.5, 0, 1108.7, 0, 1046.5, 830.61, 783.99, 830.61, 1046.5, 0, 1244.5, 0, 1108.7, 1046.5, 830.61, 783.99,
-        830.61, 783.99, 698.46, 622.25, 554.37, 0, 622.25, 698.46, 783.99, 698.46, 622.25, 554.37, 523.25, 554.37, 622.25, 0,
+        // Bar 1: C4 庄严宣告 -> G4 巍峨升起 -> Eb4 冰冷凝视
+        261.63, 0, 0, 0, 0, 0, 392.0, 0, 311.13, 0, 0, 0, 0, 0, 277.18, 0,
+        // Bar 2: Db4 轨道炮充能 -> F4 -> Eb4 -> C4 重压
+        277.18, 0, 0, 0, 349.23, 0, 311.13, 0, 261.63, 0, 0, 0, 0, 0, 196.0, 0,
+        // Bar 3: Ab4 神罚天降宏大长音 -> G4 -> Eb4 -> F4
+        415.3, 0, 0, 0, 0, 0, 392.0, 0, 311.13, 0, 0, 0, 349.23, 0, 392.0, 0,
+        // Bar 4: B4 末日审判高音撕裂 -> C5 巨神归位
+        493.88, 0, 0, 0, 0, 0, 523.25, 0, 392.0, 0, 0, 0, 311.13, 0, 277.18, 0,
       ],
+      // 巨神沉重踏步超低音（C1/C2 缓慢如山岳崩塌，绝不乱跳！）
       bass: [
-        65.41, 65.41, 130.81, 65.41, 69.3, 69.3, 138.59, 65.41, 65.41, 65.41, 130.81, 65.41, 77.78, 0, 98.0, 65.41,
-        69.3, 69.3, 138.59, 69.3, 58.27, 0, 116.54, 58.27, 65.41, 65.41, 130.81, 65.41, 82.41, 0, 98.0, 65.41,
-        51.91, 51.91, 103.83, 51.91, 51.91, 0, 103.83, 51.91, 49.0, 49.0, 98.0, 49.0, 65.41, 65.41, 130.81, 65.41,
-        69.3, 69.3, 138.59, 69.3, 51.91, 0, 103.83, 51.91, 49.0, 49.0, 98.0, 49.0, 58.27, 65.41, 69.3, 49.0,
+        65.41, 0, 0, 0, 0, 0, 65.41, 0, 65.41, 0, 0, 0, 0, 0, 69.3, 0,
+        69.3, 0, 0, 0, 0, 0, 69.3, 0, 65.41, 0, 0, 0, 49.0, 0, 65.41, 0,
+        51.91, 0, 0, 0, 0, 0, 51.91, 0, 58.27, 0, 0, 0, 65.41, 0, 51.91, 0,
+        49.0, 0, 0, 0, 0, 0, 49.0, 0, 49.0, 0, 58.27, 0, 65.41, 0, 69.3, 0,
       ],
+      // 轨道瞄准冷酷数字脉动（P2/P3 作为高频科技底纹衬托巨神铜管，不喧宾夺主）
       arp: [
-        261.63, 277.18, 392.0, 523.25, 277.18, 311.13, 415.3, 554.37,
-        261.63, 392.0, 523.25, 622.25, 277.18, 415.3, 554.37, 698.46,
-        207.65, 261.63, 392.0, 523.25, 196.0, 261.63, 349.23, 493.88,
-        277.18, 349.23, 415.3, 622.25, 196.0, 277.18, 392.0, 523.25,
+        261.63, 0, 392.0, 523.25, 261.63, 0, 311.13, 392.0,
+        277.18, 0, 415.3, 554.37, 277.18, 0, 349.23, 415.3,
+        207.65, 0, 311.13, 415.3, 207.65, 0, 261.63, 392.0,
+        196.0, 0, 293.66, 392.0, 246.94, 0, 392.0, 493.88,
       ],
     },
   },
 
   // --------------------------------------------------------------------------
-  // ∞ 无尽突围 · A 小调史诗超限 Trance（A - B - C - D - E - F - G）
-  // 极速冲榜燃曲：明亮飙升 Supersaw + 超速 Trance 琶音 + 满油 4/4 狂潮节拍！
+  // ∞ 无尽突围 · Boss：星穹霸主（英雄试炼）
   // --------------------------------------------------------------------------
   endless: {
     menu: {
-      bpm: 112,
+      title: '星穹备战',
+      bpm: 110,
       leadTimbre: 'supersaw',
       accentTimbre: 'sparkle',
       drumStyle: 'trance',
       bassGrit: 80,
       darkPad: false,
       chords: [
-        [220.0, 261.63, 329.63, 392.0], // Am7
-        [174.61, 220.0, 261.63, 329.63], // Fmaj7
-        [130.81, 196.0, 261.63, 329.63], // C
-        [196.0, 246.94, 293.66, 392.0], // G
+        [220.0, 261.63, 329.63, 392.0],
+        [174.61, 220.0, 261.63, 329.63],
+        [130.81, 196.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66, 392.0],
       ],
       lead: [
         440.0, 0, 523.25, 0, 659.25, 0, 587.33, 0, 523.25, 0, 493.88, 0, 440.0, 0, 0, 0,
@@ -382,17 +483,18 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
       ],
     },
     combat: {
-      bpm: 140,
+      title: '无尽狂潮',
+      bpm: 136,
       leadTimbre: 'supersaw',
       accentTimbre: 'sparkle',
       drumStyle: 'trance',
-      bassGrit: 240,
+      bassGrit: 220,
       darkPad: false,
       chords: [
-        [220.0, 261.63, 329.63, 440.0], // Am
-        [174.61, 220.0, 261.63, 349.23], // F
-        [130.81, 196.0, 261.63, 329.63], // C
-        [196.0, 246.94, 293.66, 392.0], // G
+        [220.0, 261.63, 329.63, 440.0],
+        [174.61, 220.0, 261.63, 349.23],
+        [130.81, 196.0, 261.63, 329.63],
+        [196.0, 246.94, 293.66, 392.0],
       ],
       lead: [
         880.0, 0, 783.99, 659.25, 783.99, 0, 880.0, 0, 1046.5, 0, 880.0, 783.99, 659.25, 0, 587.33, 0,
@@ -413,51 +515,52 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
         392.0, 493.88, 587.33, 783.99, 329.63, 440.0, 587.33, 783.99,
       ],
     },
+    // 无尽 Boss《星穹霸主》：130→135→140 BPM 宏大英雄终极对决（克制不乱飙，高亢铜管+圣咏）
     boss: {
-      bpm: 152,
+      title: '星穹霸主',
+      bpm: 130,
       leadTimbre: 'supersaw',
-      accentTimbre: 'sparkle',
-      drumStyle: 'trance',
-      bassGrit: 400,
+      accentTimbre: 'brass_hit',
+      drumStyle: 'boss_endless',
+      bassGrit: 280,
       darkPad: true,
+      majesticBoss: true,
       chords: [
-        [220.0, 261.63, 329.63, 440.0], // Am
-        [233.08, 293.66, 349.23, 466.16], // Bb (Phrygian bII!)
-        [174.61, 220.0, 261.63, 349.23], // F
-        [164.81, 207.65, 246.94, 329.63], // E7
+        [220.0, 261.63, 329.63, 440.0],
+        [174.61, 220.0, 261.63, 349.23],
+        [196.0, 246.94, 293.66, 392.0],
+        [164.81, 207.65, 246.94, 329.63],
       ],
       lead: [
-        880.0, 0, 932.33, 880.0, 783.99, 659.25, 698.46, 659.25, 880.0, 0, 1046.5, 0, 932.33, 880.0, 783.99, 0,
-        932.33, 0, 880.0, 783.99, 698.46, 0, 659.25, 698.46, 880.0, 0, 1046.5, 0, 1318.5, 0, 1174.66, 1046.5,
-        1318.5, 0, 1396.9, 0, 1318.5, 1174.66, 1046.5, 1174.66, 1318.5, 0, 1760.0, 0, 1396.9, 1318.5, 1174.66, 1046.5,
-        1174.66, 1046.5, 932.33, 880.0, 783.99, 0, 830.61, 880.0, 1046.5, 932.33, 880.0, 830.61, 880.0, 1046.5, 1318.5, 0,
+        440.0, 0, 0, 523.25, 659.25, 0, 0, 587.33, 659.25, 0, 0, 0, 880.0, 0, 783.99, 0,
+        698.46, 0, 0, 659.25, 587.33, 0, 523.25, 0, 659.25, 0, 0, 0, 0, 0, 587.33, 0,
+        783.99, 0, 0, 880.0, 987.77, 0, 880.0, 0, 1046.5, 0, 0, 0, 987.77, 0, 880.0, 0,
+        830.61, 0, 0, 783.99, 659.25, 0, 830.61, 0, 987.77, 0, 880.0, 0, 830.61, 0, 659.25, 0,
       ],
       bass: [
-        55.0, 55.0, 110.0, 55.0, 58.27, 0, 116.54, 55.0, 55.0, 55.0, 110.0, 55.0, 82.41, 0, 87.31, 55.0,
-        58.27, 58.27, 116.54, 58.27, 58.27, 0, 116.54, 58.27, 82.41, 82.41, 164.81, 82.41, 65.41, 0, 82.41, 55.0,
-        87.31, 87.31, 174.61, 87.31, 87.31, 0, 174.61, 87.31, 65.41, 65.41, 130.81, 65.41, 82.41, 82.41, 164.81, 82.41,
-        58.27, 58.27, 116.54, 58.27, 87.31, 0, 174.61, 87.31, 82.41, 82.41, 164.81, 82.41, 98.0, 103.83, 110.0, 82.41,
+        55.0, 0, 0, 55.0, 110.0, 0, 55.0, 0, 55.0, 0, 0, 55.0, 82.41, 0, 73.42, 0,
+        87.31, 0, 0, 87.31, 174.61, 0, 87.31, 0, 87.31, 0, 0, 87.31, 73.42, 0, 65.41, 0,
+        98.0, 0, 0, 98.0, 196.0, 0, 98.0, 0, 98.0, 0, 0, 98.0, 87.31, 0, 82.41, 0,
+        82.41, 0, 0, 82.41, 164.81, 0, 82.41, 0, 82.41, 0, 98.0, 0, 103.83, 0, 82.41, 0,
       ],
       arp: [
-        440.0, 466.16, 659.25, 880.0, 466.16, 587.33, 698.46, 932.33,
-        440.0, 523.25, 659.25, 1046.5, 415.3, 493.88, 659.25, 830.61,
-        349.23, 440.0, 523.25, 698.46, 329.63, 415.3, 493.88, 659.25,
-        466.16, 587.33, 698.46, 932.33, 329.63, 440.0, 659.25, 880.0,
+        440.0, 0, 523.25, 659.25, 440.0, 0, 659.25, 880.0,
+        349.23, 0, 440.0, 523.25, 349.23, 0, 523.25, 698.46,
+        392.0, 0, 493.88, 587.33, 392.0, 0, 587.33, 783.99,
+        329.63, 0, 415.3, 493.88, 329.63, 0, 493.88, 659.25,
       ],
     },
   },
 };
 
-// 金币连拾音阶爬升倍率（D 小调五声，连续拾金多巴胺拉满）
 const GOLD_COMBO_RATIOS = [1, 1.06, 1.122, 1.189, 1.26, 1.335, 1.414, 1.498];
 
 /**
- * V1.19 四大地图专属互动原声 + 影院级零包体 Web Audio 音效引擎
- * - CH.01 夜竹幽林（D 小调五声 · 古筝 + 竹笛泛音 + 剑豪战鼓）
- * - CH.02 霓虹神殿（E 都节音阶 · 妖异三味线 + 神殿风铃钟鸣 + 祭典切分鼓）
- * - CH.03 赛博虚空（C 弗里吉亚 · 酸味 Acid 合成器 + 工业金属敲击 + 重失真机械贝斯）
- * - ∞ 无尽突围（A 小调超限 Trance · 飙升 Supersaw + 极速星穹琶音）
- * - 每张地图均含独立大厅/战斗/三阶段动态 Boss 曲，0 KB 外部文件增量，100% 原创商用安全
+ * V1.20 角色化定制 Boss 原声 + 四大地图独立配乐 + 影院级 Web Audio 音效引擎
+ * - CH.01 竹林鬼武者《鬼刃断月》：116→126 BPM 肃杀武士决斗（重型太鼓 + 木梆 + 凄厉弓弦长音）
+ * - CH.02 九尾炎魔狐《九尾绯祭》：124→134 BPM 妖狐祭典舞曲（3-3-2 切分舞步 + 青铜大钟 + 幽灵唱诗管风琴）
+ * - CH.03 零号机械猫神《零号神谕》：104→116 BPM 巨神降临半拍史诗（末日重铜管 BWAAM + 教堂管风琴 + 半拍机械重锤）
+ * - ∞ 无尽突围《星穹霸主》：130→140 BPM 英雄史诗终战
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -511,6 +614,14 @@ export class SoundEngine {
     return this.bgmTheme;
   }
 
+  public getBossPhase(): 1 | 2 | 3 {
+    return this.bossPhase;
+  }
+
+  public getCurrentTrackTitle(): string {
+    return this.getActiveTrack().title;
+  }
+
   public getSfxVolume(): number {
     return this.sfxVolume;
   }
@@ -547,7 +658,6 @@ export class SoundEngine {
     this.syncBgmLoop();
   }
 
-  /** 切后台/失焦时自动暂停音频与 BGM（满足 TapTap 审核“后台与退出”规范） */
   public setBackgroundMuted(flag: boolean): void {
     this.bgMuted = flag;
     if (this.ctx) {
@@ -558,7 +668,6 @@ export class SoundEngine {
     this.syncBgmLoop();
   }
 
-  /** 支持移动端/微信 WebView 任意用户手势重复唤醒 */
   public unlockAudio(): void {
     this.unlocked = true;
     const ctx = this.ensureCtx();
@@ -572,7 +681,6 @@ export class SoundEngine {
     this.syncBgmLoop();
   }
 
-  /** 切换地图主题原声（夜竹幽林 / 霓虹神殿 / 赛博虚空 / 无尽突围） */
   public setMusicTheme(theme: BgmTheme): void {
     if (this.bgmTheme === theme) return;
     this.bgmTheme = theme;
@@ -592,12 +700,26 @@ export class SoundEngine {
     this.syncBgmLoop();
   }
 
-  /** Boss 战三阶段动态音乐升级（P1 暗流威压 -> P2 Supersaw/琶音爆发 -> P3 终焉狂暴加速） */
   public setBossPhase(phase: number): void {
     const clamped: 1 | 2 | 3 = phase >= 3 ? 3 : phase === 2 ? 2 : 1;
     if (this.bossPhase === clamped) return;
     this.bossPhase = clamped;
     this.syncDelayTime();
+  }
+
+  /** 图鉴音乐点唱机一键试听入口 */
+  public previewTrack(theme: BgmTheme, mode: Exclude<BgmMode, 'silent'>, bossPhase: 1 | 2 | 3 = 1): void {
+    if (!this.bgmEnabled) this.bgmEnabled = true;
+    if (this.muted) this.muted = false;
+    this.bgmTheme = theme;
+    this.bgmMode = mode;
+    this.bossPhase = mode === 'boss' ? bossPhase : 1;
+    this.bgmStep = 0;
+    this.unlockAudio();
+    this.syncDelayTime();
+    if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.04;
+    this.applyBusGains();
+    this.syncBgmLoop();
   }
 
   private getActiveTrack(): TrackSpec {
@@ -608,11 +730,12 @@ export class SoundEngine {
   }
 
   public getCurrentBpm(): number {
-    const base = this.getActiveTrack().bpm;
+    const track = this.getActiveTrack();
     if (this.bgmMode === 'boss') {
-      return this.bossPhase === 3 ? base + 10 : this.bossPhase === 2 ? base + 4 : base;
+      // 温和克制的史诗升温（绝不加速到失真）：P1 基准 -> P2 +5 BPM -> P3 +11 BPM
+      return this.bossPhase === 3 ? track.bpm + 11 : this.bossPhase === 2 ? track.bpm + 5 : track.bpm;
     }
-    return base;
+    return track.bpm;
   }
 
   private getStepDurationSec(): number {
@@ -704,70 +827,99 @@ export class SoundEngine {
     const bar = step >> 4; // 0..3
     const inBar = step & 15; // 0..15
 
-    // === 1. 每小节立体声和弦垫音 + 强落点吊镲 ===
+    // === 1. 每小节和弦基座（零号机械猫神用宏大教堂管风琴，其余用立体声温暖/暗黑垫音） ===
     if (inBar === 0) {
       const chord = track.chords[bar % track.chords.length];
       const padDur = stepDur * 15.6;
-      const padPeak = isMenu ? 0.042 : isBoss ? 0.036 : 0.034;
-      for (let i = 0; i < chord.length; i++) {
-        this.bgmPadVoice(ctx, scBus, chord[i], time, padDur, padPeak, track.darkPad);
+      if (track.drumStyle === 'boss_catgod') {
+        // 零号机械猫神：宏大庄严大教堂管风琴持续和弦！
+        for (let i = 0; i < chord.length; i++) {
+          this.bgmCathedralOrganVoice(ctx, scBus, chord[i], time, padDur, 0.048);
+        }
+      } else {
+        const padPeak = isMenu ? 0.042 : isBoss ? 0.042 : 0.034;
+        for (let i = 0; i < chord.length; i++) {
+          this.bgmPadVoice(ctx, scBus, chord[i], time, padDur, padPeak, track.darkPad);
+        }
       }
       if (!isMenu && (bar === 0 || (bar === 2 && (!isBoss || this.bossPhase >= 2)))) {
-        this.bgmCrash(ctx, drums, time, isBoss ? 0.13 : 0.095);
+        this.bgmCrash(ctx, drums, time, isBoss ? 0.14 : 0.095);
       }
     }
 
-    // === 2. 地图特色点缀乐器（夜竹笛韵 / 神殿风铃 / 虚空金属敲击 / 无尽星光钟） ===
-    if (track.accentTimbre === 'bell' && (inBar === 0 || inBar === 8)) {
-      // 霓虹神殿：空灵神殿高音风铃钟鸣
+    // === 2. 专属特色音色点缀（每个 Boss / 地图一眼辨识的灵魂标志！） ===
+    if (track.accentTimbre === 'brass_hit' && inBar === 0) {
+      // 零号机械猫神 / 无尽首领：每小节首拍巨神级末日铜管 BWAAM 轰鸣！
+      const root = track.chords[bar % track.chords.length][0] * 0.5;
+      this.bgmBrassHornVoice(ctx, scBus, root, time, stepDur * 7.5, this.bossPhase >= 2 ? 0.14 : 0.115);
+      if (track.drumStyle === 'boss_catgod' && this.bossPhase >= 2) {
+        // P2/P3 叠加五度宏大圣咏和声铜管
+        this.bgmBrassHornVoice(ctx, scBus, root * 1.5, time, stepDur * 6.5, 0.08);
+      }
+    } else if (track.accentTimbre === 'gong' && inBar === 0 && (bar === 0 || bar === 2)) {
+      // 九尾炎魔狐：深沉神殿青铜妖钟轰鸣 + 高频风铃！
+      const root = track.chords[bar % track.chords.length][0];
+      this.bgmGongVoice(ctx, drums, root, time, stepDur * 14, 0.13);
+      this.bgmBellVoice(ctx, scBus, root * 4, time + stepDur * 2, stepDur * 5, 0.055);
+    } else if (track.accentTimbre === 'clapper' && (inBar === 2 || inBar === 14)) {
+      // 竹林鬼武者：和风击柝木梆清脆断喝（卡在拔刀前夕的留白里！）
+      this.bgmClapperVoice(ctx, drums, time, 0.11);
+      if (inBar === 14 && this.bossPhase >= 2) {
+        this.bgmClapperVoice(ctx, drums, time + stepDur * 0.5, 0.085);
+      }
+    } else if (track.accentTimbre === 'bell' && (inBar === 0 || inBar === 8)) {
       const chord = track.chords[bar % track.chords.length];
       const bellFreq = chord[(inBar === 0 ? 2 : 3) % chord.length] * 4;
       this.bgmBellVoice(ctx, scBus, bellFreq, time, stepDur * 5.5, isMenu ? 0.042 : 0.055);
     } else if (track.accentTimbre === 'flute' && bar >= 2 && inBar === 0) {
-      // 夜竹幽林：B/C 小节引入悠扬赛博竹笛长音呼应
       const leadNote = track.lead[step] || track.chords[bar % track.chords.length][2] * 2;
       this.bgmFluteVoice(ctx, scBus, leadNote, time, stepDur * 6.5, isMenu ? 0.045 : 0.055);
-    } else if (track.accentTimbre === 'clang' && !isMenu && (inBar === 4 || inBar === 12 || (isBoss && inBar === 14))) {
-      // 赛博虚空：冷酷工业金属撞击音色（Cyberpunk 工业骨架）
-      this.bgmIndustrialClang(ctx, drums, time, isBoss ? 0.075 : 0.055);
+    } else if (track.accentTimbre === 'clang' && !isMenu && (inBar === 4 || inBar === 12)) {
+      this.bgmIndustrialClang(ctx, drums, time, 0.055);
     } else if (track.accentTimbre === 'sparkle' && inBar % 4 === 0 && bar >= 1) {
-      // 无尽突围：明亮高音星光闪烁钟
       const arpNote = track.arp[(step >> 1) % track.arp.length] * 2;
       this.bgmBellVoice(ctx, scBus, arpNote, time, stepDur * 2.8, isMenu ? 0.03 : 0.042);
     }
 
-    // === 3. Boss P2/P3 切分强力和弦重击 ===
-    if (isBoss && this.bossPhase >= 2 && (inBar === 6 || inBar === 12)) {
-      const chord = track.chords[bar % track.chords.length];
-      for (let i = 1; i < chord.length; i++) {
-        this.bgmSupersawVoice(ctx, scBus, chord[i] * 2, time, stepDur * 1.6, 0.036, 2600, false);
-      }
-    }
-
-    // === 4. 贝斯线（大厅温暖 Sub 或 FM 咆哮贝斯 + Sidechain 抽吸） ===
+    // === 3. 贝斯线（大厅温暖 Sub / 战斗 FM 贝斯 / Boss 沉重史诗低音） ===
     const bassFreq = track.bass[step];
     if (bassFreq > 0) {
       if (isMenu && track.bassGrit === 0) {
         this.bgmSubWarmBass(ctx, scBus, bassFreq, time, stepDur * 4.5, 0.14);
+      } else if (track.majesticBoss) {
+        // Boss 曲采用更浑厚、延音更长的史诗低音（绝不急促碎响）
+        const bassDur = stepDur * 2.4;
+        const grit = track.bassGrit + (this.bossPhase - 1) * 65;
+        this.bgmFmBassVoice(ctx, scBus, bassFreq, time, bassDur, 0.19, grit);
       } else {
-        const bassDur = isBoss ? stepDur * 0.92 : isMenu ? stepDur * 2.2 : stepDur * 1.08;
-        const grit = isBoss ? track.bassGrit + (this.bossPhase - 1) * 90 : track.bassGrit;
-        const bassPeak = isBoss ? 0.19 : isMenu ? 0.12 : 0.16;
-        this.bgmFmBassVoice(ctx, scBus, bassFreq, time, bassDur, bassPeak, grit);
+        const bassDur = isMenu ? stepDur * 2.2 : stepDur * 1.08;
+        const bassPeak = isMenu ? 0.12 : 0.16;
+        this.bgmFmBassVoice(ctx, scBus, bassFreq, time, bassDur, bassPeak, track.bassGrit);
       }
     }
 
-    // === 5. 16 分动态赛博琶音 ===
+    // === 4. 伴奏琶音 / 织体（按 Boss 角色定制专属织体，绝不千篇一律！） ===
     if (isMenu) {
       if (bar >= 2 && step % 2 === 0) {
         const arpF = track.arp[(step >> 1) % track.arp.length];
         this.bgmArpPluck(ctx, scBus, arpF, time, stepDur * 1.8, 0.032, 1650);
       }
     } else if (isBoss) {
-      if (this.bossPhase >= 2) {
-        const arpF = track.arp[step % track.arp.length];
-        const cutoff = this.bossPhase === 3 ? 3500 : 2500;
-        this.bgmArpPluck(ctx, scBus, arpF, time, stepDur * 0.85, this.bossPhase === 3 ? 0.056 : 0.044, cutoff);
+      const arpF = track.arp[step % track.arp.length];
+      if (arpF > 0) {
+        if (track.drumStyle === 'boss_samurai' && this.bossPhase >= 2) {
+          // 鬼武者 P2/P3：凌厉拔刀古筝切分伴奏
+          this.bgmGuzhengLead(ctx, scBus, arpF, time, stepDur * 1.6, this.bossPhase === 3 ? 0.075 : 0.055, false);
+        } else if (track.drumStyle === 'boss_fox') {
+          // 九尾炎魔狐：全程妖娆三味线旋舞伴奏（P2/P3 音量与亮度飙升！）
+          const peak = this.bossPhase === 3 ? 0.088 : this.bossPhase === 2 ? 0.072 : 0.052;
+          this.bgmShamisenLead(ctx, scBus, arpF, time, stepDur * 1.4, peak, false);
+        } else if (track.drumStyle === 'boss_catgod' && this.bossPhase >= 2) {
+          // 零号机械猫神 P2/P3：冷酷轨道炮数字脉冲底纹（柔和不喧宾夺主）
+          this.bgmArpPluck(ctx, scBus, arpF, time, stepDur * 0.9, this.bossPhase === 3 ? 0.042 : 0.03, 2200);
+        } else if (track.drumStyle === 'boss_endless' && this.bossPhase >= 2) {
+          this.bgmArpPluck(ctx, scBus, arpF, time, stepDur * 0.95, 0.046, 2600);
+        }
       }
     } else {
       const fullArp = track.drumStyle === 'industrial' || track.drumStyle === 'trance' || bar >= 2;
@@ -778,37 +930,51 @@ export class SoundEngine {
       }
     }
 
-    // === 6. 地图专属主旋律领奏 ===
+    // === 5. 专属主旋律领奏 ===
     const leadFreq = track.lead[step];
     if (leadFreq > 0) {
-      const dur = isMenu ? stepDur * 3.0 : isBoss ? stepDur * 1.85 : stepDur * 1.75;
-      if (track.leadTimbre === 'guzheng') {
+      const dur = track.majesticBoss ? stepDur * 4.2 : isMenu ? stepDur * 3.0 : stepDur * 1.75;
+      if (track.leadTimbre === 'erhu') {
+        // 竹林鬼武者：凄厉弓弦/尺八决斗主旋律，P3 叠加高八度剑鸣！
+        this.bgmErhuVoice(ctx, scBus, leadFreq, time, dur, 0.12);
+        if (this.bossPhase === 3) {
+          this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur * 0.85, 0.055, 3200, false);
+        }
+      } else if (track.leadTimbre === 'choir') {
+        // 九尾炎魔狐：幽灵神殿唱诗管风琴主音，P3 叠加高八度妖狐尖啸！
+        this.bgmChoirOrganVoice(ctx, scBus, leadFreq, time, dur, 0.115);
+        if (this.bossPhase >= 2) {
+          this.bgmBellVoice(ctx, scBus, leadFreq * 2, time, stepDur * 3.2, 0.038);
+        }
+        if (this.bossPhase === 3) {
+          this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur * 0.8, 0.055, 3400, false);
+        }
+      } else if (track.leadTimbre === 'brass') {
+        // 零号机械猫神：末日史诗铜管 + 教堂唱诗高音（P2/P3 解锁高八度神明圣咏！）
+        this.bgmBrassHornVoice(ctx, scBus, leadFreq, time, dur, 0.125);
+        if (this.bossPhase >= 2) {
+          this.bgmChoirOrganVoice(ctx, scBus, leadFreq * 2, time, dur * 0.95, this.bossPhase === 3 ? 0.095 : 0.065);
+        }
+      } else if (track.leadTimbre === 'guzheng') {
         this.bgmGuzhengLead(ctx, scBus, leadFreq, time, dur, isMenu ? 0.105 : 0.115, true);
         if (!isMenu && bar >= 2) {
           this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur * 0.95, 0.05, 2900, false);
         }
       } else if (track.leadTimbre === 'shamisen') {
-        this.bgmShamisenLead(ctx, scBus, leadFreq, time, dur, isBoss ? 0.125 : 0.11, true);
-        if (isBoss && this.bossPhase >= 2) {
-          this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur * 0.9, 0.068, 3600, false);
-        }
+        this.bgmShamisenLead(ctx, scBus, leadFreq, time, dur, 0.11, true);
       } else if (track.leadTimbre === 'acid') {
-        const cutoff = isBoss ? 2800 + this.bossPhase * 700 : isMenu ? 1900 : 3200;
-        this.bgmAcidLead(ctx, scBus, leadFreq, time, dur, isBoss ? 0.105 : isMenu ? 0.075 : 0.095, cutoff, true);
-        if (isBoss && this.bossPhase === 3) {
-          this.bgmSupersawVoice(ctx, scBus, leadFreq * 0.5, time, dur * 0.9, 0.055, 2200, false);
-        }
+        const cutoff = isMenu ? 1900 : 3200;
+        this.bgmAcidLead(ctx, scBus, leadFreq, time, dur, isMenu ? 0.075 : 0.095, cutoff, true);
       } else {
-        // supersaw（夜竹 Boss / 无尽突围）
-        const cutoff = isBoss ? 2400 + this.bossPhase * 700 : isMenu ? 2100 : 3400;
-        this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur, isBoss ? 0.09 : isMenu ? 0.068 : 0.085, cutoff, true);
+        const cutoff = isBoss ? 2600 + this.bossPhase * 550 : isMenu ? 2100 : 3400;
+        this.bgmSupersawVoice(ctx, scBus, leadFreq, time, dur, isBoss ? 0.092 : isMenu ? 0.068 : 0.085, cutoff, true);
         if (isBoss && this.bossPhase === 3) {
           this.bgmSupersawVoice(ctx, scBus, leadFreq * 0.5, time, dur * 0.9, 0.056, 2200, false);
         }
       }
     }
 
-    // === 7. 差异化地图鼓组编排 + 第 4 小节过门鼓花 ===
+    // === 6. 差异化地图 & Boss 专属鼓组编排 ===
     const isFillZone = bar === 3 && inBar >= 12;
     if (isMenu) {
       if (inBar === 0 || inBar === 10) this.bgmKick(ctx, drums, time, 0.14, 0.78);
@@ -817,45 +983,107 @@ export class SoundEngine {
       return;
     }
 
-    if (isFillZone) {
-      const fillAcc = 0.13 + (inBar - 12) * 0.026;
-      this.bgmSnare(ctx, drums, time, fillAcc);
-      if (inBar === 12 || inBar === 14) this.bgmKick(ctx, drums, time, isBoss ? 0.27 : 0.23, 0.45);
+    // --- Boss 1：竹林鬼武者（和风太鼓战鼓阵列，宽广霸气不急促！） ---
+    if (track.drumStyle === 'boss_samurai') {
+      if (isFillZone) {
+        // 太鼓疾速连打收尾，砸向 Bar 1 强落点！
+        this.bgmTaikoVoice(ctx, drums, time, 0.24 + (inBar - 12) * 0.02, 108 + (inBar - 12) * 14);
+        if (inBar === 14 || inBar === 15) this.bgmSnare(ctx, drums, time, 0.15);
+      } else {
+        // 经典战国太鼓节奏：咚 ... 咚咚 ... 咔！
+        const taikoHit =
+          inBar === 0 ||
+          inBar === 6 ||
+          inBar === 8 ||
+          (this.bossPhase >= 2 && (inBar === 11 || inBar === 14)) ||
+          (this.bossPhase === 3 && inBar === 3);
+        if (taikoHit) this.bgmTaikoVoice(ctx, drums, time, inBar === 0 ? 0.3 : 0.23, inBar === 0 ? 96 : 112);
+        if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.16);
+        if (this.bossPhase >= 2 && inBar % 4 === 2) this.bgmHiHat(ctx, drums, time, 0.04, false);
+      }
       return;
     }
 
-    if (isBoss) {
-      // Boss 三阶段动态鼓组（按地图风格区分切分律动）
-      const kickHit =
-        inBar === 0 ||
-        inBar === 6 ||
-        inBar === 8 ||
-        (track.drumStyle === 'industrial' && inBar === 11) ||
-        (this.bossPhase >= 2 && inBar === 14) ||
-        (this.bossPhase === 3 && (inBar === 2 || inBar === 10));
-      if (kickHit) this.bgmKick(ctx, drums, time, 0.28, 0.42);
-      if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.2);
-      const hatPeak = inBar % 4 === 2 ? 0.068 : inBar % 2 === 0 ? 0.048 : 0.028;
-      this.bgmHiHat(ctx, drums, time, hatPeak, inBar === 6 || inBar === 14);
+    // --- Boss 2：九尾炎魔狐（3-3-2 魅惑祭典狐舞鼓点！） ---
+    if (track.drumStyle === 'boss_fox') {
+      if (isFillZone) {
+        if (inBar === 12 || inBar === 14 || inBar === 15) this.bgmSnare(ctx, drums, time, 0.18);
+        if (inBar === 13) this.bgmTaikoVoice(ctx, drums, time, 0.24, 118);
+      } else {
+        // 标志性 3-3-2 妖舞重音：0, 3, 6, 8, 11, 14
+        if (inBar === 0 || inBar === 6 || inBar === 8) this.bgmTaikoVoice(ctx, drums, time, 0.26, 105);
+        if (inBar === 3 || inBar === 11) this.bgmRimshot(ctx, drums, time, 0.085);
+        if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.18);
+        if (inBar % 2 === 0) {
+          this.bgmHiHat(ctx, drums, time, inBar % 4 === 2 ? 0.055 : 0.028, inBar === 14 && this.bossPhase >= 2);
+        }
+      }
+      return;
+    }
+
+    // --- Boss 3：零号机械猫神（104 BPM 半拍末日巨神踏步 + 工业铁砧重锤！） ---
+    if (track.drumStyle === 'boss_catgod') {
+      if (isFillZone) {
+        // 沉重机械三连重锤（不快但极其震撼！）
+        if (inBar === 12 || inBar === 14) {
+          this.bgmKick(ctx, drums, time, 0.32, 0.35);
+          this.bgmIndustrialClang(ctx, drums, time, 0.12);
+        }
+        if (inBar === 15) this.bgmSnare(ctx, drums, time, 0.22);
+      } else {
+        // 半拍巨神鼓组（Half-Time Doom）：第 1 拍核爆底鼓，第 3 拍（inBar===8）巨型铁砧+军鼓重砸！
+        const heavyKick =
+          inBar === 0 ||
+          inBar === 10 ||
+          (this.bossPhase >= 2 && inBar === 6) ||
+          (this.bossPhase === 3 && (inBar === 4 || inBar === 14));
+        if (heavyKick) this.bgmKick(ctx, drums, time, 0.32, 0.36);
+        if (inBar === 8) {
+          // 半拍标志性巨锤重砸（军鼓 + 金属铁砧叠加，震撼力拉满！）
+          this.bgmSnare(ctx, drums, time, 0.24);
+          this.bgmIndustrialClang(ctx, drums, time, 0.11);
+        }
+        // 缓慢冷峻的 8 分机械节拍器踩镲（绝不高频吵闹）
+        if (inBar % 2 === 0 && (this.bossPhase >= 2 || inBar % 4 === 2)) {
+          this.bgmHiHat(ctx, drums, time, inBar % 4 === 2 ? 0.05 : 0.026, inBar === 12);
+        }
+      }
+      return;
+    }
+
+    // --- 无尽 Boss《星穹霸主》 ---
+    if (track.drumStyle === 'boss_endless') {
+      if (isFillZone) {
+        this.bgmSnare(ctx, drums, time, 0.16 + (inBar - 12) * 0.02);
+        if (inBar === 12 || inBar === 14) this.bgmKick(ctx, drums, time, 0.26, 0.44);
+      } else {
+        if (inBar % 4 === 0 || (this.bossPhase === 3 && inBar === 14)) this.bgmKick(ctx, drums, time, 0.26, 0.44);
+        if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.19);
+        if (inBar % 2 === 0) this.bgmHiHat(ctx, drums, time, inBar % 4 === 2 ? 0.056 : 0.03, inBar === 14);
+      }
+      return;
+    }
+
+    // --- 常规战斗 4 种地图鼓组 ---
+    if (isFillZone) {
+      const fillAcc = 0.13 + (inBar - 12) * 0.024;
+      this.bgmSnare(ctx, drums, time, fillAcc);
+      if (inBar === 12 || inBar === 14) this.bgmKick(ctx, drums, time, 0.23, 0.46);
     } else if (track.drumStyle === 'shrine') {
-      // 神殿祭典鼓点：太鼓切分底鼓（0, 3, 6, 8, 14）+ 脆响祭典鼓边
       if (inBar === 0 || inBar === 6 || inBar === 8 || inBar === 14) this.bgmKick(ctx, drums, time, 0.24, 0.5);
       if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.175);
       if (inBar === 3 || inBar === 11) this.bgmRimshot(ctx, drums, time, 0.065);
       if (inBar % 2 === 0) this.bgmHiHat(ctx, drums, time, inBar % 4 === 2 ? 0.056 : 0.03, inBar === 14);
     } else if (track.drumStyle === 'industrial') {
-      // 赛博虚空工业电鼓：重锤四拍 + 11/14 切分机械踩踏 + 满 16 分冷酷踩镲
       if (inBar % 4 === 0 || inBar === 14) this.bgmKick(ctx, drums, time, 0.26, 0.44);
       if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.19);
       this.bgmHiHat(ctx, drums, time, inBar % 4 === 2 ? 0.06 : 0.028, inBar === 6);
     } else if (track.drumStyle === 'trance') {
-      // 无尽突围狂潮 Trance：强劲四拍 + 标志性反拍开放踩镲飙速
       if (inBar % 4 === 0) this.bgmKick(ctx, drums, time, 0.25, 0.45);
       if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.175);
       if (inBar % 4 === 2) this.bgmHiHat(ctx, drums, time, 0.062, true);
       else if (inBar % 2 === 1) this.bgmHiHat(ctx, drums, time, 0.03, false);
     } else {
-      // 夜竹幽林：经典 4/4 Synthwave 疾走律动
       if (inBar % 4 === 0) this.bgmKick(ctx, drums, time, 0.24, 0.5);
       if (inBar === 4 || inBar === 12) this.bgmSnare(ctx, drums, time, 0.17);
       if (inBar % 2 === 0 || inBar === 15) {
@@ -864,7 +1092,369 @@ export class SoundEngine {
     }
   }
 
-  // ===== 合成乐器声部（古筝 / 竹笛 / 三味线 / 神殿钟 / Acid / 工业敲击 / Supersaw / FM 贝斯） =====
+  // ===== 新增 Boss 专属乐器声部（末日铜管 / 教堂管风琴 / 幽灵唱诗 / 悲壮弓弦 / 太鼓 / 青铜大钟 / 木梆） =====
+
+  /** 零号机械猫神专属：末日史诗铜管 BWAAM（缓慢推起滤波器 + 双失谐锯齿 + 模拟饱和 + 厅堂混响） */
+  private bgmBrassHornVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    dur: number,
+    peak: number,
+  ): void {
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const sub = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    oscA.type = 'sawtooth';
+    oscB.type = 'sawtooth';
+    sub.type = 'triangle';
+    oscA.frequency.setValueAtTime(freq, time);
+    oscB.frequency.setValueAtTime(freq, time);
+    sub.frequency.setValueAtTime(freq * 0.5, time);
+    oscA.detune.setValueAtTime(-9, time);
+    oscB.detune.setValueAtTime(9, time);
+
+    filter.type = 'lowpass';
+    filter.Q.setValueAtTime(2.2, time);
+    filter.frequency.setValueAtTime(220, time);
+    filter.frequency.exponentialRampToValueAtTime(1850, time + Math.min(0.28, dur * 0.35));
+    filter.frequency.exponentialRampToValueAtTime(420, time + dur);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + Math.min(0.14, dur * 0.2));
+    gain.gain.setValueAtTime(peak * 0.85, time + dur * 0.68);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    sub.connect(filter);
+
+    if (this.saturationCurve && typeof ctx.createWaveShaper === 'function') {
+      const shaper = ctx.createWaveShaper();
+      shaper.curve = this.saturationCurve;
+      filter.connect(shaper);
+      shaper.connect(gain);
+      oscA.onended = () => {
+        oscA.disconnect();
+        oscB.disconnect();
+        sub.disconnect();
+        filter.disconnect();
+        shaper.disconnect();
+        gain.disconnect();
+      };
+    } else {
+      filter.connect(gain);
+      oscA.onended = () => {
+        oscA.disconnect();
+        oscB.disconnect();
+        sub.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+    }
+
+    gain.connect(dest);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    oscA.start(time);
+    oscB.start(time);
+    sub.start(time);
+    oscA.stop(time + dur + 0.04);
+    oscB.stop(time + dur + 0.04);
+    sub.stop(time + dur + 0.04);
+  }
+
+  /** 零号机械猫神专属：大教堂神圣管风琴（基频 + 八度 + 十二度泛音管叠加） */
+  private bgmCathedralOrganVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    dur: number,
+    peak: number,
+  ): void {
+    const o1 = ctx.createOscillator();
+    const o2 = ctx.createOscillator();
+    const o3 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    o1.type = 'triangle';
+    o2.type = 'sawtooth';
+    o3.type = 'sine';
+    o1.frequency.setValueAtTime(freq, time);
+    o2.frequency.setValueAtTime(freq * 2, time);
+    o3.frequency.setValueAtTime(freq * 3, time);
+
+    const g2 = ctx.createGain();
+    g2.gain.setValueAtTime(0.32, time);
+    const g3 = ctx.createGain();
+    g3.gain.setValueAtTime(0.18, time);
+
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1450, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.16);
+    gain.gain.setValueAtTime(peak * 0.9, time + dur * 0.8);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    o1.connect(filter);
+    o2.connect(g2);
+    g2.connect(filter);
+    o3.connect(g3);
+    g3.connect(filter);
+    filter.connect(gain);
+    gain.connect(dest);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+
+    o1.onended = () => {
+      o1.disconnect();
+      o2.disconnect();
+      o3.disconnect();
+      g2.disconnect();
+      g3.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    o1.start(time);
+    o2.start(time);
+    o3.start(time);
+    o1.stop(time + dur + 0.04);
+    o2.stop(time + dur + 0.04);
+    o3.stop(time + dur + 0.04);
+  }
+
+  /** 九尾炎魔狐 / 机械猫神 P2+：幽灵唱诗共振峰领奏（双带通共振模拟人声 "Ah/Oo" 妖异圣咏！） */
+  private bgmChoirOrganVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    dur: number,
+    peak: number,
+  ): void {
+    const oscA = ctx.createOscillator();
+    const oscB = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const f1 = ctx.createBiquadFilter();
+    const f2 = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    oscA.type = 'sawtooth';
+    oscB.type = 'triangle';
+    oscA.frequency.setValueAtTime(freq, time);
+    oscB.frequency.setValueAtTime(freq, time);
+    oscA.detune.setValueAtTime(-6, time);
+    oscB.detune.setValueAtTime(6, time);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.6, time);
+    lfoGain.gain.setValueAtTime(freq * 0.012, time);
+    lfo.connect(lfoGain);
+    lfoGain.connect(oscA.frequency);
+    lfoGain.connect(oscB.frequency);
+
+    // 人声共振峰滤波器（780Hz + 1350Hz 近似妖冶圣咏感）
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(Math.max(480, Math.min(1800, freq * 1.45)), time);
+    f1.Q.setValueAtTime(3.2, time);
+
+    f2.type = 'lowpass';
+    f2.frequency.setValueAtTime(2400, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + Math.min(0.14, dur * 0.25));
+    gain.gain.setValueAtTime(peak * 0.85, time + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    oscA.connect(f1);
+    oscB.connect(f1);
+    f1.connect(f2);
+    f2.connect(gain);
+    gain.connect(dest);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    if (this.delaySend) gain.connect(this.delaySend);
+
+    oscA.onended = () => {
+      oscA.disconnect();
+      oscB.disconnect();
+      lfo.disconnect();
+      lfoGain.disconnect();
+      f1.disconnect();
+      f2.disconnect();
+      gain.disconnect();
+    };
+    oscA.start(time);
+    oscB.start(time);
+    lfo.start(time);
+    oscA.stop(time + dur + 0.04);
+    oscB.stop(time + dur + 0.04);
+    lfo.stop(time + dur + 0.04);
+  }
+
+  /** 竹林鬼武者专属：凄厉武士二胡/尺八弓弦主音（带下滑起音 + 表现力颤音 + 厅堂混响） */
+  private bgmErhuVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    freq: number,
+    time: number,
+    dur: number,
+    peak: number,
+  ): void {
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const bp = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = 'sawtooth';
+    // 弓弦从下方小二度自然滑入目标音，东方悲壮剑客感瞬间拉满
+    osc.frequency.setValueAtTime(freq * 0.94, time);
+    osc.frequency.exponentialRampToValueAtTime(freq, time + 0.075);
+
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.8, time);
+    lfoGain.gain.setValueAtTime(0.001, time);
+    lfoGain.gain.linearRampToValueAtTime(freq * 0.016, time + 0.22);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(Math.min(2800, freq * 2.1), time);
+    bp.Q.setValueAtTime(1.8, time);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.09);
+    gain.gain.setValueAtTime(peak * 0.88, time + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
+
+    osc.connect(bp);
+    bp.connect(gain);
+    gain.connect(dest);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    if (this.delaySend) gain.connect(this.delaySend);
+
+    osc.onended = () => {
+      osc.disconnect();
+      lfo.disconnect();
+      lfoGain.disconnect();
+      bp.disconnect();
+      gain.disconnect();
+    };
+    osc.start(time);
+    lfo.start(time);
+    osc.stop(time + dur + 0.04);
+    lfo.stop(time + dur + 0.04);
+  }
+
+  /** 和风重型太鼓战鼓（深沉木腔共鸣 + 鼓槌皮面拍击 + 侧链抽吸） */
+  private bgmTaikoVoice(
+    ctx: AudioContext,
+    dest: AudioNode,
+    time: number,
+    peak: number,
+    baseFreq = 104,
+  ): void {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(baseFreq * 1.45, time);
+    osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.56, time + 0.16);
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(peak, time + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.34);
+    osc.connect(gain);
+    gain.connect(dest);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(time);
+    osc.stop(time + 0.36);
+
+    // 鼓皮拍击中低噪
+    if (this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(720, time);
+      const ng = ctx.createGain();
+      ng.gain.setValueAtTime(peak * 0.45, time);
+      ng.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
+      src.connect(lp);
+      lp.connect(ng);
+      ng.connect(dest);
+      src.onended = () => {
+        src.disconnect();
+        lp.disconnect();
+        ng.disconnect();
+      };
+      src.start(time);
+      src.stop(time + 0.065);
+    }
+
+    if (this.sidechainBus) {
+      const sc = this.sidechainBus.gain;
+      sc.setValueAtTime(1.0, time);
+      sc.linearRampToValueAtTime(0.56, time + 0.008);
+      sc.exponentialRampToValueAtTime(1.0, time + 0.19);
+    }
+  }
+
+  /** 竹林鬼武者专属：和风木梆/击柝（清脆干爽的双共振木击声） */
+  private bgmClapperVoice(ctx: AudioContext, dest: AudioNode, time: number, peak: number): void {
+    [1380, 2240].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, time);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.88, time + 0.032);
+      gain.gain.setValueAtTime(peak * (idx === 0 ? 1 : 0.6), time);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.042);
+      osc.connect(gain);
+      gain.connect(dest);
+      if (this.reverbSend) gain.connect(this.reverbSend);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(time);
+      osc.stop(time + 0.05);
+    });
+  }
+
+  /** 九尾炎魔狐专属：神殿深沉青铜妖钟/大锣（长尾金属泛音） */
+  private bgmGongVoice(ctx: AudioContext, dest: AudioNode, freq: number, time: number, dur: number, peak: number): void {
+    const ratios = [1, 1.414, 2.09, 2.76];
+    ratios.forEach((r, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = idx === 0 ? 'sine' : 'triangle';
+      osc.frequency.setValueAtTime(freq * r, time);
+      const p = peak / (idx + 1);
+      gain.gain.setValueAtTime(0.0001, time);
+      gain.gain.linearRampToValueAtTime(p, time + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + dur * (1 - idx * 0.14));
+      osc.connect(gain);
+      gain.connect(dest);
+      if (this.reverbSend) gain.connect(this.reverbSend);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(time);
+      osc.stop(time + dur + 0.05);
+    });
+  }
+
+  // ===== 常规地图乐器声部 =====
 
   private bgmPadVoice(
     ctx: AudioContext,
@@ -962,9 +1552,9 @@ export class SoundEngine {
     modGain.gain.exponentialRampToValueAtTime(12, time + dur);
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(3.6, time);
-    filter.frequency.setValueAtTime(1250, time);
-    filter.frequency.exponentialRampToValueAtTime(155, time + dur);
+    filter.Q.setValueAtTime(3.4, time);
+    filter.frequency.setValueAtTime(1200, time);
+    filter.frequency.exponentialRampToValueAtTime(150, time + dur);
 
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(peak, time + 0.006);
@@ -1057,7 +1647,6 @@ export class SoundEngine {
     }
   }
 
-  /** 夜竹古筝拨弦 */
   private bgmGuzhengLead(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1115,7 +1704,6 @@ export class SoundEngine {
     overtone.stop(time + dur + 0.02);
   }
 
-  /** 霓虹神殿专属：凌厉三味线疾弹（更干脆的拨片起振 + 鼻音带通共振） */
   private bgmShamisenLead(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1171,7 +1759,6 @@ export class SoundEngine {
     sub.stop(time + dur + 0.02);
   }
 
-  /** 赛博虚空专属：高共振酸味 Acid 领奏（TB-303 风格滤波扫频） */
   private bgmAcidLead(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1223,7 +1810,6 @@ export class SoundEngine {
     oscB.stop(time + dur + 0.02);
   }
 
-  /** 夜竹专属：空灵竹笛/尺八泛音长音（带柔和颤音 LFO + 立体声混响） */
   private bgmFluteVoice(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1266,7 +1852,6 @@ export class SoundEngine {
     lfo.stop(time + dur + 0.03);
   }
 
-  /** 霓虹神殿 / 无尽星穹专属：清越 FM 金属风铃神殿钟声 */
   private bgmBellVoice(
     ctx: AudioContext,
     dest: AudioNode,
@@ -1283,7 +1868,6 @@ export class SoundEngine {
     carrier.type = 'sine';
     carrier.frequency.setValueAtTime(freq, time);
     mod.type = 'sine';
-    // 非整数比 2.756 产生真实金属钟铃泛音！
     mod.frequency.setValueAtTime(freq * 2.756, time);
     modGain.gain.setValueAtTime(freq * 0.65, time);
     modGain.gain.exponentialRampToValueAtTime(1, time + dur);
@@ -1310,7 +1894,6 @@ export class SoundEngine {
     mod.stop(time + dur + 0.03);
   }
 
-  /** 赛博虚空专属：工业金属冷酷敲击（Inharmonic FM Clang） */
   private bgmIndustrialClang(ctx: AudioContext, dest: AudioNode, time: number, peak: number): void {
     const osc = ctx.createOscillator();
     const mod = ctx.createOscillator();
@@ -1319,18 +1902,18 @@ export class SoundEngine {
     const gain = ctx.createGain();
 
     osc.type = 'square';
-    osc.frequency.setValueAtTime(420, time);
+    osc.frequency.setValueAtTime(340, time);
     mod.type = 'sawtooth';
-    mod.frequency.setValueAtTime(1147, time);
-    modGain.gain.setValueAtTime(680, time);
-    modGain.gain.exponentialRampToValueAtTime(20, time + 0.14);
+    mod.frequency.setValueAtTime(1047, time);
+    modGain.gain.setValueAtTime(720, time);
+    modGain.gain.exponentialRampToValueAtTime(20, time + 0.22);
 
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(1400, time);
+    hp.frequency.setValueAtTime(1100, time);
 
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(peak, time + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.24);
 
     mod.connect(modGain);
     modGain.connect(osc.frequency);
@@ -1348,8 +1931,8 @@ export class SoundEngine {
     };
     osc.start(time);
     mod.start(time);
-    osc.stop(time + 0.17);
-    mod.stop(time + 0.17);
+    osc.stop(time + 0.26);
+    mod.stop(time + 0.26);
   }
 
   private bgmArpPluck(
@@ -1397,10 +1980,10 @@ export class SoundEngine {
     const gain = ctx.createGain();
     osc.type = 'sine';
     osc.frequency.setValueAtTime(155, time);
-    osc.frequency.exponentialRampToValueAtTime(38, time + 0.09);
+    osc.frequency.exponentialRampToValueAtTime(36, time + 0.1);
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(peak, time + 0.003);
-    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.17);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.2);
     osc.connect(gain);
     gain.connect(dest);
     osc.onended = () => {
@@ -1408,7 +1991,7 @@ export class SoundEngine {
       gain.disconnect();
     };
     osc.start(time);
-    osc.stop(time + 0.19);
+    osc.stop(time + 0.22);
 
     const click = ctx.createOscillator();
     const clickGain = ctx.createGain();
@@ -1430,7 +2013,7 @@ export class SoundEngine {
       const sc = this.sidechainBus.gain;
       sc.setValueAtTime(1.0, time);
       sc.linearRampToValueAtTime(sidechainDepth, time + 0.006);
-      sc.exponentialRampToValueAtTime(1.0, time + 0.155);
+      sc.exponentialRampToValueAtTime(1.0, time + 0.165);
     }
   }
 
@@ -1445,7 +2028,7 @@ export class SoundEngine {
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(0.0001, time);
       gain.gain.linearRampToValueAtTime(peak, time + 0.003);
-      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.15);
       src.connect(bp);
       bp.connect(gain);
       gain.connect(dest);
@@ -1456,7 +2039,7 @@ export class SoundEngine {
         gain.disconnect();
       };
       src.start(time);
-      src.stop(time + 0.15);
+      src.stop(time + 0.16);
     }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -1520,7 +2103,7 @@ export class SoundEngine {
 
   private bgmCrash(ctx: AudioContext, dest: AudioNode, time: number, peak: number): void {
     if (!this.noiseBuffer) return;
-    const dur = 0.62;
+    const dur = 0.65;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
     const hp = ctx.createBiquadFilter();
@@ -1640,12 +2223,12 @@ export class SoundEngine {
     }
 
     if (typeof ctx.createConvolver === 'function' && typeof ctx.createBuffer === 'function') {
-      const irLen = Math.max(1, Math.floor(ctx.sampleRate * 1.3));
+      const irLen = Math.max(1, Math.floor(ctx.sampleRate * 1.45));
       const ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
       let s1 = 0x2468ace1;
       let s2 = 0x97531fdb;
       for (let i = 0; i < irLen; i++) {
-        const decay = Math.pow(1 - i / irLen, 2.8);
+        const decay = Math.pow(1 - i / irLen, 2.7);
         s1 = (s1 * 1664525 + 1013904223) >>> 0;
         s2 = (s2 * 1664525 + 1013904223) >>> 0;
         ir.getChannelData(0)[i] = ((s1 / 0xffffffff) * 2 - 1) * decay;
@@ -1654,10 +2237,10 @@ export class SoundEngine {
       const conv = ctx.createConvolver();
       conv.buffer = ir;
       const revSend = ctx.createGain();
-      revSend.gain.setValueAtTime(0.24, ctx.currentTime);
+      revSend.gain.setValueAtTime(0.28, ctx.currentTime);
       const revLp = ctx.createBiquadFilter();
       revLp.type = 'lowpass';
-      revLp.frequency.setValueAtTime(3200, ctx.currentTime);
+      revLp.frequency.setValueAtTime(3100, ctx.currentTime);
 
       revSend.connect(conv);
       conv.connect(revLp);

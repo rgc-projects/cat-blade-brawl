@@ -25,7 +25,7 @@ import {
   tapPlatform,
 } from '@platform/TapPlatform';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
-import { SoundEngine } from '@render/SoundEngine';
+import { BgmMode, BgmTheme, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
 import { getChapterEmblemSvg, getSkillIconSvg, getSynergyIconSvg, getTalentIconSvg, ICONS } from '@render/UiIcons';
 
@@ -209,11 +209,12 @@ const input: InputState = {
 };
 
 type LobbyTab = 'heroes' | 'talents' | 'quests' | 'codex';
-type CodexSubTab = 'weapons' | 'enemies' | 'blessings';
+type CodexSubTab = 'weapons' | 'enemies' | 'blessings' | 'music';
 type QuestSubTab = 'daily' | 'milestones' | 'endless';
 let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
 let questSubTab: QuestSubTab = 'daily';
+let jukeboxPreview: { theme: BgmTheme; mode: Exclude<BgmMode, 'silent'>; bossPhase: 1 | 2 | 3 } | null = null;
 let settingsOpen = false;
 let pauseView: 'dps' | 'settings' | 'confirm_quit' = 'dps';
 let legalModal: 'age' | 'privacy' | null = null;
@@ -253,6 +254,13 @@ function syncTopHudButtons(): void {
 syncTopHudButtons();
 
 function syncMusicMode(): void {
+  if (engine.phase === 'menu' && jukeboxPreview !== null) {
+    sound.setMusicTheme(jukeboxPreview.theme);
+    if (jukeboxPreview.mode === 'boss') sound.setBossPhase(jukeboxPreview.bossPhase);
+    sound.setMusicMode(jukeboxPreview.mode);
+    return;
+  }
+
   const activeTheme =
     engine.phase === 'menu'
       ? selectedEndless
@@ -407,6 +415,7 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
   loadoutPickerSlot = null;
   mobileDrawer = null;
+  jukeboxPreview = null;
 
   engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels(), {
     chapterId: selectedChapterId,
@@ -1277,10 +1286,76 @@ function renderLobbyOverlay(): void {
                 <button class="nav-tab ${codexSubTab === 'weapons' ? 'active' : ''}" type="button" data-codex-tab="weapons">武器 (${codexWeaponsCount}/${WEAPON_LIST.length})</button>
                 <button class="nav-tab ${codexSubTab === 'enemies' ? 'active' : ''}" type="button" data-codex-tab="enemies">妖灵 (${codexEnemiesCount}/${codexEnemyKeys.length})</button>
                 <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
+                <button class="nav-tab ${codexSubTab === 'music' ? 'active' : ''}" type="button" data-codex-tab="music">${ICONS.music(12)} 原声 (12)</button>
               </div>
               <span class="pill">图鉴 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
             </div>
-            <div class="codex-grid">${codexCardsHtml}</div>
+            ${
+              codexSubTab === 'music'
+                ? (() => {
+                    const curTheme = sound.getMusicTheme();
+                    const curMode = sound.getMusicMode();
+                    const curPhase = sound.getBossPhase();
+                    const curTitle = sound.getCurrentTrackTitle();
+                    const curBpm = sound.getCurrentBpm();
+                    const modeTag =
+                      curMode === 'boss'
+                        ? `Boss P${curPhase}`
+                        : curMode === 'combat'
+                          ? '战斗'
+                          : '大厅';
+                    const cards = MUSIC_CATALOG.map((entry) => {
+                      const accent =
+                        entry.theme === 'endless' ? '#fbbf24' : CHAPTERS[entry.theme].accentColor;
+                      const btn = (
+                        label: string,
+                        mode: Exclude<BgmMode, 'silent'>,
+                        phase: 1 | 2 | 3 = 1,
+                      ) => {
+                        const isPlaying =
+                          curTheme === entry.theme &&
+                          curMode === mode &&
+                          (mode !== 'boss' || curPhase === phase);
+                        return `<button class="btn ${isPlaying ? 'btn-cyan' : 'btn-ghost'} jukebox-track-btn ${isPlaying ? 'playing' : ''}" type="button" data-preview-theme="${entry.theme}" data-preview-mode="${mode}" data-preview-phase="${phase}">${isPlaying ? '▶ ' : ''}${label}</button>`;
+                      };
+                      return `
+                        <div class="jukebox-card ${curTheme === entry.theme ? 'active' : ''}" style="--jb-accent:${accent}">
+                          <div class="jukebox-head">
+                            <span class="jukebox-emblem">${getChapterEmblemSvg(entry.theme, 40)}</span>
+                            <div class="jukebox-meta">
+                              <div class="jukebox-title-row">
+                                <strong class="jukebox-map">${entry.mapName}</strong>
+                                <span class="jukebox-style" style="color:${accent};border-color:${accent}55">${entry.styleTag}</span>
+                              </div>
+                              <div class="jukebox-inst">${entry.instruments}</div>
+                            </div>
+                          </div>
+                          <div class="jukebox-boss-note">
+                            <strong style="color:${accent}">★ ${entry.bossTitle}</strong>：${entry.bossDesc}
+                          </div>
+                          <div class="jukebox-btn-row">
+                            ${btn(`大厅·${entry.menuTitle}`, 'menu')}
+                            ${btn(`战斗·${entry.combatTitle}`, 'combat')}
+                            ${btn('Boss P1', 'boss', 1)}
+                            ${btn('Boss P2', 'boss', 2)}
+                            ${btn('Boss P3', 'boss', 3)}
+                          </div>
+                        </div>
+                      `;
+                    }).join('');
+                    return `
+                      <div class="jukebox-now-bar">
+                        <div class="jukebox-now-info">
+                          <span class="jukebox-now-dot"></span>
+                          <span>正在播放：<strong style="color:#fef08a;">《${curTitle}》</strong> · ${modeTag} · <span style="font-family:var(--font-mono);color:#67e8f9;">${curBpm} BPM</span></span>
+                        </div>
+                        <button id="btn-jukebox-reset" class="btn btn-ghost" style="padding:5px 11px;font-size:11.5px;" type="button">恢复默认大厅原声</button>
+                      </div>
+                      <div class="jukebox-grid">${cards}</div>
+                    `;
+                  })()
+                : `<div class="codex-grid">${codexCardsHtml}</div>`
+            }
           `
           : `
             <div class="codex-bar">
@@ -1605,7 +1680,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.19</span>
+          <span class="brand-code">CYBER BLADE // V1.20</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1834,8 +1909,32 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       codexSubTab = btn.dataset.codexTab as CodexSubTab;
+      if (codexSubTab !== 'music' && jukeboxPreview !== null) {
+        jukeboxPreview = null;
+        syncMusicMode();
+      }
       renderLobbyOverlay();
     });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-preview-theme]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const theme = btn.dataset.previewTheme as BgmTheme;
+      const mode = btn.dataset.previewMode as Exclude<BgmMode, 'silent'>;
+      const phase = (Number(btn.dataset.previewPhase ?? '1') || 1) as 1 | 2 | 3;
+      jukeboxPreview = { theme, mode, bossPhase: phase };
+      sound.previewTrack(theme, mode, phase);
+      syncTopHudButtons();
+      renderLobbyOverlay();
+    });
+  });
+
+  document.getElementById('btn-jukebox-reset')?.addEventListener('click', () => {
+    sound.playUiClick();
+    jukeboxPreview = null;
+    syncMusicMode();
+    showToast('已恢复当前选中地图的大厅原声');
+    renderLobbyOverlay();
   });
 
   document.getElementById('btn-cadpa-badge')?.addEventListener('click', () => {
@@ -1992,6 +2091,10 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       lobbyTab = btn.dataset.lobbyTab as LobbyTab;
+      if (lobbyTab !== 'codex' && jukeboxPreview !== null) {
+        jukeboxPreview = null;
+        syncMusicMode();
+      }
       mobileDrawer = null;
       renderLobbyOverlay();
     });
@@ -2000,6 +2103,10 @@ function renderLobbyOverlay(): void {
   document.getElementById('btn-back-heroes')?.addEventListener('click', () => {
     sound.playUiClick();
     lobbyTab = 'heroes';
+    if (jukeboxPreview !== null) {
+      jukeboxPreview = null;
+      syncMusicMode();
+    }
     renderLobbyOverlay();
   });
 

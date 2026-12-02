@@ -2967,7 +2967,7 @@ body {
 
   .codex-subtabs {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
     gap: 4px;
   }
 
@@ -5203,7 +5203,7 @@ body {
   .codex-subtabs {
     width: 100%;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(68px, 1fr));
     gap: 5px;
   }
 
@@ -5252,5 +5252,196 @@ body {
   .inspector-stat {
     padding: 2px 5px;
     font-size: 10px;
+  }
+}
+
+/* ============================================================================
+ * V1.20 原声音乐试听间 (Codex Jukebox)
+ * ============================================================================ */
+.jukebox-now-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  margin-bottom: 10px;
+  border-radius: 8px;
+  background: linear-gradient(90deg, rgba(14, 165, 233, 0.16), rgba(15, 23, 42, 0.85));
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  box-shadow: 0 4px 16px rgba(2, 6, 23, 0.45);
+  flex-shrink: 0;
+}
+
+.jukebox-now-info {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  min-width: 0;
+  flex: 1;
+}
+
+.jukebox-now-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: #34d399;
+  box-shadow: 0 0 10px #34d399;
+  animation: jukeboxPulse 1.3s ease-in-out infinite;
+}
+
+@keyframes jukeboxPulse {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.32); opacity: 0.55; }
+}
+
+.jukebox-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.jukebox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: linear-gradient(155deg, rgba(15, 23, 42, 0.92), rgba(7, 11, 24, 0.94));
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-left: 3px solid var(--jb-accent, #38bdf8);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.jukebox-card.active {
+  border-color: color-mix(in srgb, var(--jb-accent, #38bdf8) 65%, transparent);
+  box-shadow: 0 0 22px color-mix(in srgb, var(--jb-accent, #38bdf8) 18%, transparent);
+}
+
+.jukebox-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.jukebox-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid color-mix(in srgb, var(--jb-accent, #38bdf8) 40%, transparent);
+  flex-shrink: 0;
+}
+
+.jukebox-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.jukebox-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.jukebox-map {
+  font-size: 14.5px;
+  color: #f8fafc;
+  letter-spacing: 0.02em;
+}
+
+.jukebox-style {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid;
+  background: rgba(15, 23, 42, 0.65);
+  white-space: nowrap;
+}
+
+.jukebox-inst {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.jukebox-boss-note {
+  font-size: 11.8px;
+  color: #cbd5e1;
+  line-height: 1.48;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: rgba(2, 6, 23, 0.55);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.jukebox-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.jukebox-track-btn {
+  padding: 6px 10px !important;
+  font-size: 11.5px !important;
+  min-height: 30px;
+  white-space: nowrap;
+}
+
+.jukebox-track-btn.playing {
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.35);
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .jukebox-now-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: 9px 11px;
+  }
+
+  .jukebox-now-info {
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+
+  .jukebox-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .jukebox-card {
+    padding: 11px 11px;
+    gap: 8px;
+  }
+
+  .jukebox-map {
+    font-size: 13.5px;
+  }
+
+  .jukebox-boss-note {
+    font-size: 11px;
+    padding: 6px 8px;
+  }
+
+  .jukebox-track-btn {
+    padding: 5px 8px !important;
+    font-size: 11px !important;
+    min-height: 28px;
   }
 }
