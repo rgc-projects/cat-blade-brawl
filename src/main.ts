@@ -573,6 +573,13 @@ function renderPortraits(t: number): void {
 
 // ===== 1. 全舞台英雄展示大厅 =====
 function renderLobbyOverlay(): void {
+  // 保留横向/纵向滚动条位置，避免点击右侧角色或章节后重绘弹回最左侧
+  const prevRosterEl = overlayRoot.querySelector<HTMLElement>('.roster-grid');
+  const prevChapterEl = overlayRoot.querySelector<HTMLElement>('.chapter-strip');
+  const prevRosterScrollLeft = prevRosterEl?.scrollLeft ?? 0;
+  const prevRosterScrollTop = prevRosterEl?.scrollTop ?? 0;
+  const prevChapterScrollLeft = prevChapterEl?.scrollLeft ?? 0;
+
   const snap = progressStore.getSnapshot();
   const activeHero = HEROES[inspectedHeroId];
   const heroUnlocked = progressStore.isHeroUnlocked(inspectedHeroId);
@@ -1098,6 +1105,16 @@ function renderLobbyOverlay(): void {
       ${legalModalHtml}
     </div>
   `;
+
+  const nextRosterEl = overlayRoot.querySelector<HTMLElement>('.roster-grid');
+  if (nextRosterEl) {
+    nextRosterEl.scrollLeft = prevRosterScrollLeft;
+    nextRosterEl.scrollTop = prevRosterScrollTop;
+  }
+  const nextChapterEl = overlayRoot.querySelector<HTMLElement>('.chapter-strip');
+  if (nextChapterEl) {
+    nextChapterEl.scrollLeft = prevChapterScrollLeft;
+  }
 
   if (lobbyTab === 'heroes') {
     bindPortraitCanvases();
