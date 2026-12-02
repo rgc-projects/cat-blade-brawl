@@ -1508,7 +1508,7 @@ export class GameEngine {
           }
         } else if (z.kind === 'frost_domain') {
           // ❄️ 霜月剑猫「极寒冰域」：持续霜华切割 + 70% 冰缓
-          this.pushShockwave({
+          this.shockwaves.push({
             x: z.x,
             y: z.y,
             maxRadius: z.radius * 0.96,
@@ -1521,10 +1521,7 @@ export class GameEngine {
           });
           for (const e of this.enemies) {
             if (e.hp <= 0) continue;
-            const dx = e.x - z.x;
-            const dy = e.y - z.y;
-            const hr = z.radius + e.radius;
-            if (dx * dx + dy * dy <= hr * hr) {
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
               e.slowTimer = Math.max(e.slowTimer ?? 0, 1.4);
               this.damageEnemy(e, z.damage, false, z.x, z.y, 45, 'skill', true, 'ice');
             }
@@ -1544,10 +1541,7 @@ export class GameEngine {
           this.spawnBurstParticles(z.x, z.y, '#fb923c', 6);
           for (const e of this.enemies) {
             if (e.hp <= 0) continue;
-            const dx = e.x - z.x;
-            const dy = e.y - z.y;
-            const hr = z.radius + e.radius;
-            if (dx * dx + dy * dy <= hr * hr) {
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
               this.damageEnemy(e, z.damage, this.rng() < 0.4, z.x, z.y, 180, 'skill', true, 'fire');
             }
           }
@@ -1557,7 +1551,7 @@ export class GameEngine {
           for (let k = 0; k < volley; k++) {
             const a = (k / volley) * Math.PI * 2 + z.rotation * 0.85;
             const col = k % 2 === 0 ? z.color : z.accentColor;
-            this.pushPlayerProjectile({
+            this.projectiles.push({
               id: this.nextId++,
               fromEnemy: false,
               element: 'thunder',
@@ -1586,7 +1580,7 @@ export class GameEngine {
           // 🌌 影皇灵猫「影界绝狱」：奇点中心周期爆发 X 型次元交叉绝斩！
           for (const off of [-0.75, 0.75]) {
             const a = z.rotation + off;
-            this.pushBeam({
+            this.beams.push({
               x1: z.x - Math.cos(a) * z.radius,
               y1: z.y - Math.sin(a) * z.radius,
               x2: z.x + Math.cos(a) * z.radius,
@@ -1598,7 +1592,7 @@ export class GameEngine {
               maxLife: 0.22,
             });
           }
-          this.pushShockwave({
+          this.shockwaves.push({
             x: z.x,
             y: z.y,
             maxRadius: z.radius,
@@ -1611,10 +1605,7 @@ export class GameEngine {
           });
           for (const e of this.enemies) {
             if (e.hp <= 0) continue;
-            const dx = e.x - z.x;
-            const dy = e.y - z.y;
-            const hr = z.radius + e.radius;
-            if (dx * dx + dy * dy <= hr * hr) {
+            if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
               this.damageEnemy(e, z.damage, true, z.x, z.y, 60, 'skill', true, z.pulsesDone % 2 === 0 ? 'thunder' : 'ice');
             }
           }
@@ -1626,7 +1617,7 @@ export class GameEngine {
       if (z.life <= 0) {
         if (z.kind === 'frost_domain') {
           const shatterDmg = Math.round(z.damage * 2.8);
-          this.pushShockwave({
+          this.shockwaves.push({
             x: z.x,
             y: z.y,
             maxRadius: z.radius * 1.12,
@@ -2269,7 +2260,7 @@ export class GameEngine {
 
         // 疾风双刃 T3/T4 质变：暴击（T4 为每次命中）引爆炽焰火星！
         if (def.id === 'dagger' && ((w.tier >= 3 && isCrit) || w.tier >= 4)) {
-          this.pushShockwave({
+          this.shockwaves.push({
             x: e.x,
             y: e.y,
             maxRadius: 68,
@@ -2283,10 +2274,7 @@ export class GameEngine {
           const burstDmg = Math.round(dmg * 0.48);
           for (const other of this.enemies) {
             if (other.id === e.id || other.hp <= 0) continue;
-            const bdx = other.x - e.x;
-            const bdy = other.y - e.y;
-            const br = 68 + other.radius;
-            if (bdx * bdx + bdy * bdy <= br * br) {
+            if (Math.hypot(other.x - e.x, other.y - e.y) <= 68 + other.radius) {
               this.damageEnemy(other, burstDmg, false, e.x, e.y, 90, w.uid, false, 'fire');
             }
           }
@@ -2294,7 +2282,7 @@ export class GameEngine {
 
         // 绯月镰刀首次命中释放 360° 血月收割环（T3/T4 进化为烈焰血月炎浪）
         if (def.id === 'scythe' && w.hitIdsThisSwing.size === 1) {
-          this.pushShockwave({
+          this.shockwaves.push({
             x: w.mountX,
             y: w.mountY,
             maxRadius: effectiveRange * (w.tier >= 4 ? 1.18 : 0.96),
@@ -2306,7 +2294,7 @@ export class GameEngine {
             rotation: w.attackTargetAngle,
           });
           if (w.tier >= 4) {
-            this.pushShockwave({
+            this.shockwaves.push({
               x: w.mountX,
               y: w.mountY,
               maxRadius: effectiveRange * 0.72,
@@ -2320,13 +2308,9 @@ export class GameEngine {
           }
           if (w.tier >= 3) {
             const ringDmg = Math.round(dmg * 0.45);
-            const ringBase = effectiveRange * 1.05;
             for (const other of this.enemies) {
               if (other.id === e.id || other.hp <= 0) continue;
-              const rdx = other.x - w.mountX;
-              const rdy = other.y - w.mountY;
-              const rr = ringBase + other.radius;
-              if (rdx * rdx + rdy * rdy <= rr * rr) {
+              if (Math.hypot(other.x - w.mountX, other.y - w.mountY) <= effectiveRange * 1.05 + other.radius) {
                 this.damageEnemy(other, ringDmg, false, w.mountX, w.mountY, 160, w.uid, false, 'fire');
               }
             }
@@ -2415,10 +2399,9 @@ export class GameEngine {
         for (const e of this.enemies) {
           if (e.hp <= 0) continue;
           const t = Math.max(0, Math.min(1, ((e.x - muzzleX) * vx + (e.y - muzzleY) * vy) / lenSq));
-          const dx = e.x - (muzzleX + t * vx);
-          const dy = e.y - (muzzleY + t * vy);
-          const hitR = e.radius + 14;
-          if (dx * dx + dy * dy <= hitR * hitR) {
+          const px = muzzleX + t * vx;
+          const py = muzzleY + t * vy;
+          if (Math.hypot(e.x - px, e.y - py) <= e.radius + 14) {
             const prev = hitCounts.get(e.id);
             if (prev) prev.hits += 1;
             else hitCounts.set(e.id, { enemy: e, hits: 1 });
@@ -2445,9 +2428,9 @@ export class GameEngine {
       return;
     }
 
-    // 散射雷铳 T4 质变：附带炽焰冲击波浪（走统一上限池，防 6 把齐射堆叠掉帧）
+    // 散射雷铳 T4 质变：附带炽焰冲击波浪
     if (def.id === 'shotgun' && w.tier >= 4) {
-      this.pushShockwave({
+      this.shockwaves.push({
         x: muzzleX,
         y: muzzleY,
         maxRadius: 96,
@@ -2463,7 +2446,7 @@ export class GameEngine {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
       const ang = w.attackTargetAngle + t * spread + (this.rng() - 0.5) * 0.03;
-      this.pushPlayerProjectile({
+      this.projectiles.push({
         id: this.nextId++,
         fromEnemy: false,
         sourceWeaponUid: w.uid,
@@ -2501,10 +2484,9 @@ export class GameEngine {
       this.playerAttackAnim = Math.max(this.playerAttackAnim, 0.09);
       this.playerAttackAngle = w.attackTargetAngle;
     }
-    this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 6 : 4);
+    this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
     if (def.id === 'shotgun' || def.id === 'thunder_bomb') {
-      // 轻量化清脆后坐微震，保持打击感同时避免多把雷铳连射时屏幕连续剧烈抖动
-      this.triggerShake(0.055, 2.2);
+      this.triggerShake(0.08, 3.2);
       this.onSound?.('shotgun');
     } else {
       this.onSound?.('shoot');
@@ -2521,7 +2503,7 @@ export class GameEngine {
       if (p.homing && !p.fromEnemy) {
         const target = this.findNearestEnemy(p.x, p.y, 380);
         if (target && !p.hitIds.has(target.id)) {
-          const spd = Math.sqrt(p.vx * p.vx + p.vy * p.vy) || 450;
+          const spd = Math.hypot(p.vx, p.vy) || 450;
           const desired = Math.atan2(target.y - p.y, target.x - p.x);
           const nextAng = lerpAngle(p.angle, desired, Math.min(1, 7.5 * dt));
           p.angle = nextAng;
@@ -2540,10 +2522,7 @@ export class GameEngine {
       }
 
       if (p.fromEnemy) {
-        const pdx = p.x - this.playerX;
-        const pdy = p.y - this.playerY;
-        const pHitR = 16 + p.radius;
-        if (pdx * pdx + pdy * pdy < pHitR * pHitR) {
+        if (Math.hypot(p.x - this.playerX, p.y - this.playerY) < 16 + p.radius) {
           this.damagePlayer(p.damage);
           if (p.chillsPlayer) {
             this.playerSlowTimer = Math.max(this.playerSlowTimer, 1.35);
@@ -2556,10 +2535,7 @@ export class GameEngine {
       let consumed = false;
       for (const e of this.enemies) {
         if (e.hp <= 0 || p.hitIds.has(e.id)) continue;
-        const edx = e.x - p.x;
-        const edy = e.y - p.y;
-        const eHitR = e.radius + p.radius + 3;
-        if (edx * edx + edy * edy <= eHitR * eHitR) {
+        if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius + 3) {
           p.hitIds.add(e.id);
           const isCrit = this.rng() < p.critChance;
           const dmg = Math.round(p.damage * (isCrit ? 2 : 1));
@@ -2578,7 +2554,7 @@ export class GameEngine {
           // 紫晶法杖命中绽放奥术六芒星环（T4 额外冰爆伤害周围敌人）
           if (p.sourceWeaponDefId === 'wand') {
             const hexR = (p.tier ?? 1) >= 4 ? 72 : 42;
-            this.pushShockwave({
+            this.shockwaves.push({
               x: e.x,
               y: e.y,
               maxRadius: hexR,
@@ -2593,10 +2569,7 @@ export class GameEngine {
               const novaDmg = Math.round(dmg * 0.55);
               for (const other of this.enemies) {
                 if (other.id === e.id || other.hp <= 0) continue;
-                const odx = other.x - e.x;
-                const ody = other.y - e.y;
-                const nr = hexR + other.radius;
-                if (odx * odx + ody * ody <= nr * nr) {
+                if (Math.hypot(other.x - e.x, other.y - e.y) <= hexR + other.radius) {
                   this.damageEnemy(other, novaDmg, false, e.x, e.y, 110, p.sourceWeaponUid, false, 'ice');
                 }
               }
@@ -2605,7 +2578,7 @@ export class GameEngine {
 
           // 雷鸣手雷爆炸溅射 AoE + 双层等离子冲击波（T3/T4 分裂子雷！）
           if (p.explosiveRadius && p.explosiveRadius > 0) {
-            this.pushShockwave({
+            this.shockwaves.push({
               x: p.x,
               y: p.y,
               maxRadius: p.explosiveRadius,
@@ -2620,10 +2593,7 @@ export class GameEngine {
             const splashDmg = Math.round(dmg * 0.72);
             for (const other of this.enemies) {
               if (other.id === e.id || other.hp <= 0) continue;
-              const sdx = other.x - p.x;
-              const sdy = other.y - p.y;
-              const sr = p.explosiveRadius + other.radius;
-              if (sdx * sdx + sdy * sdy <= sr * sr) {
+              if (Math.hypot(other.x - p.x, other.y - p.y) <= p.explosiveRadius + other.radius) {
                 this.damageEnemy(other, splashDmg, false, p.x, p.y, 200, p.sourceWeaponUid, false, p.element);
               }
             }
@@ -2631,7 +2601,7 @@ export class GameEngine {
               const subCount = (p.tier ?? 3) >= 4 ? 3 : 2;
               for (let s = 0; s < subCount; s++) {
                 const subA = (s / subCount) * Math.PI * 2 + this.rng();
-                this.pushPlayerProjectile({
+                this.projectiles.push({
                   id: this.nextId++,
                   fromEnemy: false,
                   sourceWeaponUid: p.sourceWeaponUid,
@@ -2673,15 +2643,6 @@ export class GameEngine {
   }
 
   private updateEnemies(dt: number): void {
-    // 预收集本帧存活的重甲光环精英，彻底消除主循环内 O(N²) 8000+ 次无用扫描
-    const vanguardElites: EnemyEntity[] = [];
-    for (let i = 0; i < this.enemies.length; i++) {
-      const cand = this.enemies[i];
-      if (cand.isElite && cand.eliteAffix === 'vanguard' && cand.hp > 0) {
-        vanguardElites.push(cand);
-      }
-    }
-
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       if (e.hp <= 0) {
@@ -2962,18 +2923,18 @@ export class GameEngine {
       // 分物种智能动作状态机（冰冻减速降至 35%；Boss 二/三阶段逐级提速；重甲精英为周边友军提供 +25% 移速光环）
       const slowFactor = e.slowTimer && e.slowTimer > 0 ? 0.35 : 1;
       const phaseSpd = e.isBoss ? (e.bossPhase === 3 ? 1.28 : e.bossPhase === 2 ? 1.16 : 1) : 1;
-      let vanguardBuff = 1;
-      if (vanguardElites.length > 0 && !e.isBoss && !e.isElite) {
-        for (let vi = 0; vi < vanguardElites.length; vi++) {
-          const ally = vanguardElites[vi];
-          const vdx = ally.x - e.x;
-          const vdy = ally.y - e.y;
-          if (vdx * vdx + vdy * vdy <= 185 * 185) {
-            vanguardBuff = 1.25;
-            break;
-          }
-        }
-      }
+      const vanguardBuff =
+        !e.isBoss &&
+        !e.isElite &&
+        this.enemies.some(
+          (ally) =>
+            ally.isElite &&
+            ally.eliteAffix === 'vanguard' &&
+            ally.hp > 0 &&
+            Math.hypot(ally.x - e.x, ally.y - e.y) <= 185,
+        )
+          ? 1.25
+          : 1;
       let moveSpeed = e.speed * slowFactor * phaseSpd * vanguardBuff;
 
       // 多词缀金冠精英专属主动技能（旧 Boss 级压迫感：狂暴二连冲锋 / 极寒冰弹环 / 烈焰火柱 / 雷域旋光 / 重甲护盾）
@@ -3728,10 +3689,7 @@ export class GameEngine {
         const burnDmg = Math.max(8, Math.round(finalDamage * 0.45));
         for (const other of this.enemies) {
           if (other.id === enemy.id || other.hp <= 0) continue;
-          const bdx = other.x - enemy.x;
-          const bdy = other.y - enemy.y;
-          const br = 76 + other.radius;
-          if (bdx * bdx + bdy * bdy <= br * br) {
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 76 + other.radius) {
             this.damageEnemy(other, burnDmg, false, enemy.x, enemy.y, 120, source, false);
           }
         }
@@ -3775,10 +3733,7 @@ export class GameEngine {
         const strikeDmg = Math.max(18, Math.round(damage * 0.65));
         for (const other of this.enemies) {
           if (other.id === enemy.id || other.hp <= 0) continue;
-          const sdx = other.x - enemy.x;
-          const sdy = other.y - enemy.y;
-          const sr = 96 + other.radius;
-          if (sdx * sdx + sdy * sdy <= sr * sr) {
+          if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 96 + other.radius) {
             this.damageEnemy(other, strikeDmg, false, enemy.x, enemy.y, 160, source, false);
           }
         }
@@ -3829,10 +3784,7 @@ export class GameEngine {
       }
       for (const other of this.enemies) {
         if (other.hp <= 0) continue;
-        const odx = other.x - enemy.x;
-        const ody = other.y - enemy.y;
-        const or = 118 + other.radius;
-        if (odx * odx + ody * ody <= or * or) {
+        if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 118 + other.radius) {
           this.damageEnemy(other, boomDmg, false, enemy.x, enemy.y, 320, source, false);
         }
       }
@@ -3931,15 +3883,12 @@ export class GameEngine {
 
     for (let b = 0; b < maxBounces; b++) {
       let next: EnemyEntity | null = null;
-      let bestDistSq = 175 * 175;
-      for (let ci = 0; ci < this.enemies.length; ci++) {
-        const cand = this.enemies[ci];
+      let bestDist = 175;
+      for (const cand of this.enemies) {
         if (cand.hp <= 0 || visited.has(cand.id)) continue;
-        const dx = cand.x - curr.x;
-        const dy = cand.y - curr.y;
-        const dSq = dx * dx + dy * dy;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
+        const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
+        if (d < bestDist) {
+          bestDist = d;
           next = cand;
         }
       }
@@ -4227,15 +4176,12 @@ export class GameEngine {
 
   public findNearestEnemy(x: number, y: number, maxRange: number): EnemyEntity | null {
     let best: EnemyEntity | null = null;
-    let bestDistSq = maxRange * maxRange;
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
+    let bestDist = maxRange;
+    for (const e of this.enemies) {
       if (e.hp <= 0) continue;
-      const dx = e.x - x;
-      const dy = e.y - y;
-      const dSq = dx * dx + dy * dy;
-      if (dSq < bestDistSq) {
-        bestDistSq = dSq;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d < bestDist) {
+        bestDist = d;
         best = e;
       }
     }
@@ -4299,22 +4245,6 @@ export class GameEngine {
       }
     }
     this.floatingTexts.push(ft);
-  }
-
-  private pushPlayerProjectile(proj: ProjectileEntity): void {
-    const cap = this.ecoMode ? 110 : 180;
-    let playerProjCount = 0;
-    let oldestIdx = -1;
-    for (let i = 0; i < this.projectiles.length; i++) {
-      if (!this.projectiles[i].fromEnemy) {
-        if (oldestIdx < 0) oldestIdx = i;
-        playerProjCount += 1;
-      }
-    }
-    if (playerProjCount >= cap && oldestIdx >= 0) {
-      this.projectiles.splice(oldestIdx, 1);
-    }
-    this.projectiles.push(proj);
   }
 
   private pushLightningBolt(bolt: LightningBoltEntity): void {

@@ -101,11 +101,12 @@ body {
   top: 14px;
   left: 16px;
   width: 236px;
-  background: linear-gradient(135deg, rgba(8, 13, 28, 0.92), rgba(14, 21, 42, 0.88));
-  border: 1px solid rgba(56, 189, 248, 0.32);
+  background: linear-gradient(135deg, rgba(8, 13, 28, 0.88), rgba(14, 21, 42, 0.76));
+  border: 1px solid rgba(56, 189, 248, 0.3);
   border-left: 3px solid var(--rose);
   clip-path: var(--cut-sm);
   padding: 9px 12px;
+  backdrop-filter: blur(6px);
 }
 
 .hp-row {
@@ -198,11 +199,12 @@ body {
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
-  background: linear-gradient(180deg, rgba(10, 16, 34, 0.94), rgba(8, 12, 26, 0.9));
-  border: 1px solid rgba(56, 189, 248, 0.38);
+  background: linear-gradient(180deg, rgba(10, 16, 34, 0.9), rgba(8, 12, 26, 0.78));
+  border: 1px solid rgba(56, 189, 248, 0.36);
   border-top: 2px solid var(--cyan);
   clip-path: var(--cut-sm);
   padding: 6px 26px 7px;
+  backdrop-filter: blur(6px);
 }
 
 .wave-title {
@@ -344,8 +346,8 @@ body {
   align-items: center;
   justify-content: center;
   font-family: inherit;
-  transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: transform;
+  transition: transform 0.08s cubic-bezier(0.22, 1, 0.36, 1), filter 0.16s ease;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.55));
 }
 
 .skill-orb-btn:active {
@@ -377,6 +379,7 @@ body {
 
 .skill-orb-btn.ready .skill-orb-progress {
   stroke: var(--skill-glow);
+  filter: drop-shadow(0 0 6px var(--skill-glow));
 }
 
 .skill-orb-core {
@@ -425,6 +428,7 @@ body {
   align-items: center;
   justify-content: center;
   color: var(--skill-glow);
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--skill-glow) 65%, transparent));
   transition: opacity 0.15s ease, transform 0.15s ease;
 }
 
