@@ -91,6 +91,9 @@ export class RigRenderer {
   private digitAtlases = new Map<string, Map<string, GlyphSprite>>();
   /** 状态文案离屏位图缓存（⚡超载!/闪避! 等，LRU 最多 64 项） */
   private textBitmapCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
+  /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（消除 165Hz 下 lineCap='round' 局部圆弧实时三角化掉帧） */
+  private flameVortexSprite: HTMLCanvasElement | null = null;
+  private shotgunPelletSprite: HTMLCanvasElement | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -98,6 +101,70 @@ export class RigRenderer {
     this.ctx = c;
     this.syncViewport(canvas.clientWidth || VIEW_W, canvas.clientHeight || VIEW_H, false);
     this.initDigitAtlases();
+    this.initVfxSprites();
+  }
+
+  private initVfxSprites(): void {
+    if (typeof document === 'undefined') return;
+    // 1. 128×128 烈焰漩涡环贴图（预烘焙 3 弧段双层炽焰，运行时 1 次 drawImage 替代 6 次圆头局部圆弧三角化）
+    const fv = document.createElement('canvas');
+    fv.width = 128;
+    fv.height = 128;
+    const fctx = fv.getContext('2d');
+    if (fctx) {
+      fctx.translate(64, 64);
+      fctx.lineCap = 'round';
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        fctx.strokeStyle = 'rgba(251, 146, 60, 0.35)';
+        fctx.lineWidth = 15;
+        fctx.beginPath();
+        fctx.arc(0, 0, 50, baseA, baseA + 1.38);
+        fctx.stroke();
+
+        fctx.strokeStyle = '#fb923c';
+        fctx.lineWidth = 9;
+        fctx.beginPath();
+        fctx.arc(0, 0, 50, baseA, baseA + 1.35);
+        fctx.stroke();
+
+        fctx.strokeStyle = '#fef08a';
+        fctx.lineWidth = 3.5;
+        fctx.beginPath();
+        fctx.arc(0, 0, 43, baseA + 0.14, baseA + 1.15);
+        fctx.stroke();
+      }
+      this.flameVortexSprite = fv;
+    }
+
+    // 2. 36×16 炽焰霰弹弹丸精灵（尾焰+亮黄弹芯一次贴图，杜绝每颗弹丸 save+stroke+arc 掉帧）
+    const sp = document.createElement('canvas');
+    sp.width = 36;
+    sp.height = 16;
+    const sctx = sp.getContext('2d');
+    if (sctx) {
+      const grad = sctx.createLinearGradient(2, 8, 28, 8);
+      grad.addColorStop(0, 'rgba(249, 115, 22, 0)');
+      grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.85)');
+      grad.addColorStop(1, '#fef08a');
+      sctx.strokeStyle = grad;
+      sctx.lineWidth = 5.4;
+      sctx.lineCap = 'round';
+      sctx.beginPath();
+      sctx.moveTo(4, 8);
+      sctx.lineTo(27, 8);
+      sctx.stroke();
+
+      sctx.fillStyle = '#fef08a';
+      sctx.beginPath();
+      sctx.arc(28, 8, 5, 0, Math.PI * 2);
+      sctx.fill();
+      sctx.fillStyle = '#ffffff';
+      sctx.beginPath();
+      sctx.arc(29, 8, 2.4, 0, Math.PI * 2);
+      sctx.fill();
+      this.shotgunPelletSprite = sp;
+    }
   }
 
   private initDigitAtlases(): void {
@@ -1938,22 +2005,21 @@ export class RigRenderer {
           ctx.stroke();
         }
       } else if (sw.kind === 'flame_vortex') {
-        // 3 弧段高速旋转烈焰风暴
-        ctx.globalAlpha = alpha * 0.88;
-        ctx.lineCap = 'round';
-        for (let k = 0; k < 3; k++) {
-          const baseA = (k / 3) * Math.PI * 2;
-          ctx.strokeStyle = sw.color;
-          ctx.lineWidth = 10 * (1 - p * 0.45);
-          ctx.beginPath();
-          ctx.arc(0, 0, r, baseA, baseA + 1.35);
-          ctx.stroke();
-
-          ctx.strokeStyle = sw.accentColor;
-          ctx.lineWidth = 3.5 * (1 - p * 0.4);
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 0.86, baseA + 0.15, baseA + 1.15);
-          ctx.stroke();
+        // 3 弧段高速旋转烈焰风暴（优先走预烘焙 128×128 贴图单次 drawImage，零实时圆弧三角化开销）
+        ctx.globalAlpha = alpha * 0.9;
+        if (this.flameVortexSprite) {
+          const size = r * 2.25;
+          ctx.drawImage(this.flameVortexSprite, -size * 0.5, -size * 0.5, size, size);
+        } else {
+          ctx.lineCap = 'round';
+          for (let k = 0; k < 3; k++) {
+            const baseA = (k / 3) * Math.PI * 2;
+            ctx.strokeStyle = sw.color;
+            ctx.lineWidth = 10 * (1 - p * 0.45);
+            ctx.beginPath();
+            ctx.arc(0, 0, r, baseA, baseA + 1.35);
+            ctx.stroke();
+          }
         }
       } else if (sw.kind === 'arcane_hex') {
         // 虚空奥术六芒星阵
@@ -2400,20 +2466,17 @@ export class RigRenderer {
         ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
         ctx.stroke();
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'shotgun') {
-        // 散射雷铳：炽焰喷射弹丸
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.72;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.028, p.y - p.vy * 0.028);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius + 0.6, 0, Math.PI * 2);
-        ctx.fill();
+        // 散射雷铳：预烘焙炽焰喷射弹丸贴图（零 lineCap='round' 描边与 arc 三角化）
+        if (this.shotgunPelletSprite) {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.drawImage(this.shotgunPelletSprite, -28, -8);
+        } else {
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius + 0.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'thunder_bomb') {
         // 雷鸣手雷：高压电浆核心球 + 旋转电弧环
         ctx.translate(p.x, p.y);

@@ -1526,12 +1526,72 @@ body {
   background: linear-gradient(160deg, rgba(42, 33, 16, 0.88), rgba(16, 14, 10, 0.96));
 }
 
+.talent-card.can-upgrade {
+  border-color: rgba(56, 189, 248, 0.68);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.18);
+}
+
 .talent-top {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 15px;
   font-weight: 900;
+}
+
+.talent-name-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.talent-ico-wrap {
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.claim-all-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: linear-gradient(115deg, rgba(245, 158, 11, 0.22), rgba(20, 28, 56, 0.95));
+  border: 1.4px solid rgba(251, 191, 36, 0.65);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.22);
+  flex-shrink: 0;
+}
+
+.claim-all-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  font-size: 13px;
+  color: #fef08a;
+}
+
+.claim-all-sub {
+  font-size: 11px;
+  color: #cbd5e1;
+  font-weight: 600;
+}
+
+.claim-all-btn {
+  padding: 8px 14px !important;
+  font-size: 12.5px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .talent-bonus {
@@ -1769,9 +1829,12 @@ body {
 
 .chapter-code {
   font-family: var(--font-mono);
-  font-size: 9.5px;
-  letter-spacing: 0.8px;
+  font-size: 9px;
+  letter-spacing: 0.3px;
   color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .chapter-name {
@@ -2630,58 +2693,58 @@ body {
     flex: none;
     min-height: auto;
     grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
+    gap: 7px;
   }
 
   .shop-card {
     height: auto;
-    min-height: 176px;
+    min-height: 148px;
   }
 
   .shop-card.sold {
-    min-height: 176px;
+    min-height: 148px;
   }
 
   .shop-card-art {
-    height: 66px;
+    height: 48px;
     flex-shrink: 0;
   }
 
   .shop-weapon-canvas {
-    max-height: 58px;
+    max-height: 44px;
     width: auto;
   }
 
   .shop-item-emblem {
-    width: 44px;
-    height: 44px;
+    width: 36px;
+    height: 36px;
   }
 
   .shop-card-body {
-    padding: 5px 8px 6px;
-    gap: 4px;
+    padding: 4px 7px 5px;
+    gap: 3px;
   }
 
   .shop-card-title {
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .shop-card-tags {
-    gap: 4px;
+    gap: 3px;
   }
 
   .tag-pill {
-    font-size: 9.5px;
-    padding: 1px 5px;
+    font-size: 9px;
+    padding: 1px 4px;
   }
 
   .shop-card-compact-stat {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    font-size: 11px;
+    font-size: 10.5px;
     color: #94a3b8;
-    padding-top: 2px;
+    padding-top: 1px;
   }
 
   .shop-card-compact-stat strong {
@@ -2690,21 +2753,21 @@ body {
   }
 
   .delta-row {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .shop-buy-btn {
-    min-height: 36px;
-    padding: 7px 6px;
-    font-size: 12.5px;
+    min-height: 32px;
+    padding: 5px 6px;
+    font-size: 12px;
     flex-shrink: 0;
   }
 
   .shop-card-lock {
-    width: 30px;
-    height: 30px;
-    top: 7px;
-    right: 6px;
+    width: 28px;
+    height: 28px;
+    top: 5px;
+    right: 5px;
   }
 
   /* 单行 6 格紧凑装备武器栏 */
@@ -2844,15 +2907,22 @@ body {
     gap: 10px;
   }
 
-  /* 竖屏战斗 HUD：右上按钮自动下移至 TapTap 胶囊下方，零遮挡零重叠 */
+  /* 竖屏战斗 HUD：第一行左右顶边严格齐平 + 第二行居中精致波次胶囊 + 底部左右对称锚定 */
   .hud-top-left {
-    width: 158px;
-    padding: 6px 8px;
+    top: calc(var(--safe-top) + 8px);
+    left: 10px;
+    width: 176px;
+    padding: 6px 9px;
   }
 
   .hp-row {
     font-size: 11px;
     margin-bottom: 4px;
+  }
+
+  .hp-track {
+    height: 7px;
+    margin-bottom: 6px;
   }
 
   .stat-pills {
@@ -2864,14 +2934,20 @@ body {
     padding: 2px 6px;
   }
 
+  .combo-pill {
+    margin-top: 4px;
+    padding: 2px 7px;
+    font-size: 10px;
+  }
+
   .hud-top-right {
-    top: calc(var(--safe-top) + 52px);
-    right: 10px;
+    top: calc(var(--safe-top) + 8px);
+    right: calc(var(--safe-capsule-right) + 10px);
     gap: 5px;
   }
 
   .hud-perf-pill {
-    top: calc(var(--safe-top) + 92px);
+    top: calc(var(--safe-top) + 48px);
     right: 10px;
     font-size: 9.5px;
     padding: 3px 7px;
@@ -2883,8 +2959,8 @@ body {
 
   .hud-top-right .hud-btn {
     padding: 0;
-    width: 36px;
-    height: 36px;
+    width: 34px;
+    height: 34px;
     justify-content: center;
     font-size: 0;
     gap: 0;
@@ -2897,8 +2973,8 @@ body {
   }
 
   .hud-top-center {
-    top: calc(var(--safe-top) + 114px);
-    padding: 4px 16px 5px;
+    top: calc(var(--safe-top) + 100px);
+    padding: 4px 18px 5px;
   }
 
   .wave-title {
@@ -2911,7 +2987,7 @@ body {
   }
 
   .boss-hud-bar {
-    top: calc(var(--safe-top) + 170px);
+    top: calc(var(--safe-top) + 154px);
     width: min(320px, 88vw);
   }
 
@@ -2925,18 +3001,18 @@ body {
   }
 
   .hud-synergies {
-    bottom: calc(var(--safe-bottom) + 18px);
+    bottom: calc(var(--safe-bottom) + 38px);
     left: 12px;
-    max-width: calc(100vw - 136px);
-    gap: 4px;
+    max-width: calc(100vw - 122px);
+    gap: 5px;
   }
 
-  /* 竖屏右手拇指黄金弧线定位（不贴死右下角边框，单/双手都能舒适按到） */
+  /* 竖屏右手拇指黄金弧线定位，与左下羁绊栏共享底部水平视觉基线 */
   .skill-orb-btn {
     width: 74px;
     height: 74px;
-    bottom: calc(var(--safe-bottom) + 64px);
-    right: 20px;
+    bottom: calc(var(--safe-bottom) + 30px);
+    right: 18px;
   }
 
   .skill-orb-core {
@@ -3531,11 +3607,42 @@ body {
   width: min(860px, 95%);
 }
 
+.loadout-modal-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.loadout-header-title {
+  min-width: 0;
+  flex: 1;
+}
+
+.loadout-title-txt {
+  font-size: 18px;
+  white-space: nowrap;
+}
+
+.loadout-header-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.loadout-hdr-btn {
+  padding: 6px 10px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
 .loadout-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  max-height: 58vh;
+  max-height: 62vh;
   overflow-y: auto;
   padding-right: 4px;
 }
@@ -3566,6 +3673,24 @@ body {
   gap: 8px;
 }
 
+.loadout-thumb-box {
+  width: 66px;
+  height: 42px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle, rgba(56, 189, 248, 0.14) 0%, rgba(10, 16, 32, 0.45) 75%);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 6px;
+}
+
+.loadout-thumb {
+  width: 62px;
+  height: 38px;
+  display: block;
+}
+
 .loadout-card-meta {
   min-width: 0;
   flex: 1;
@@ -3574,6 +3699,10 @@ body {
 .loadout-card-name {
   font-size: 13px;
   font-weight: 900;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .loadout-card-lv {
@@ -3598,22 +3727,31 @@ body {
 .loadout-card-actions {
   display: flex;
   gap: 6px;
-  align-items: center;
+  align-items: stretch;
   margin-top: 2px;
 }
 
 .loadout-btn {
   flex: 1;
-  padding: 6px 8px !important;
+  min-height: 34px;
+  padding: 6px 6px !important;
   font-size: 11.5px !important;
+  white-space: nowrap;
+  justify-content: center;
 }
 
 .loadout-max-tag,
 .loadout-lock-tag {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
   font-size: 11px;
   font-weight: 800;
   color: #fde047;
   padding: 4px 6px;
+  white-space: nowrap;
 }
 
 .loadout-lock-tag {
@@ -3621,6 +3759,75 @@ body {
 }
 
 @media (max-width: 720px), (orientation: portrait) {
+  .loadout-modal {
+    padding: 12px 10px !important;
+    width: 96% !important;
+    max-height: 86vh;
+  }
+
+  .loadout-title-txt {
+    font-size: 15.5px;
+  }
+
+  .loadout-modal-header .brand-code {
+    display: none;
+  }
+
+  .loadout-header-actions {
+    gap: 5px;
+  }
+
+  .loadout-hdr-btn {
+    padding: 5px 8px !important;
+    font-size: 11px !important;
+  }
+
+  .loadout-card {
+    padding: 8px;
+    gap: 5px;
+  }
+
+  .loadout-card-top {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 5px;
+  }
+
+  .loadout-thumb-box {
+    width: 100%;
+    height: 48px;
+  }
+
+  .loadout-thumb {
+    width: 68px;
+    height: 42px;
+  }
+
+  .loadout-card-name {
+    font-size: 12.5px;
+    justify-content: center;
+  }
+
+  .loadout-card-lv {
+    font-size: 10px;
+    text-align: center;
+  }
+
+  .loadout-card-desc {
+    font-size: 10px;
+    line-height: 1.32;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .loadout-btn {
+    min-height: 32px;
+    font-size: 11px !important;
+    padding: 5px 4px !important;
+  }
+
   .showcase-pedestal {
     min-height: 0;
     padding: 4px 6px;
@@ -3861,6 +4068,7 @@ body {
    手机竖屏极简 4 层大厅（对标《弹壳特攻队 / 荒野乱斗》渐进披露架构）
    ========================================================= */
 .mob-chapter-stepper,
+.mob-chapter-banner,
 .mob-showcase-actions,
 .mob-drawer-backdrop {
   display: none;
@@ -3907,28 +4115,69 @@ body {
     min-height: 0 !important;
   }
 
-  /* 3. 居中章节切换器（‹ CH.03 · 赛博虚空 ›，零截断） */
-  .mob-chapter-stepper {
+  /* 3. 紧邻「立即出战」的视觉主题章节横幅卡（高辨识度，一眼看到当前地图，点击中段打开全图选择抽屉） */
+  .mob-chapter-banner {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 10px;
-    background: linear-gradient(160deg, rgba(16, 25, 50, 0.92), rgba(9, 14, 30, 0.96));
-    border: 1.2px solid var(--ch-color, rgba(56, 189, 248, 0.45));
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    gap: 6px;
+    padding: 6px;
+    border-radius: 11px;
+    background:
+      linear-gradient(125deg, color-mix(in srgb, var(--ch-color, #38bdf8) 20%, rgba(15, 23, 46, 0.96)) 0%, rgba(9, 14, 28, 0.98) 68%);
+    border: 1.4px solid color-mix(in srgb, var(--ch-color, #38bdf8) 62%, transparent);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.42), 0 0 16px color-mix(in srgb, var(--ch-color, #38bdf8) 18%, transparent);
     flex-shrink: 0;
   }
 
+  .mob-ch-open-btn {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 2px 4px;
+    border: none;
+    background: transparent;
+    color: #f8fafc;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mob-ch-open-btn:active {
+    transform: scale(0.985);
+  }
+
+  .mob-ch-emblem {
+    flex: 0 0 38px;
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--ch-color, #38bdf8) 42%, transparent));
+  }
+
+  .mob-ch-switch-chip {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 800;
+    color: var(--ch-color, #7dd3fc);
+    background: color-mix(in srgb, var(--ch-color, #38bdf8) 16%, rgba(15, 23, 42, 0.86));
+    border: 1px solid color-mix(in srgb, var(--ch-color, #38bdf8) 45%, transparent);
+    padding: 3px 7px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+
   .mob-ch-arrow {
-    flex: 0 0 34px;
-    height: 34px;
+    flex: 0 0 30px;
+    height: 38px;
     border-radius: 8px;
-    border: 1px solid rgba(148, 163, 184, 0.32);
-    background: rgba(15, 23, 42, 0.85);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(12, 18, 36, 0.85);
     color: #e2e8f0;
-    font-size: 20px;
+    font-size: 18px;
     font-weight: 900;
     line-height: 1;
     display: flex;
@@ -3946,40 +4195,45 @@ body {
   .mob-ch-center {
     flex: 1;
     min-width: 0;
-    text-align: center;
+    text-align: left;
     display: flex;
     flex-direction: column;
-    align-items: center;
+    align-items: flex-start;
     gap: 2px;
   }
 
   .mob-ch-top {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 5px;
+    max-width: 100%;
   }
 
   .mob-ch-badge {
     font-family: var(--font-mono);
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 800;
-    padding: 1px 6px;
+    padding: 1px 5px;
     border-radius: 4px;
     border: 1px solid rgba(56, 189, 248, 0.4);
-    background: rgba(15, 23, 42, 0.72);
+    background: rgba(15, 23, 42, 0.78);
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .mob-ch-title {
-    font-size: 14px;
+    font-size: 13.5px;
     font-weight: 900;
     color: #ffffff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .mob-ch-sub {
-    font-size: 10.5px;
-    color: #94a3b8;
+    font-size: 10px;
+    color: #cbd5e1;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -4120,10 +4374,10 @@ body {
     text-overflow: ellipsis;
   }
 
-  /* 6. 黄金拇指区大按钮（高光主 CTA，绝对视觉重心） */
+  /* 6. 黄金拇指区大按钮（章节横幅紧贴「立即出战」上方，一眼确认地图后直开） */
   .lobby-right {
     flex: 0 0 auto !important;
-    gap: 0 !important;
+    gap: 8px !important;
   }
 
   .lobby-right .launch-dock {
@@ -4252,6 +4506,101 @@ body {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 8px;
+  }
+
+  .mob-drawer-chapter-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+
+  .mob-drawer-chapter-card {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--ch-color, #38bdf8) 14%, rgba(15, 23, 46, 0.94)) 0%, rgba(10, 14, 28, 0.98) 72%);
+    border: 1.5px solid rgba(148, 163, 184, 0.24);
+    border-left: 4px solid var(--ch-color, #38bdf8);
+    color: #f8fafc;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+  }
+
+  .mob-drawer-chapter-card.selected {
+    border-color: var(--ch-color, #38bdf8);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--ch-color, #38bdf8) 32%, transparent);
+  }
+
+  .mob-drawer-chapter-card.locked {
+    opacity: 0.62;
+    filter: saturate(0.55);
+  }
+
+  .mob-drawer-chapter-card:active {
+    transform: scale(0.98);
+  }
+
+  .mob-drawer-ch-emblem {
+    flex: 0 0 44px;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mob-drawer-ch-info {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .mob-drawer-ch-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .mob-drawer-ch-name {
+    font-size: 14.5px;
+    font-weight: 900;
+    color: #ffffff;
+  }
+
+  .mob-drawer-ch-sub {
+    font-size: 11px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .mob-drawer-ch-state {
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 800;
+    color: #cbd5e1;
+    background: rgba(15, 23, 42, 0.82);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    padding: 4px 8px;
+    border-radius: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+  }
+
+  .mob-drawer-ch-state.active {
+    color: #fde047;
+    border-color: rgba(251, 191, 36, 0.65);
+    background: rgba(251, 191, 36, 0.14);
   }
 }
 
@@ -4693,44 +5042,63 @@ body {
   line-height: 1.35;
 }
 
+.inspector-modal-wrap {
+  display: contents;
+}
+
 @media (max-width: 720px), (orientation: portrait) {
-  .weapon-inspector-card {
-    margin-top: 6px;
-    padding: 8px 9px;
-    gap: 6px;
+  /* 手机竖屏：点击装备武器槽弹出居中浮层详情卡，彻底告别空间挤压和底部出售按钮被截断！ */
+  .inspector-modal-wrap {
+    position: fixed;
+    inset: 0;
+    z-index: 52;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(4, 8, 20, 0.74);
+  }
+
+  .inspector-modal-wrap .weapon-inspector-card {
+    width: min(360px, 100%);
+    margin-top: 0;
+    padding: 14px 14px 13px;
+    gap: 10px;
+    box-shadow: 0 18px 46px rgba(0, 0, 0, 0.75), 0 0 22px color-mix(in srgb, var(--insp-accent, #38bdf8) 28%, transparent);
+    animation: drawerSlideUp 0.16s ease-out;
   }
 
   .inspector-name {
-    font-size: 13px;
+    font-size: 15px;
   }
 
   .inspector-stats {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 4px;
+    gap: 6px;
   }
 
   .inspector-stat {
-    padding: 3px 6px;
-    font-size: 10.5px;
+    padding: 5px 7px;
+    font-size: 11px;
   }
 
   .inspector-stat strong {
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .inspector-footer {
     flex-direction: column;
     align-items: stretch;
-    gap: 7px;
-    padding-top: 5px;
+    gap: 9px;
+    padding-top: 6px;
   }
 
   .inspector-sell-btn {
     width: 100%;
-    min-height: 32px;
+    min-height: 38px;
     justify-content: center;
-    padding: 6px 12px !important;
-    font-size: 12px !important;
+    padding: 8px 12px !important;
+    font-size: 13px !important;
   }
 
   .daily-chest-card {
@@ -4746,6 +5114,51 @@ body {
   .milestone-list {
     grid-template-columns: 1fr;
     gap: 8px;
+  }
+
+  .codex-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .codex-bar > .pill {
+    display: none;
+  }
+
+  .codex-subtabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .codex-subtabs .nav-tab {
+    justify-content: center;
+    padding: 7px 4px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .claim-all-bar {
+    padding: 9px 11px;
+  }
+
+  .claim-all-meta {
+    font-size: 12px;
+  }
+
+  .claim-all-sub {
+    font-size: 10px;
+  }
+
+  .claim-all-btn {
+    padding: 7px 11px !important;
+    font-size: 11.5px !important;
+  }
+
+  .talent-ico-wrap {
+    width: 24px;
+    height: 24px;
   }
 }
 

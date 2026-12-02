@@ -111,3 +111,68 @@ export function getSkillIconSvg(kind: string, size = 30): string {
       );
   }
 }
+
+/**
+ * 章节地图与无尽模式赛博主题徽章 SVG（让地图选择一眼可辨、脱离纯文本感）
+ */
+export function getChapterEmblemSvg(chapterId: 'bamboo' | 'shrine' | 'void' | 'endless', size = 38): string {
+  switch (chapterId) {
+    case 'bamboo':
+      // CH.01 夜竹幽林：霓虹翠竹 + 弯月
+      return `<svg class="ch-emblem-svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs><radialGradient id="chBgBamboo" cx="50%" cy="45%" r="55%"><stop offset="0%" stop-color="#34d399" stop-opacity="0.34"/><stop offset="100%" stop-color="#064e3b" stop-opacity="0.06"/></radialGradient></defs>
+        <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#chBgBamboo)" stroke="#34d399" stroke-opacity="0.55" stroke-width="1.4"/>
+        <path d="M27.5 11.5a5.5 5.5 0 1 1-6.5 7.4 4.4 4.4 0 0 0 6.5-7.4z" fill="#a7f3d0" opacity="0.9"/>
+        <path d="M12 33V11M12 19l-4-2M12 25l4-2.5M19 33V15M19 22l4.5-2.5M26.5 33V20" stroke="#34d399" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M10.5 16h3M10.5 23h3M17.5 21h3M17.5 28h3" stroke="#d1fae5" stroke-width="1.3" stroke-linecap="round"/>
+      </svg>`;
+    case 'shrine':
+      // CH.02 霓虹神殿：绯红赛博鸟居 + 妖狐灵火
+      return `<svg class="ch-emblem-svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs><radialGradient id="chBgShrine" cx="50%" cy="45%" r="55%"><stop offset="0%" stop-color="#fb7185" stop-opacity="0.36"/><stop offset="100%" stop-color="#4c0519" stop-opacity="0.08"/></radialGradient></defs>
+        <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#chBgShrine)" stroke="#fb7185" stroke-opacity="0.6" stroke-width="1.4"/>
+        <path d="M8 13.5Q20 10 32 13.5" stroke="#fb7185" stroke-width="2.6" stroke-linecap="round"/>
+        <path d="M10.5 18.5h19" stroke="#fda4af" stroke-width="2" stroke-linecap="round"/>
+        <path d="M14 14v18M26 14v18M20 13v5.5" stroke="#fb7185" stroke-width="2.2" stroke-linecap="round"/>
+        <path d="M20 22c1.6 2 3.2 3 3.2 5.4a3.2 3.2 0 1 1-6.4 0c0-2.4 1.6-3.4 3.2-5.4z" fill="#fde047" opacity="0.92"/>
+      </svg>`;
+    case 'void':
+      // CH.03 赛博虚空：霓虹脉冲六边形矩阵核心
+      return `<svg class="ch-emblem-svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs><radialGradient id="chBgVoid" cx="50%" cy="50%" r="55%"><stop offset="0%" stop-color="#c084fc" stop-opacity="0.38"/><stop offset="100%" stop-color="#2e1065" stop-opacity="0.08"/></radialGradient></defs>
+        <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#chBgVoid)" stroke="#c084fc" stroke-opacity="0.6" stroke-width="1.4"/>
+        <polygon points="20,7 31,13.5 31,26.5 20,33 9,26.5 9,13.5" stroke="#c084fc" stroke-width="1.9" fill="#a855f7" fill-opacity="0.16"/>
+        <polygon points="20,12.5 26,16 26,24 20,27.5 14,24 14,16" stroke="#38bdf8" stroke-width="1.6" fill="#38bdf8" fill-opacity="0.18"/>
+        <circle cx="20" cy="20" r="2.8" fill="#f0abfc"/>
+      </svg>`;
+    default:
+      // ENDLESS 无尽突围：鎏金无限符 + 冲榜皇冠芒
+      return `<svg class="ch-emblem-svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs><radialGradient id="chBgEndless" cx="50%" cy="50%" r="55%"><stop offset="0%" stop-color="#fbbf24" stop-opacity="0.4"/><stop offset="100%" stop-color="#451a03" stop-opacity="0.08"/></radialGradient></defs>
+        <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#chBgEndless)" stroke="#fbbf24" stroke-opacity="0.65" stroke-width="1.4"/>
+        <path d="M14 25c-2.8 0-5-2.2-5-5s2.2-5 5-5c3.5 0 6 5 12 5 2.8 0 5-2.2 5-5s-2.2-5-5-5c-3.5 0-6 5-12 5z" stroke="#fde047" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M20 7.5l1.2 2.8 2.8 1.2-2.8 1.2L20 15.5l-1.2-2.8-2.8-1.2 2.8-1.2L20 7.5z" fill="#fef08a"/>
+      </svg>`;
+  }
+}
+
+/**
+ * 星魂天赋专属赛博矢量图标（6 项属性直观区分）
+ */
+export function getTalentIconSvg(talentId: string, size = 18): string {
+  switch (talentId) {
+    case 'vitality':
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 20.5s-7-4.5-9-8.5C1.5 8.5 3.8 5.2 7 5.2c2 0 3.6 1.1 5 2.7 1.4-1.6 3-2.7 5-2.7 3.2 0 5.5 3.3 4 6.8-2 4-9 8.5-9 8.5z" fill="#fb7185" fill-opacity="0.25" stroke="#fb7185" stroke-width="2" stroke-linejoin="round"/><path d="M12 9.5v5M9.5 12h5" stroke="#fecdd3" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    case 'might':
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M15 4l5 0 0 5-9.5 9.5-5-5L15 4z" fill="#f97316" fill-opacity="0.25" stroke="#fb923c" stroke-width="1.9" stroke-linejoin="round"/><path d="M4 20l4.5-4.5M8 12l4 4" stroke="#fed7aa" stroke-width="2" stroke-linecap="round"/></svg>`;
+    case 'agility':
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M4 9h12a3 3 0 1 0-3-3M3 13.5h15a3 3 0 1 1-3 3M5 18h7" stroke="#34d399" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    case 'fortune':
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="#fbbf24" fill-opacity="0.22" stroke="#fbbf24" stroke-width="2"/><path d="M12 7.5v9M9.5 10.5h5M9.5 13.5h5" stroke="#fef08a" stroke-width="1.8" stroke-linecap="round"/></svg>`;
+    case 'focus':
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="7.5" stroke="#38bdf8" stroke-width="1.9"/><circle cx="12" cy="12" r="2.8" fill="#38bdf8"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" stroke="#bae6fd" stroke-width="1.9" stroke-linecap="round"/></svg>`;
+    default:
+      // haste
+      return `<svg class="ui-ico" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" aria-hidden="true"><polygon points="13.5 2.5 4.5 13.5 12 13.5 10.5 21.5 19.5 10.5 12 10.5 13.5 2.5" fill="#c084fc" fill-opacity="0.28" stroke="#d8b4fe" stroke-width="1.9" stroke-linejoin="round"/></svg>`;
+  }
+}

@@ -750,6 +750,53 @@ export class ProgressStore {
     return dailyCount + chestCount + msCount;
   }
 
+  public getUnclaimedRewardTotal(): number {
+    let total = 0;
+    for (const q of this.getDailyQuestStates()) {
+      if (q.completed && !q.claimed) total += q.def.rewardStardust;
+    }
+    const chest = this.getDailyBonusChestState();
+    if (chest.ready) total += chest.reward;
+    for (const m of this.getMilestoneStates()) {
+      if (m.completed && !m.claimed) total += m.def.rewardStardust;
+    }
+    return total;
+  }
+
+  public claimAllCompletedRewards(): { totalReward: number; count: number } {
+    let totalReward = 0;
+    let count = 0;
+
+    for (const q of this.getDailyQuestStates()) {
+      if (q.completed && !q.claimed) {
+        this.data.daily.claimedQuestIds.push(q.def.id);
+        totalReward += q.def.rewardStardust;
+        count += 1;
+      }
+    }
+
+    const chest = this.getDailyBonusChestState();
+    if (chest.ready) {
+      this.data.daily.bonusChestClaimed = true;
+      totalReward += chest.reward;
+      count += 1;
+    }
+
+    for (const m of this.getMilestoneStates()) {
+      if (m.completed && !m.claimed) {
+        this.data.claimedMilestoneIds.push(m.def.id);
+        totalReward += m.def.rewardStardust;
+        count += 1;
+      }
+    }
+
+    if (count > 0) {
+      this.data.stardust += totalReward;
+      this.save();
+    }
+    return { totalReward, count };
+  }
+
   public claimDailyQuest(questId: string): number {
     const item = this.getDailyQuestStates().find((q) => q.def.id === questId);
     if (!item || !item.completed || item.claimed) return 0;

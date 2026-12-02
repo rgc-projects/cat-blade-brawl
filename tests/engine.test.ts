@@ -1382,4 +1382,37 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const reloaded = new ProgressStore(backend, () => '2026-12-02');
     expect(reloaded.getScreenShakeEnabled()).toBe(false);
   });
+
+  it('supports V1.14 ProgressStore.claimAllCompletedRewards atomically across daily quests, bonus chest & milestones', () => {
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-03');
+    // 模拟完成两局高波次通关并大量击杀，同时满足多项每日悬赏、全勤宝箱和永久成就
+    store.recordRunResult(600, 10, true, 60, { chapterId: 'bamboo', weaponKills: { katana: 400 } });
+    store.recordRunResult(450, 10, true, 50, { chapterId: 'bamboo', weaponKills: { katana: 300 } });
+
+    const expectedCount = store.getUnclaimedQuestCount();
+    const expectedReward = store.getUnclaimedRewardTotal();
+    expect(expectedCount).toBeGreaterThanOrEqual(3);
+    expect(expectedReward).toBeGreaterThan(0);
+
+    const stardustBefore = store.getSnapshot().stardust;
+    const claimed = store.claimAllCompletedRewards();
+    expect(claimed.count).toBe(expectedCount);
+    expect(claimed.totalReward).toBe(expectedReward);
+    expect(store.getSnapshot().stardust).toBe(stardustBefore + expectedReward);
+    expect(store.getUnclaimedQuestCount()).toBe(0);
+    expect(store.getUnclaimedRewardTotal()).toBe(0);
+
+    // 再次调用绝不重复发放
+    const second = store.claimAllCompletedRewards();
+    expect(second.count).toBe(0);
+    expect(second.totalReward).toBe(0);
+    expect(store.getSnapshot().stardust).toBe(stardustBefore + expectedReward);
+  });
 });

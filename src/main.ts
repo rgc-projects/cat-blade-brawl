@@ -26,7 +26,7 @@ import {
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
-import { getSkillIconSvg, getSynergyIconSvg, ICONS } from '@render/UiIcons';
+import { getChapterEmblemSvg, getSkillIconSvg, getSynergyIconSvg, getTalentIconSvg, ICONS } from '@render/UiIcons';
 
 const stageRoot = document.getElementById('stage-root')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -216,7 +216,7 @@ let questSubTab: QuestSubTab = 'daily';
 let settingsOpen = false;
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
-let mobileDrawer: 'heroes' | 'skins' | null = null;
+let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
 let confirmResetPending = false;
@@ -652,18 +652,23 @@ function renderLobbyOverlay(): void {
     ? modeOptions.length - 1
     : Math.max(0, modeOptions.findIndex((m) => m.key === selectedChapterId));
   const mobStepperAccent = selectedEndless ? '#fbbf24' : curChapter.accentColor;
-  const mobChapterStepperHtml = `
-    <div class="mob-chapter-stepper" style="--ch-color:${mobStepperAccent}">
+  const mobChapterKey = selectedEndless ? 'endless' : curChapter.id;
+  const mobChapterBannerHtml = `
+    <div class="mob-chapter-banner" style="--ch-color:${mobStepperAccent}">
       <button id="btn-mob-ch-prev" class="mob-ch-arrow" type="button" aria-label="上一关">‹</button>
-      <div class="mob-ch-center">
-        <div class="mob-ch-top">
-          <span class="mob-ch-badge" style="color:${mobStepperAccent};border-color:${mobStepperAccent}55">
-            ${selectedEndless ? 'ENDLESS · ∞' : `${curChapter.code} · ${curChapter.difficultyLabel} ${curChapter.difficultyStars}`}
+      <button id="btn-open-chapter-drawer" class="mob-ch-open-btn" type="button" aria-label="选择章节地图">
+        <span class="mob-ch-emblem">${getChapterEmblemSvg(mobChapterKey, 38)}</span>
+        <span class="mob-ch-center">
+          <span class="mob-ch-top">
+            <span class="mob-ch-badge" style="color:${mobStepperAccent};border-color:${mobStepperAccent}66">
+              ${selectedEndless ? 'ENDLESS · ∞' : `${curChapter.code} ${curChapter.difficultyStars}`}
+            </span>
+            <span class="mob-ch-title">${selectedEndless ? '无尽突围' : curChapter.name}</span>
           </span>
-          <span class="mob-ch-title">${selectedEndless ? '无尽突围' : curChapter.name}</span>
-        </div>
-        <div class="mob-ch-sub">${selectedEndless ? `最高纪录第 ${snap.bestEndlessWave} 波 · 冲榜挑战` : curChapter.subtitle}</div>
-      </div>
+          <span class="mob-ch-sub">${selectedEndless ? `最高第 ${snap.bestEndlessWave} 波 · 极限冲榜` : curChapter.subtitle}</span>
+        </span>
+        <span class="mob-ch-switch-chip">换图 ▾</span>
+      </button>
       <button id="btn-mob-ch-next" class="mob-ch-arrow" type="button" aria-label="下一关">›</button>
     </div>
   `;
@@ -807,9 +812,12 @@ function renderLobbyOverlay(): void {
     const curBonus = lv > 0 ? formatTalentBonus(td, lv) : '未激活';
     const nextBonus = !maxed ? formatTalentBonus(td, lv + 1) : '已满级';
     return `
-      <div class="talent-card ${maxed ? 'maxed' : ''}">
+      <div class="talent-card ${maxed ? 'maxed' : ''} ${canUp ? 'can-upgrade' : ''}">
         <div class="talent-top">
-          <span>${td.name}</span>
+          <span class="talent-name-group">
+            <span class="talent-ico-wrap" data-talent="${td.id}">${getTalentIconSvg(td.id, 18)}</span>
+            <span>${td.name}</span>
+          </span>
           <span style="font-family:var(--font-mono);color:${maxed ? '#fbbf24' : '#7dd3fc'};font-size:12px;">LV.${lv}/${td.maxLevel}</span>
         </div>
         <div class="talent-bonus">${curBonus} ${!maxed ? `→ ${nextBonus}` : ''}</div>
@@ -1034,11 +1042,26 @@ function renderLobbyOverlay(): void {
     </div>
   `;
 
+  const unclaimedTotalReward = unclaimedCount > 0 ? progressStore.getUnclaimedRewardTotal() : 0;
+  const claimAllBarHtml =
+    unclaimedCount > 0
+      ? `
+        <div class="claim-all-bar">
+          <span class="claim-all-meta">
+            <strong>${unclaimedCount} 项奖励待领取</strong>
+            <span class="claim-all-sub">每日悬赏 · 全勤宝箱 · 成就里程碑一键全领</span>
+          </span>
+          <button id="btn-claim-all-quests" class="btn btn-ad claim-all-btn" type="button">
+            ${ICONS.stardust(13)} 一键领取 +${unclaimedTotalReward}
+          </button>
+        </div>
+      `
+      : '';
+
   const mainContentHtml =
     lobbyTab === 'heroes'
       ? `
         <div class="lobby-stage">
-          ${mobChapterStepperHtml}
           <div class="hero-showcase">
             <div class="showcase-top">
               <div class="showcase-title-col">
@@ -1081,6 +1104,7 @@ function renderLobbyOverlay(): void {
             <div class="mob-section-label">选择英雄</div>
             <div class="roster-grid">${rosterCardsHtml}</div>
             ${chapterStripHtml}
+            ${mobChapterBannerHtml}
             <div class="launch-dock">
               <div class="launch-hint">
                 <strong style="color:#e2e8f0;">${selectedEndless ? '∞ 无尽突围模式' : `${CHAPTERS[selectedChapterId].name} · ${CHAPTERS[selectedChapterId].subtitle}`}</strong><span class="launch-ctrl-tip"><br/>${!heroUnlocked ? `解锁条件：${heroInfo.statusText}（${Math.round(heroInfo.ratio * 100)}%）` : isTouchMode ? '单指滑动走位 · 点击右下键释放主动技' : 'WASD / 方向键走位 · 空格释放主动技'}</span>
@@ -1125,6 +1149,7 @@ function renderLobbyOverlay(): void {
               </div>
               <span class="pill">今日刷新 <strong>${snap.daily.dateKey}</strong></span>
             </div>
+            ${claimAllBarHtml}
             ${
               questSubTab === 'daily'
                 ? `${dailyChestHtml}<div class="quest-list">${questsHtml}</div>`
@@ -1243,13 +1268,15 @@ function renderLobbyOverlay(): void {
             return `
               <div class="loadout-card ${isEquipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}">
                 <div class="loadout-card-top">
-                  <canvas data-weapon-thumb="${w.id}" data-weapon-tier="${tier}" data-w="74" data-h="46"></canvas>
+                  <div class="loadout-thumb-box">
+                    <canvas class="loadout-thumb" data-weapon-thumb="${w.id}" data-weapon-tier="${tier}" data-w="74" data-h="46"></canvas>
+                  </div>
                   <div class="loadout-card-meta">
                     <div class="loadout-card-name" style="color:${unlocked ? w.color : '#64748b'}">${w.name}${elemBadge}</div>
-                    <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL} · 击败 ${m.kills}/${nextKillTarget}`}</div>
+                    <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL} · ${m.kills}/${nextKillTarget}`}</div>
                   </div>
                 </div>
-                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}% · 击败 ${m.kills}${evoHint}` : `${w.description}${evoHint}`) : '局内黑市获得过即可带出装备'}</div>
+                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}%${evoHint}` : `${w.description}${evoHint}`) : '局内黑市获得过即可带出装备'}</div>
                 <div class="loadout-card-actions">
                   ${
                     unlocked
@@ -1257,7 +1284,7 @@ function renderLobbyOverlay(): void {
                          ${
                            !isMax
                              ? `<button class="btn btn-cyan loadout-btn" type="button" data-upgrade-mastery="${w.id}" ${canUp ? '' : 'disabled'}>${ICONS.stardust(11)} ${cost} 升阶</button>`
-                             : `<span class="loadout-max-tag">传家宝已满</span>`
+                             : `<span class="loadout-max-tag">已满阶</span>`
                          }`
                       : `<span class="loadout-lock-tag">${ICONS.lock(11)} 未收录</span>`
                   }
@@ -1268,15 +1295,15 @@ function renderLobbyOverlay(): void {
           return `
             <div class="modal-backdrop" style="z-index:48;">
               <div class="modal-card loadout-modal">
-                <div class="modal-header">
-                  <div>
-                    <div class="brand-title" style="font-size:20px;">军械配装 · ${loadoutPickerSlot === 0 ? '左武装槽' : '右武装槽'}</div>
-                    <div class="brand-code">带出战利品：局内获得的武器均可在此自由带入开局 · 满级 Lv.5 传家宝开局即为二阶！</div>
+                <div class="modal-header loadout-modal-header">
+                  <div class="loadout-header-title">
+                    <div class="brand-title loadout-title-txt">军械配装 · ${loadoutPickerSlot === 0 ? '左槽' : '右槽'}</div>
+                    <div class="brand-code">局内收录武器可自由带入开局 · 满级 Lv.5 传家宝开局即为二阶</div>
                   </div>
-                  <div style="display:flex;gap:8px;align-items:center;">
+                  <div class="loadout-header-actions">
                     <span class="pill stardust-pill">${ICONS.stardust(13)} <strong>${snap.stardust}</strong></span>
-                    <button id="btn-reset-loadout" class="btn btn-ghost" style="padding:6px 10px;font-size:12px;">恢复默认</button>
-                    <button id="btn-close-loadout" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
+                    <button id="btn-reset-loadout" class="btn btn-ghost loadout-hdr-btn" type="button">默认</button>
+                    <button id="btn-close-loadout" class="btn btn-ghost loadout-hdr-btn" type="button">关闭</button>
                   </div>
                 </div>
                 <div class="loadout-grid">${cards}</div>
@@ -1346,7 +1373,55 @@ function renderLobbyOverlay(): void {
             </div>
           </div>
         `
-        : '';
+        : mobileDrawer === 'chapters'
+          ? `
+            <div class="mob-drawer-backdrop" id="mob-drawer-backdrop">
+              <div class="modal-card mob-drawer-sheet">
+                <div class="modal-header">
+                  <div>
+                    <div class="brand-title" style="font-size:18px;">选择出战关卡</div>
+                    <div class="brand-code">点击切换章节主题地图 · 通关解锁更高难度与无尽模式</div>
+                  </div>
+                  <button id="btn-close-mob-drawer" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+                </div>
+                <div class="mob-drawer-chapter-list">
+                  ${CHAPTER_LIST.map((ch) => {
+                    const unlocked = progressStore.isChapterUnlocked(ch.id);
+                    const isActive = !selectedEndless && selectedChapterId === ch.id;
+                    return `
+                      <button class="mob-drawer-chapter-card ${isActive ? 'selected' : ''} ${unlocked ? '' : 'locked'}" style="--ch-color:${ch.accentColor}" type="button" data-drawer-chapter="${ch.id}">
+                        <span class="mob-drawer-ch-emblem">${getChapterEmblemSvg(ch.id, 44)}</span>
+                        <span class="mob-drawer-ch-info">
+                          <span class="mob-drawer-ch-head">
+                            <span class="mob-ch-badge" style="color:${unlocked ? ch.accentColor : '#64748b'};border-color:${unlocked ? `${ch.accentColor}66` : 'rgba(148,163,184,0.3)'}">${ch.code} · ${ch.difficultyLabel} ${ch.difficultyStars}</span>
+                            <span class="mob-drawer-ch-name">${ch.name}</span>
+                          </span>
+                          <span class="mob-drawer-ch-sub">${unlocked ? ch.subtitle : ch.unlockLabel}</span>
+                        </span>
+                        <span class="mob-drawer-ch-state ${isActive ? 'active' : ''}">
+                          ${!unlocked ? `${ICONS.lock(12)} 未解锁` : isActive ? '✓ 出战中' : '切换 ›'}
+                        </span>
+                      </button>
+                    `;
+                  }).join('')}
+                  <button id="btn-drawer-endless" class="mob-drawer-chapter-card ${selectedEndless ? 'selected' : ''} ${endlessUnlocked ? '' : 'locked'}" style="--ch-color:#fbbf24" type="button">
+                    <span class="mob-drawer-ch-emblem">${getChapterEmblemSvg('endless', 44)}</span>
+                    <span class="mob-drawer-ch-info">
+                      <span class="mob-drawer-ch-head">
+                        <span class="mob-ch-badge" style="color:${endlessUnlocked ? '#fbbf24' : '#64748b'};border-color:${endlessUnlocked ? 'rgba(251,191,36,0.55)' : 'rgba(148,163,184,0.3)'}">ENDLESS · ∞</span>
+                        <span class="mob-drawer-ch-name">无尽突围</span>
+                      </span>
+                      <span class="mob-drawer-ch-sub">${endlessUnlocked ? `历史最高第 ${snap.bestEndlessWave} 波 · 极限冲榜挑战` : '任意通关第 1 章后解锁'}</span>
+                    </span>
+                    <span class="mob-drawer-ch-state ${selectedEndless ? 'active' : ''}">
+                      ${!endlessUnlocked ? `${ICONS.lock(12)} 未解锁` : selectedEndless ? '✓ 出战中' : '切换 ›'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          `
+          : '';
 
   const legalModalHtml = legalModal
     ? `
@@ -1371,7 +1446,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.13</span>
+          <span class="brand-code">CYBER BLADE // V1.14</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1463,6 +1538,41 @@ function renderLobbyOverlay(): void {
 
   document.getElementById('btn-mob-ch-prev')?.addEventListener('click', () => stepMobileChapter(-1));
   document.getElementById('btn-mob-ch-next')?.addEventListener('click', () => stepMobileChapter(1));
+
+  document.getElementById('btn-open-chapter-drawer')?.addEventListener('click', () => {
+    sound.playUiClick();
+    mobileDrawer = 'chapters';
+    renderLobbyOverlay();
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-drawer-chapter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const cid = btn.dataset.drawerChapter as ChapterId;
+      if (!progressStore.isChapterUnlocked(cid)) {
+        sound.playUiClick();
+        showToast(`${CHAPTERS[cid].code} ${CHAPTERS[cid].name}：${CHAPTERS[cid].unlockLabel}`, true);
+        return;
+      }
+      sound.playUiClick();
+      progressStore.selectChapter(cid);
+      selectedChapterId = cid;
+      selectedEndless = false;
+      mobileDrawer = null;
+      renderLobbyOverlay();
+    });
+  });
+
+  document.getElementById('btn-drawer-endless')?.addEventListener('click', () => {
+    if (!progressStore.isEndlessUnlocked()) {
+      sound.playUiClick();
+      showToast('∞ 无尽突围：任意通关第 1 章后解锁', true);
+      return;
+    }
+    sound.playUiClick();
+    selectedEndless = true;
+    mobileDrawer = null;
+    renderLobbyOverlay();
+  });
 
   document.getElementById('btn-open-hero-drawer')?.addEventListener('click', () => {
     sound.playUiClick();
@@ -1728,6 +1838,15 @@ function renderLobbyOverlay(): void {
         renderLobbyOverlay();
       }
     });
+  });
+
+  document.getElementById('btn-claim-all-quests')?.addEventListener('click', () => {
+    const res = progressStore.claimAllCompletedRewards();
+    if (res.count > 0) {
+      sound.play('merge');
+      showToast(`★ 一键领取 ${res.count} 项奖励，共获得 +${res.totalReward} 星尘！`);
+      renderLobbyOverlay();
+    }
   });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-claim-quest]').forEach((btn) => {
@@ -2027,30 +2146,32 @@ function renderShopOverlay(): void {
               : `<div class="inspector-desc">${def.description}${def.evolutionT3 ? ` · <span style="color:#c4b5fd;">三阶质变：${def.evolutionT3}</span>` : ''}</div>`;
 
         return `
-          <div class="weapon-inspector-card" style="--insp-accent:${tm.color}">
-            <div class="inspector-head">
-              <div class="inspector-title-group">
-                <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
-                <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
-                ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
-                <div class="inspector-tags">${tagsHtml}</div>
+          <div class="inspector-modal-wrap" id="inspector-modal-backdrop">
+            <div class="weapon-inspector-card" style="--insp-accent:${tm.color}">
+              <div class="inspector-head">
+                <div class="inspector-title-group">
+                  <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
+                  <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
+                  ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
+                  <div class="inspector-tags">${tagsHtml}</div>
+                </div>
+                <button id="btn-cancel-sell" class="inspector-close-btn" type="button" aria-label="收起详情" title="收起详情">✕</button>
               </div>
-              <button id="btn-cancel-sell" class="inspector-close-btn" type="button" aria-label="收起详情" title="收起详情">✕</button>
-            </div>
-            <div class="inspector-stats">
-              <div class="inspector-stat"><span>伤害</span><strong>${effDmg}</strong></div>
-              <div class="inspector-stat"><span>间隔</span><strong>${effCd.toFixed(2)}s</strong></div>
-              <div class="inspector-stat"><span>暴击</span><strong class="delta-pos">${effCrit}%</strong></div>
-              <div class="inspector-stat"><span>射程</span><strong>${def.range}</strong></div>
-              <div class="inspector-stat"><span>本局输出</span><strong style="color:#7dd3fc;">${Math.round(sel.damageDealt)}</strong></div>
-            </div>
-            <div class="inspector-footer">
-              <div class="inspector-note">${evoNote}</div>
-              ${
-                canSell
-                  ? `<button class="btn btn-primary inspector-sell-btn" type="button" data-sell="${sel.uid}">${ICONS.sell(12)} 出售 +${sellPrice} 金币</button>`
-                  : `<button class="btn btn-ghost inspector-sell-btn" type="button" disabled>主武器不可售</button>`
-              }
+              <div class="inspector-stats">
+                <div class="inspector-stat"><span>伤害</span><strong>${effDmg}</strong></div>
+                <div class="inspector-stat"><span>间隔</span><strong>${effCd.toFixed(2)}s</strong></div>
+                <div class="inspector-stat"><span>暴击</span><strong class="delta-pos">${effCrit}%</strong></div>
+                <div class="inspector-stat"><span>射程</span><strong>${def.range}</strong></div>
+                <div class="inspector-stat"><span>本局输出</span><strong style="color:#7dd3fc;">${Math.round(sel.damageDealt)}</strong></div>
+              </div>
+              <div class="inspector-footer">
+                <div class="inspector-note">${evoNote}</div>
+                ${
+                  canSell
+                    ? `<button class="btn btn-primary inspector-sell-btn" type="button" data-sell="${sel.uid}">${ICONS.sell(12)} 出售 +${sellPrice} 金币</button>`
+                    : `<button class="btn btn-ghost inspector-sell-btn" type="button" disabled>主武器不可售</button>`
+                }
+              </div>
             </div>
           </div>
         `;
@@ -2121,6 +2242,9 @@ function renderShopOverlay(): void {
     `
     : '';
 
+  const isModalInspector =
+    document.documentElement.classList.contains('is-portrait') || window.innerWidth <= 720;
+
   overlayRoot.innerHTML = `
     <div class="screen-shell shop-shell" style="position:relative;">
       <div class="topbar shop-topbar">
@@ -2169,7 +2293,7 @@ function renderShopOverlay(): void {
               </span>
             </div>
             <div class="rack-slots">${rackSlots.join('')}</div>
-            ${mobSellBarHtml}
+            ${isModalInspector ? '' : mobSellBarHtml}
           </div>
         </div>
 
@@ -2216,6 +2340,7 @@ function renderShopOverlay(): void {
       </div>
 
       ${statsSheetHtml}
+      ${isModalInspector ? mobSellBarHtml : ''}
     </div>
   `;
 
@@ -2251,6 +2376,14 @@ function renderShopOverlay(): void {
     sound.playUiClick();
     selectedSellUid = null;
     renderShopOverlay();
+  });
+
+  document.getElementById('inspector-modal-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      selectedSellUid = null;
+      renderShopOverlay();
+    }
   });
 
   overlayRoot.querySelectorAll<HTMLElement>('[data-rack-pick]').forEach((slot) => {
