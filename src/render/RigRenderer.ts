@@ -1,4 +1,4 @@
-import { ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
+import { ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
@@ -765,20 +765,78 @@ export class RigRenderer {
       ctx.restore();
     }
 
-    // Boss 二阶段狂暴红金光环 & 转场护盾
-    if (e.isBoss && e.bossPhase === 2) {
+    // 狂暴词缀精英冲锋红线预警
+    if (e.isElite && e.eliteAffix === 'berserk' && e.aiState === 'charge') {
       ctx.save();
-      ctx.strokeStyle = e.phaseTransitionTimer && e.phaseTransitionTimer > 0 ? '#fde047' : 'rgba(244, 63, 94, 0.72)';
-      ctx.lineWidth = e.phaseTransitionTimer && e.phaseTransitionTimer > 0 ? 4.5 : 2.8;
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 6]);
       ctx.beginPath();
-      ctx.arc(0, 0, r + 10 + Math.sin(t * 10) * 3, 0, Math.PI * 2);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(Math.cos(e.aimAngle) * 210, Math.sin(e.aimAngle) * 210);
       ctx.stroke();
+      ctx.setLineDash([]);
       ctx.restore();
     }
 
-    // 金冠精英头顶悬浮小金冠
+    // Boss 二/三阶段狂暴光环 & 转场护盾
+    if (e.isBoss && (e.bossPhase === 2 || e.bossPhase === 3)) {
+      ctx.save();
+      const isP3 = e.bossPhase === 3;
+      ctx.strokeStyle =
+        e.phaseTransitionTimer && e.phaseTransitionTimer > 0
+          ? '#fde047'
+          : isP3
+            ? 'rgba(192, 132, 252, 0.88)'
+            : 'rgba(244, 63, 94, 0.78)';
+      ctx.lineWidth = e.phaseTransitionTimer && e.phaseTransitionTimer > 0 ? 5 : isP3 ? 3.8 : 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 11 + Math.sin(t * (isP3 ? 14 : 10)) * 3.5, 0, Math.PI * 2);
+      ctx.stroke();
+      if (isP3) {
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.6)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 6]);
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 18 + Math.cos(t * 9) * 2.5, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
+    // 多词缀金冠精英：脚下词缀光环 + 重甲护盾球/加速领域 + 头顶金冠与词缀标签
     if (e.isElite) {
-      const cy = -r - 22 + Math.sin(t * 6) * 2;
+      const affixMeta = e.eliteAffix ? ELITE_AFFIX_META[e.eliteAffix] : null;
+      const auraCol = affixMeta ? affixMeta.color : '#fbbf24';
+      ctx.save();
+      ctx.strokeStyle = `${auraCol}99`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 7 + Math.sin(t * 7) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      if (e.eliteAffix === 'vanguard') {
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.22)';
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.arc(0, 0, 185, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      if (e.shieldTimer && e.shieldTimer > 0) {
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.18)';
+        ctx.strokeStyle = '#e9d5ff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 13, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      const cy = -r - 24 + Math.sin(t * 6) * 2;
       ctx.fillStyle = '#fbbf24';
       ctx.beginPath();
       ctx.moveTo(-8, cy + 5);
@@ -790,18 +848,45 @@ export class RigRenderer {
       ctx.lineTo(8, cy + 5);
       ctx.closePath();
       ctx.fill();
+
+      if (affixMeta) {
+        ctx.save();
+        ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#090d1a';
+        ctx.fillText(affixMeta.label, 1, cy - 9);
+        ctx.fillStyle = auraCol;
+        ctx.fillText(affixMeta.label, 0, cy - 10);
+        ctx.restore();
+      }
     }
 
-    // 血条（受伤或 Boss 显示）
+    // 血条（受伤、精英或 Boss 始终显示）
     const pct = Math.max(0, e.hp / e.maxHp);
-    if (e.isBoss || pct < 1) {
-      const bw = e.isBoss ? 92 : Math.max(26, r * 1.9);
-      const bh = e.isBoss ? 6 : 3.5;
-      const by = -r - (e.isBoss ? 22 : 12);
-      ctx.fillStyle = 'rgba(9, 13, 26, 0.85)';
+    if (e.isBoss || e.isElite || pct < 1) {
+      const bw = e.isBoss ? 104 : e.isElite ? 62 : Math.max(26, r * 1.9);
+      const bh = e.isBoss ? 7 : e.isElite ? 5 : 3.5;
+      const by = -r - (e.isBoss ? 24 : e.isElite ? 16 : 12);
+      ctx.fillStyle = 'rgba(9, 13, 26, 0.88)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = e.isBoss ? (e.bossPhase === 2 ? '#fb923c' : '#f43f5e') : pct > 0.5 ? '#34d399' : '#fbbf24';
+      ctx.fillStyle = e.isBoss
+        ? e.bossPhase === 3
+          ? '#c084fc'
+          : e.bossPhase === 2
+            ? '#fb923c'
+            : '#f43f5e'
+        : e.isElite
+          ? '#fbbf24'
+          : pct > 0.5
+            ? '#34d399'
+            : '#fbbf24';
       ctx.fillRect(-bw / 2, by, bw * pct, bh);
+      // Boss 血条 70% / 35% 阶段锁血刻度线
+      if (e.isBoss) {
+        ctx.fillStyle = '#090d1a';
+        ctx.fillRect(-bw / 2 + bw * 0.7 - 0.8, by, 1.6, bh);
+        ctx.fillRect(-bw / 2 + bw * 0.35 - 0.8, by, 1.6, bh);
+      }
     }
 
     // 元素附着状态指示点（火/冰/雷/超导破甲）

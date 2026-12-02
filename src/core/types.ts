@@ -7,7 +7,15 @@ export type WeaponTier = 1 | 2 | 3 | 4;
 export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
 export type ElementType = 'fire' | 'ice' | 'thunder';
+export type EliteAffix = 'berserk' | 'frost_nova' | 'inferno' | 'storm_caller' | 'vanguard';
 export type ProjectileShape = 'orb' | 'bolt' | 'chakram' | 'beam' | 'wave';
+
+export interface EliteAffixMeta {
+  id: EliteAffix;
+  label: string;
+  color: string;
+  desc: string;
+}
 
 export interface SynergyTierInfo {
   threshold: 2 | 4 | 6;
@@ -323,6 +331,11 @@ export interface EnemyEntity {
   attackSwing: number;
   isBoss: boolean;
   isElite?: boolean;
+  eliteAffix?: EliteAffix;
+  eliteSkillTimer?: number;
+  eliteDashChainLeft?: number;
+  shieldTimer?: number;
+  isSummonedMinion?: boolean;
   slowTimer?: number;
   burnTimer?: number;
   burnDps?: number;

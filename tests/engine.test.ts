@@ -376,14 +376,22 @@ describe('Milestone 3: 3 Chapters, New Enemies/Bosses, Elite Blessings & Endless
     expect(w15.wave).toBe(15);
     expect(w15.bossKind).toBeTruthy();
 
-    // 确认无尽模式通过第 10 波后进入黑市而非直接胜利
+    // 确认无尽模式击败第 10 层 Boss 后不误判通关、不清零装备：先弹「首领讨伐」金色祝福，选完无缝进黑市！
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    engine.addOrMergeWeapon('laser_prism', 3, false);
+    const weaponCountBefore = engine.weapons.length;
     engine.startWave(9);
     engine.enemies = [];
     engine.waveTimeLeft = 0.01;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('blessing');
+    expect(engine.blessingSource).toBe('boss');
+    expect(engine.endlessBossKills).toBe(1);
+    expect(engine.weapons).toHaveLength(weaponCountBefore);
+    engine.chooseBlessing(engine.pendingBlessings[0].id);
     expect(engine.phase).toBe('shop');
+    expect(engine.weapons).toHaveLength(weaponCountBefore);
   });
 
   it('drops treasure chest from elite kill, triggers 3-choose-1 blessing + ad 2-pick, and splits data splitter', () => {
@@ -862,5 +870,59 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(reward).toBe(180);
     expect(store.getSnapshot().stardust).toBe(beforeDust + 180);
     expect(store.claimMilestone('ms_clear_bamboo')).toBe(0);
+  });
+
+  it('supports V1.6 seamless Endless continuation (no gear wipe), Endless economy decay, multi-affix elites & 3-phase Boss gates', () => {
+    // 1. 章节通关后携装续战无尽，100% 保留全部武器与属性
+    const engine = new GameEngine(() => 0.45);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    engine.addOrMergeWeapon('scythe', 4, false);
+    const savedWeapons = engine.weapons.map((w) => `${w.defId}:${w.tier}`);
+    engine.startWave(9);
+    const boss = engine.getActiveBoss()!;
+    expect(boss.kind).toBe('boss_samurai');
+    expect(boss.maxHp).toBeGreaterThan(20000); // V1.6 重塑 Boss 血量大幅增强
+
+    // 2. Boss 三阶段硬锁血阀（70% -> P2 鬼刃疾风双旋激光；35% -> P3 修罗血樱召唤护卫）
+    boss.hp = Math.floor(boss.maxHp * 0.69);
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(boss.bossPhase).toBe(2);
+    expect(engine.rotatingLasers.length).toBeGreaterThanOrEqual(1);
+    boss.phaseTransitionTimer = 0;
+    boss.hp = Math.floor(boss.maxHp * 0.34);
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(boss.bossPhase).toBe(3);
+    expect(engine.enemies.some((e) => e.isSummonedMinion)).toBe(true);
+
+    // 击杀 Boss 触发章节通关 -> 点击携装续战无尽 -> 保留装备进入首领祝福强化再进黑市
+    boss.hp = 0;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('victory');
+    expect(engine.continueIntoEndless()).toBe(true);
+    expect(engine.endlessMode).toBe(true);
+    expect(engine.phase).toBe('blessing');
+    expect(engine.weapons.map((w) => `${w.defId}:${w.tier}`)).toEqual(savedWeapons);
+    engine.chooseBlessing(engine.pendingBlessings[0].id);
+    expect(engine.phase).toBe('shop');
+
+    // 3. 无尽模式经济压缩：掉率低于普通模式 42%、金币倍率低于 1、商店物价通胀更陡
+    expect(engine.getEndlessGoldDropChance()).toBeLessThan(0.32);
+    expect(engine.getEndlessGoldValueMult()).toBeLessThan(0.85);
+    const endlessPrice = engine.getInflatedShopPrice(20);
+    const normalEngine = new GameEngine(() => 0.45);
+    normalEngine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    normalEngine.waveIndex = engine.waveIndex;
+    expect(endlessPrice).toBeGreaterThan(normalEngine.getInflatedShopPrice(20));
+
+    // 4. 多词缀高强精英怪（14× 血量 + 词缀主动技）
+    normalEngine.startWave(4);
+    const baseMob = normalEngine.spawnEnemyAt('samurai', normalEngine.playerX + 180, normalEngine.playerY, false);
+    const eliteMob = normalEngine.spawnEnemyAt('samurai', normalEngine.playerX + 200, normalEngine.playerY, true);
+    expect(eliteMob.eliteAffix).toBeTruthy();
+    expect(eliteMob.maxHp).toBeGreaterThanOrEqual(baseMob.maxHp * 13);
+    eliteMob.eliteAffix = 'vanguard';
+    eliteMob.eliteSkillTimer = 0.01;
+    normalEngine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eliteMob.shieldTimer).toBeGreaterThan(2);
   });
 });

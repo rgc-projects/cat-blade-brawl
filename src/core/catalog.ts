@@ -1,5 +1,7 @@
 import {
   ElementType,
+  EliteAffix,
+  EliteAffixMeta,
   EnemyDef,
   EnemyKind,
   ItemDef,
@@ -8,6 +10,22 @@ import {
   WeaponTag,
   WeaponTier,
 } from './types';
+
+export const ELITE_AFFIX_META: Record<EliteAffix, EliteAffixMeta> = {
+  berserk: { id: 'berserk', label: '狂暴', color: '#f43f5e', desc: '周期发动二连残影突袭' },
+  frost_nova: { id: 'frost_nova', label: '极寒', color: '#38bdf8', desc: '释放十向寒冰减速弹环' },
+  inferno: { id: 'inferno', label: '烈焰', color: '#fb923c', desc: '在玩家周围召唤三道业火柱' },
+  storm_caller: { id: 'storm_caller', label: '雷域', color: '#fde047', desc: '释放双臂旋转电弧激光' },
+  vanguard: { id: 'vanguard', label: '重甲', color: '#c084fc', desc: '周期开启50%减伤护盾并加速周围妖灵' },
+};
+
+export const ELITE_AFFIX_LIST: EliteAffix[] = [
+  'berserk',
+  'frost_nova',
+  'inferno',
+  'storm_caller',
+  'vanguard',
+];
 
 export const ELEMENT_META: Record<
   ElementType,
@@ -681,11 +699,11 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss: {
     kind: 'boss',
     name: '终焉双刃魔王',
-    baseHp: 3800,
-    speed: 88,
-    damage: 30,
-    radius: 36,
-    goldDrop: 60,
+    baseHp: 9500,
+    speed: 98,
+    damage: 34,
+    radius: 40,
+    goldDrop: 65,
     color: '#9f1239',
     accent: '#fbbf24',
     isBoss: true,
@@ -693,11 +711,11 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_samurai: {
     kind: 'boss_samurai',
     name: '竹林鬼武者',
-    baseHp: 4800,
-    speed: 96,
-    damage: 28,
-    radius: 36,
-    goldDrop: 70,
+    baseHp: 11500,
+    speed: 108,
+    damage: 36,
+    radius: 40,
+    goldDrop: 75,
     color: '#0f766e',
     accent: '#34d399',
     isBoss: true,
@@ -705,11 +723,11 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_fox: {
     kind: 'boss_fox',
     name: '九尾炎魔狐',
-    baseHp: 5800,
-    speed: 104,
-    damage: 30,
-    radius: 38,
-    goldDrop: 85,
+    baseHp: 14500,
+    speed: 114,
+    damage: 40,
+    radius: 42,
+    goldDrop: 90,
     color: '#be123c',
     accent: '#fbbf24',
     isBoss: true,
@@ -717,11 +735,11 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_catgod: {
     kind: 'boss_catgod',
     name: '零号机械猫神',
-    baseHp: 7200,
-    speed: 92,
-    damage: 34,
-    radius: 40,
-    goldDrop: 100,
+    baseHp: 19000,
+    speed: 102,
+    damage: 45,
+    radius: 46,
+    goldDrop: 110,
     color: '#6d28d9',
     accent: '#67e8f9',
     isBoss: true,

@@ -460,22 +460,22 @@ function syncHud(): void {
   const spec = engine.getCurrentWaveSpec();
   const totalW = engine.getTotalWavesInChapter();
   waveTitle.textContent = engine.endlessMode
-    ? `ENDLESS W${String(spec.wave).padStart(2, '0')} · ${spec.title}`
+    ? `∞ 无尽第 ${spec.wave} 层 · 烈度 Lv.${engine.endlessBossKills + 1}`
     : `${CHAPTERS[engine.chapterId].code} W${String(spec.wave).padStart(2, '0')}/${totalW} · ${spec.title}`;
   waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
 
-  // Boss 专属顶部大血条
+  // Boss 专属顶部大血条（展示三阶段标识与护盾减伤提示）
   const boss = engine.getActiveBoss();
   bossBar.classList.toggle('hidden', !boss);
   if (boss) {
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
-        ? ' · 🛡护盾塔保护'
+        ? ' · 🛡护盾塔(75%减伤)'
         : boss.bossPhase === 3
-          ? ' · ★终极矩阵狂暴'
+          ? ' · ★P3 终焉狂暴'
           : boss.bossPhase === 2
-            ? ' · ★二阶段狂暴'
-            : '';
+            ? ' · ★P2 阶段觉醒'
+            : ' · P1';
     bossNameEl.textContent = `${ENEMIES[boss.kind].name}${phaseTag}`;
     bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
     bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
@@ -1325,7 +1325,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.5</span>
+          <span class="brand-code">CYBER BLADE // V1.6</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2040,8 +2040,16 @@ function renderShopOverlay(): void {
       <div class="topbar shop-topbar">
         <div class="brand-block">
           <div class="brand-title" style="font-size:22px;">黑市军械库</div>
-          <span class="brand-code">WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}</span>
-          <span class="shop-wave-chip">第 ${engine.waveIndex + 1} 波告捷</span>
+          <span class="brand-code">${
+            engine.endlessMode
+              ? `ENDLESS W${String(engine.waveIndex + 1).padStart(2, '0')} // 烈度 Lv.${engine.endlessBossKills + 1} · 掉金 ${Math.round(engine.getEndlessGoldDropChance() * 100)}%`
+              : `WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}`
+          }</span>
+          <span class="shop-wave-chip">${
+            engine.endlessMode
+              ? `∞ 第 ${engine.waveIndex + 1} 层 · 烈度${engine.endlessBossKills + 1}`
+              : `第 ${engine.waveIndex + 1} 波告捷`
+          }</span>
         </div>
 
         <div class="topbar-right">
@@ -2098,7 +2106,7 @@ function renderShopOverlay(): void {
           </div>
 
           <button id="btn-next-wave" class="btn btn-primary" data-next-wave="1" style="width:100%;padding:13px 16px;font-size:15px;">
-            进入第 ${nextWaveNum} 波 ${ICONS.arrowRight(15)}
+            ${engine.endlessMode ? `进入无尽第 ${nextWaveNum} 层` : `进入第 ${nextWaveNum} 波`} ${ICONS.arrowRight(15)}
           </button>
         </div>
       </div>
@@ -2117,7 +2125,7 @@ function renderShopOverlay(): void {
           </button>
         </div>
         <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">
-          进入第 ${nextWaveNum} 波 ${ICONS.arrowRight(15)}
+          ${engine.endlessMode ? `进入无尽第 ${nextWaveNum} 层` : `进入第 ${nextWaveNum} 波`} ${ICONS.arrowRight(15)}
         </button>
       </div>
 
@@ -2253,12 +2261,19 @@ function renderBlessingOverlay(): void {
     )
     .join('');
 
+  const isBossBlessing = engine.blessingSource === 'boss';
   overlayRoot.innerHTML = `
     <div class="modal-card blessing-modal">
       <div class="modal-header">
         <div>
-          <div class="brand-title" style="font-size:22px;">星辰宝箱 · 金色祝福</div>
-          <div class="brand-code">ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项</div>
+          <div class="brand-title" style="font-size:22px;">${
+            isBossBlessing ? '首领讨伐 · 无尽升阶强化' : '星辰宝箱 · 金色祝福'
+          }</div>
+          <div class="brand-code">${
+            isBossBlessing
+              ? `BOSS DEFEATED // 已击败「${engine.lastClearedBossName || '无尽首领'}」· 装备完整保留 · 怪物烈度升至 Lv.${engine.endlessBossKills + 1}（可选 ${engine.blessingPicksRemaining} 项）`
+              : `ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项`
+          }</div>
         </div>
         ${
           canExtraAd
@@ -2481,11 +2496,11 @@ function renderOverlay(): void {
         <button id="btn-back-lobby" class="btn btn-ghost">${ICONS.home(14)} 回大厅</button>
         ${
           isWin && nextChapter
-            ? `<button id="btn-restart" class="btn btn-cyan">${ICONS.play(13)} 重玩本章</button>
+            ? `<button id="btn-continue-endless" class="btn btn-cyan">${ICONS.play(13)} 携装续战 ∞ 无尽</button>
                <button id="btn-next-chapter" class="btn btn-primary">${ICONS.play(13)} 进入下一章：${nextChapter.name} ${ICONS.arrowRight(14)}</button>`
             : isWin && !engine.endlessMode && progressStore.isEndlessUnlocked()
               ? `<button id="btn-restart" class="btn btn-cyan">${ICONS.play(13)} 重玩本章</button>
-                 <button id="btn-start-endless" class="btn btn-primary">${ICONS.play(13)} 挑战 ∞ 无尽突围 ${ICONS.arrowRight(14)}</button>`
+                 <button id="btn-continue-endless" class="btn btn-primary">${ICONS.play(13)} 携当前装备续战 ∞ 无尽 ${ICONS.arrowRight(14)}</button>`
               : `<button id="btn-restart" class="btn btn-primary">${ICONS.play(13)} 再来一局</button>`
         }
       </div>
@@ -2501,10 +2516,18 @@ function renderOverlay(): void {
     launchRunWith(engine.activeHeroId, engine.activeSkinId);
   });
 
-  document.getElementById('btn-start-endless')?.addEventListener('click', () => {
-    sound.playUiClick();
+  document.getElementById('btn-continue-endless')?.addEventListener('click', () => {
+    sound.play('merge');
     selectedEndless = true;
-    launchRunWith(engine.activeHeroId, engine.activeSkinId);
+    runRecorded = false;
+    doubledStardustThisRun = false;
+    if (engine.continueIntoEndless()) {
+      lastPhase = engine.phase;
+      showToast('★ 已保留全部装备与强化，无缝进入 ∞ 无尽突围！');
+      syncMusicMode();
+      renderOverlay();
+      syncHud();
+    }
   });
 
   document.getElementById('btn-double-stardust')?.addEventListener('click', async () => {
