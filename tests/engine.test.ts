@@ -980,4 +980,79 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       expect(eng.ultZones.some((z) => z.kind === expectedKind)).toBe(true);
     }
   });
+
+  it('fixes V1.8 audit P0/P1 issues: shadow_king Tier-2 with custom loadout, incremental run recording, revive pylon safety, auto-chest & boss enrage', () => {
+    const idleInput = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // P0 #1: 影皇灵猫在传入 customStarterWeaponIds（大厅配装）时仍正确保留开局双二阶！
+    const sk = new GameEngine(() => 0.5);
+    sk.startNewRun('shadow_king', undefined, {}, { customStarterWeaponIds: ['scythe', 'smg'], weaponMastery: {} });
+    expect(sk.weapons).toHaveLength(2);
+    expect(sk.weapons[0].tier).toBe(2);
+    expect(sk.weapons[1].tier).toBe(2);
+
+    // P0 #2: 复活 / 续战无尽增量结算绝不重复增加 runsToday 与重复发星尘
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-02');
+    const first = store.recordRunResult(100, 10, true, 30, { chapterId: 'bamboo', weaponKills: { katana: 60 } });
+    const second = store.recordRunResult(40, 14, false, 40, {
+      chapterId: 'bamboo',
+      endless: true,
+      weaponKills: { katana: 25 },
+      incremental: true,
+      stardustAlreadyAwarded: first.stardustEarned,
+      totalRunKillsForStardust: 140,
+    });
+    expect(store.getSnapshot().totalKills).toBe(140);
+    expect(store.getSnapshot().daily.runsToday).toBe(1);
+    expect(store.getWeaponMastery('katana').kills).toBe(85);
+    expect(second.stardustEarned).toBeLessThan(first.stardustEarned);
+
+    // P1 #2: 复活清红圈与旋转激光，但不误删 Boss 护盾充能塔
+    const bossEng = new GameEngine(() => 0.5);
+    bossEng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    bossEng.startWave(9);
+    const catgod = bossEng.getActiveBoss()!;
+    catgod.hp = Math.floor(catgod.maxHp * 0.68);
+    bossEng.step(0.05, idleInput);
+    const pylon = bossEng.enemies.find((e) => e.bossPylon)!;
+    pylon.x = bossEng.playerX + 80;
+    pylon.y = bossEng.playerY;
+    bossEng.hazards.push({ id: 999, x: bossEng.playerX, y: bossEng.playerY, radius: 60, delaySec: 0.5, maxDelaySec: 0.5, damage: 20, color: '#f43f5e', detonated: false });
+    bossEng.phase = 'defeat';
+    bossEng.playerHp = 0;
+    expect(bossEng.reviveWithAd()).toBe(true);
+    expect(bossEng.hasActiveBossPylon()).toBe(true);
+    expect(bossEng.hazards).toHaveLength(0);
+    expect(bossEng.rotatingLasers).toHaveLength(0);
+
+    // P1 #3: 精英最后 1 秒掉落未拾取的星辰宝箱过波自动开启三选一祝福后再进黑市
+    const chestEng = new GameEngine(() => 0.5);
+    chestEng.startNewRun('star_cat');
+    chestEng.pickups.push({ id: 777, kind: 'chest', x: 100, y: 100, value: 1, magnetized: false, lifeSec: 30 });
+    chestEng.waveTimeLeft = 0.01;
+    chestEng.step(0.05, idleInput);
+    expect(chestEng.phase).toBe('blessing');
+    expect(chestEng.blessingReturnPhase).toBe('shop');
+    chestEng.chooseBlessing(chestEng.pendingBlessings[0].id);
+    expect(chestEng.phase).toBe('shop');
+
+    // P1 #4: Boss 波倒计时归零若 Boss 仍存活，触发超时死斗狂暴
+    const enrageEng = new GameEngine(() => 0.5);
+    enrageEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    enrageEng.startWave(9);
+    const samuraiBoss = enrageEng.getActiveBoss()!;
+    const origDmg = samuraiBoss.damage;
+    enrageEng.waveTimeLeft = 0.01;
+    enrageEng.step(0.05, idleInput);
+    expect(enrageEng.bossEnraged).toBe(true);
+    expect(samuraiBoss.damage).toBeGreaterThan(origDmg);
+    expect(enrageEng.phase).toBe('combat');
+  });
 });

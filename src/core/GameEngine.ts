@@ -97,6 +97,8 @@ export class GameEngine {
   public blessingSource: 'elite' | 'boss' = 'elite';
   public endlessBossKills = 0;
   public lastClearedBossName = '';
+  public bossEnraged = false;
+  public eliteEscapedLastWave = false;
 
   public activeHeroId: HeroId = 'star_cat';
   public activeSkinId: string = HEROES.star_cat.defaultSkinId;
@@ -403,6 +405,8 @@ export class GameEngine {
     this.blessingSource = 'elite';
     this.endlessBossKills = 0;
     this.lastClearedBossName = '';
+    this.bossEnraged = false;
+    this.eliteEscapedLastWave = false;
     this.weapons = [];
     this.shopOffers = [];
     this.weaponKillsThisRun = {};
@@ -428,14 +432,15 @@ export class GameEngine {
     this.shopGoldRerollsUsed = 0;
     this.playerHp = this.stats.maxHp;
 
-    // 按当前出战英雄或玩家自定义配装装配双初始武器（Lv.5 传家宝开局即为二阶）
+    // 按当前出战英雄或玩家自定义配装装配双初始武器（同时保留英雄自带阶位如影皇灵猫开局双二阶，以及 Lv.5 传家宝二阶！）
     if (opts.customStarterWeaponIds && opts.customStarterWeaponIds.length > 0) {
-      for (const defId of opts.customStarterWeaponIds) {
+      opts.customStarterWeaponIds.forEach((defId, idx) => {
         if (WEAPONS[defId]) {
-          const tier = this.getWeaponMasteryBonuses(defId).startTier;
+          const heroBaseTier = hero.starterWeapons[idx]?.tier ?? 1;
+          const tier = Math.max(heroBaseTier, this.getWeaponMasteryBonuses(defId).startTier) as WeaponTier;
           this.addOrMergeWeapon(defId, tier, false);
         }
-      }
+      });
     } else {
       for (const sw of hero.starterWeapons) {
         const tier = Math.max(sw.tier, this.getWeaponMasteryBonuses(sw.defId).startTier) as WeaponTier;
@@ -476,6 +481,8 @@ export class GameEngine {
     this.dashCooldown = 0;
     this.eliteSpawnedThisWave = false;
     this.secondEliteSpawnedThisWave = false;
+    this.bossEnraged = false;
+    this.eliteEscapedLastWave = false;
 
     this.playerX = ARENA_W / 2;
     this.playerY = ARENA_H / 2;
@@ -884,7 +891,7 @@ export class GameEngine {
     this.playerInvincibleTimer = 2.6;
     this.phase = 'combat';
 
-    // 震飞/清除周围 260px 非 Boss 妖灵
+    // 震飞/清除周围 260px 常规妖灵（保留 Boss 与猫神护盾充能塔不被白嫖清除），并清空敌弹/红圈/旋转激光
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
@@ -893,13 +900,15 @@ export class GameEngine {
           const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
           e.knockVx = Math.cos(ang) * 420;
           e.knockVy = Math.sin(ang) * 420;
-        } else {
+        } else if (!e.bossPylon) {
           this.spawnBurstParticles(e.x, e.y, '#22d3ee', 8);
           this.enemies.splice(i, 1);
         }
       }
     }
     this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
+    this.hazards = [];
+    this.rotatingLasers = [];
     this.emitRing(this.playerX, this.playerY, '#22d3ee', 140);
     this.triggerShake(0.3, 8);
     this.onSound?.('merge');
@@ -1363,13 +1372,41 @@ export class GameEngine {
     this.updateVisualLists(dt);
 
     // 5. 波次结算判定：
-    // - Boss 波次：击败 Boss 瞬间立刻清场结算通关（无需傻等倒计时归零！）
+    // - Boss 波次：击败 Boss 瞬间立刻清场结算通关；若倒计时归零 Boss 仍存活，则触发「超时死斗狂暴」逼出胜负！
     // - 普通波次：倒计时归零过波
     this.waveTimeLeft = Math.max(0, this.waveTimeLeft - dt);
     const spec = this.getCurrentWaveSpec();
     const isBossWave = Boolean(spec.bossKind);
-    const bossAlive = isBossWave && this.enemies.some((e) => e.isBoss);
-    if (this.phase === 'combat' && ((isBossWave && !bossAlive) || (!isBossWave && this.waveTimeLeft <= 0))) {
+    const activeBoss = isBossWave ? this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null : null;
+    if (isBossWave && activeBoss && this.waveTimeLeft <= 0 && !this.bossEnraged) {
+      this.bossEnraged = true;
+      activeBoss.damage = Math.round(activeBoss.damage * 1.35);
+      activeBoss.speed = Math.round(activeBoss.speed * 1.25);
+      this.shockwaves.push({
+        x: activeBoss.x,
+        y: activeBoss.y,
+        maxRadius: 280,
+        color: '#f43f5e',
+        accentColor: '#fde047',
+        kind: 'flame_vortex',
+        life: 0.55,
+        maxLife: 0.55,
+        rotation: 0,
+      });
+      this.floatingTexts.push({
+        x: activeBoss.x,
+        y: activeBoss.y - activeBoss.radius - 26,
+        vy: -30,
+        text: '⚠️ 限时已到 · 首领死斗狂暴!',
+        color: '#fb7185',
+        crit: true,
+        life: 2.2,
+        maxLife: 2.2,
+      });
+      this.triggerShake(0.4, 10);
+      this.onSound?.('ult');
+    }
+    if (this.phase === 'combat' && ((isBossWave && !activeBoss) || (!isBossWave && this.waveTimeLeft <= 0))) {
       this.completeWave();
     }
   }
@@ -2608,14 +2645,34 @@ export class GameEngine {
         e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
       }
 
-      // 灼烧持续伤害结算（每 0.5 秒跳一次火伤）
+      // 灼烧持续伤害结算（每 0.5 秒跳一次火伤，遵循护盾减伤与 Boss 硬锁血阀）
       if (e.burnTimer && e.burnTimer > 0) {
         e.burnTimer = Math.max(0, e.burnTimer - dt);
         e.burnTickAccum = (e.burnTickAccum ?? 0) + dt;
         if (e.burnTickAccum >= 0.5) {
           e.burnTickAccum -= 0.5;
-          const tickDmg = Math.max(4, Math.round((e.burnDps ?? 10) * 0.5));
-          e.hp -= tickDmg;
+          let dotMult = 1;
+          if (e.shieldTimer && e.shieldTimer > 0) dotMult *= 0.5;
+          if (e.kind === 'boss_catgod' && this.hasActiveBossPylon()) dotMult *= 0.25;
+          if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) dotMult *= 0.15;
+          let tickDmg = Math.max(1, Math.round((e.burnDps ?? 10) * 0.5 * dotMult));
+          let nextHp = e.hp - tickDmg;
+          if (e.isBoss) {
+            if (e.bossPhase === 1) {
+              const gate2 = Math.floor(e.maxHp * 0.7);
+              if (nextHp < gate2) {
+                nextHp = gate2;
+                tickDmg = Math.max(1, e.hp - nextHp);
+              }
+            } else if (e.bossPhase === 2) {
+              const gate3 = Math.floor(e.maxHp * 0.35);
+              if (nextHp < gate3) {
+                nextHp = gate3;
+                tickDmg = Math.max(1, e.hp - nextHp);
+              }
+            }
+          }
+          e.hp = nextHp;
           this.floatingTexts.push({
             x: e.x + (this.rng() - 0.5) * 12,
             y: e.y - e.radius - 4,
@@ -3978,9 +4035,12 @@ export class GameEngine {
   }
 
   private completeWave(): void {
-    // 自动吸走场上残留金币，爽快不浪费
+    // 检查是否有未击杀的精英超时撤离，并自动吸走场上残留金币与未拾取的星辰宝箱（防止最后 1 秒击杀精英却吞宝箱！）
+    this.eliteEscapedLastWave = this.enemies.some((e) => e.isElite && !e.isBoss && e.hp > 0);
+    let hasUnpickedChest = false;
     for (const pk of this.pickups) {
       if (pk.kind === 'gold') this.gold += pk.value;
+      else if (pk.kind === 'chest') hasUnpickedChest = true;
     }
     this.pickups = [];
     this.enemies = [];
@@ -4015,6 +4075,12 @@ export class GameEngine {
       this.endlessBossKills += 1;
       this.lastClearedBossName = ENEMIES[spec.bossKind].name;
       this.openBlessingSelection('boss', 'shop');
+      return;
+    }
+
+    // 若场上残留未拾取的精英星辰宝箱，过波自动开启三选一金色祝福后再进黑市
+    if (hasUnpickedChest) {
+      this.openBlessingSelection('elite', 'shop');
       return;
     }
 

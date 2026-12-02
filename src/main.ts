@@ -223,6 +223,10 @@ let selectedChapterId: ChapterId = progressStore.getSelectedChapterId();
 let selectedEndless = false;
 let lastPhase = engine.phase;
 let runRecorded = false;
+let recordedRunCounted = false;
+let recordedKills = 0;
+let recordedStardust = 0;
+let recordedWeaponKills: Record<string, number> = {};
 let doubledStardustThisRun = false;
 let lastRunUnlocks: RunUnlockResult = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
 
@@ -364,6 +368,10 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   inspectedHeroId = finalHero;
   inspectedSkinId = finalSkin;
   runRecorded = false;
+  recordedRunCounted = false;
+  recordedKills = 0;
+  recordedStardust = 0;
+  recordedWeaponKills = {};
   doubledStardustThisRun = false;
   lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
   loadoutPickerSlot = null;
@@ -462,7 +470,13 @@ function syncHud(): void {
   waveTitle.textContent = engine.endlessMode
     ? `∞ 无尽第 ${spec.wave} 层 · 烈度 Lv.${engine.endlessBossKills + 1}`
     : `${CHAPTERS[engine.chapterId].code} W${String(spec.wave).padStart(2, '0')}/${totalW} · ${spec.title}`;
-  waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
+  if (spec.bossKind && engine.bossEnraged) {
+    waveTimer.textContent = '狂暴';
+    waveTimer.style.color = '#fb7185';
+  } else {
+    waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
+    waveTimer.style.color = '';
+  }
 
   // Boss 专属顶部大血条（展示三阶段标识与护盾减伤提示）
   const boss = engine.getActiveBoss();
@@ -754,18 +768,20 @@ function renderLobbyOverlay(): void {
     const def = WEAPONS[wid];
     const m = progressStore.getWeaponMastery(wid);
     const isHeirloom = m.level >= WEAPON_MASTERY_MAX_LEVEL;
-    const tier: WeaponTier = isHeirloom ? 2 : 1;
+    const heroBaseTier = activeHero.starterWeapons[slotIdx]?.tier ?? 1;
+    const tier: WeaponTier = Math.max(heroBaseTier, isHeirloom ? 2 : 1) as WeaponTier;
+    const isTier2 = tier >= 2;
     const elem = def.element ? ELEMENT_META[def.element] : null;
     const elemColor = elem ? elem.color : def.color;
     return `
-      <button class="flank-weapon-slot ${isHeirloom ? 'heirloom' : ''}" style="--slot-accent:${elemColor}" type="button" data-open-loadout="${slotIdx}" title="点击更换${slotIdx === 0 ? '左' : '右'}手初始武器或强化熟练度">
+      <button class="flank-weapon-slot ${isTier2 ? 'heirloom' : ''}" style="--slot-accent:${elemColor}" type="button" data-open-loadout="${slotIdx}" title="点击更换${slotIdx === 0 ? '左' : '右'}手初始武器或强化熟练度">
         <span class="flank-slot-head">
           <span class="flank-slot-tag">${slotIdx === 0 ? '左武装' : '右武装'}</span>
           ${elem ? `<span class="flank-slot-elem" style="color:${elem.color};background:${elem.bg}">${elem.short}</span>` : ''}
         </span>
         <canvas class="flank-slot-canvas" data-weapon-thumb="${wid}" data-weapon-tier="${tier}" data-w="64" data-h="44"></canvas>
         <span class="flank-slot-name" style="color:${def.color}">${def.name}</span>
-        <span class="flank-slot-lv ${isHeirloom ? 'max' : ''}">${isHeirloom ? '★ 传家宝 T2' : `熟练 Lv.${m.level}`}</span>
+        <span class="flank-slot-lv ${isTier2 ? 'max' : ''}">${isHeirloom ? '★ 传家宝 二阶' : heroBaseTier >= 2 ? '★ 专属 二阶' : `熟练 Lv.${m.level}`}</span>
         <span class="flank-slot-swap">更换 ▾</span>
       </button>
     `;
@@ -1325,7 +1341,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.7</span>
+          <span class="brand-code">CYBER BLADE // V1.8</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1788,10 +1804,15 @@ function renderShopOverlay(): void {
         const def = WEAPONS[offer.defId];
         const tier = offer.tier ?? 1;
         const tm = TIER_META[tier];
+        const mastery = engine.getWeaponMasteryBonuses(def.id);
         const willMerge =
           tier < 4 && engine.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
-        const effDmg = Math.round(def.baseDamage * tm.dmgMult * engine.stats.damageMult);
+        const effDmg = Math.round(def.baseDamage * tm.dmgMult * mastery.dmgMult * engine.stats.damageMult);
         const effCd = (def.cooldownSec * tm.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
+        const effCrit = Math.min(
+          100,
+          Math.round((def.critChance + mastery.critBonus + engine.getEffectiveCritBonus()) * 100),
+        );
 
         const elemPill = def.element
           ? `<span class="tag-pill" style="color:${ELEMENT_META[def.element].color};border-color:${ELEMENT_META[def.element].color}55;background:${ELEMENT_META[def.element].bg}">${ELEMENT_META[def.element].short}·${ELEMENT_META[def.element].label}</span>`
@@ -1841,7 +1862,7 @@ function renderShopOverlay(): void {
               <div class="weapon-stat-grid weapon-delta-full">
                 <div class="wstat-cell"><span>伤害</span><strong>${effDmg}</strong></div>
                 <div class="wstat-cell"><span>间隔</span><strong>${effCd.toFixed(2)}s</strong></div>
-                <div class="wstat-cell"><span>暴击</span><strong class="delta-pos">${Math.round((def.critChance + engine.getEffectiveCritBonus()) * 100)}%</strong></div>
+                <div class="wstat-cell"><span>暴击</span><strong class="delta-pos">${effCrit}%</strong></div>
                 <div class="wstat-cell"><span>射程</span><strong>${def.range}</strong></div>
               </div>
               <div class="shop-card-desc">${def.description}</div>
@@ -2401,6 +2422,10 @@ function renderOverlay(): void {
   }
 
   if (engine.phase === 'shop') {
+    if (engine.eliteEscapedLastWave) {
+      engine.eliteEscapedLastWave = false;
+      showToast('金冠精英已超时撤离 · 错失星辰宝箱', true);
+    }
     renderShopOverlay();
     return;
   }
@@ -2410,12 +2435,18 @@ function renderOverlay(): void {
     return;
   }
 
-  // victory or defeat
+  // victory or defeat（增量结算防复活/续战无尽双倍刷击杀与星尘）
   const isWin = engine.phase === 'victory';
   if (!runRecorded) {
     runRecorded = true;
+    const deltaKills = Math.max(0, engine.totalKills - recordedKills);
+    const deltaWeaponKills: Record<string, number> = {};
+    for (const [wid, count] of Object.entries(engine.weaponKillsThisRun)) {
+      const delta = Math.max(0, count - (recordedWeaponKills[wid] ?? 0));
+      if (delta > 0) deltaWeaponKills[wid] = delta;
+    }
     lastRunUnlocks = progressStore.recordRunResult(
-      engine.totalKills,
+      deltaKills,
       engine.waveIndex + 1,
       isWin,
       engine.maxCombo,
@@ -2423,10 +2454,17 @@ function renderOverlay(): void {
         chapterId: engine.chapterId,
         endless: engine.endlessMode,
         heroName: engine.getActiveHero().name,
-        weaponKills: engine.weaponKillsThisRun,
+        weaponKills: deltaWeaponKills,
         weaponMaxTier: engine.weaponMaxTierThisRun,
+        incremental: recordedRunCounted,
+        stardustAlreadyAwarded: recordedStardust,
+        totalRunKillsForStardust: engine.totalKills,
       },
     );
+    recordedRunCounted = true;
+    recordedKills = engine.totalKills;
+    recordedStardust += lastRunUnlocks.stardustEarned;
+    recordedWeaponKills = { ...engine.weaponKillsThisRun };
     if (engine.endlessMode) {
       tapPlatform.submitEndlessScore(engine.waveIndex + 1, engine.totalKills);
     }

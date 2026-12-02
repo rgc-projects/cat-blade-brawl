@@ -851,6 +851,10 @@ export class ProgressStore {
       heroName?: string;
       weaponKills?: Record<string, number>;
       weaponMaxTier?: Record<string, number>;
+      /** 复活/续战无尽后的增量二次结算：不再重复增加 runsToday，并扣除此前已发放的星尘 */
+      incremental?: boolean;
+      stardustAlreadyAwarded?: number;
+      totalRunKillsForStardust?: number;
     },
   ): RunUnlockResult {
     this.ensureToday();
@@ -869,12 +873,13 @@ export class ProgressStore {
     }
 
     if (runMeta?.endless) {
+      const displayKills = runMeta.totalRunKillsForStardust ?? kills;
       this.data.bestEndlessWave = Math.max(this.data.bestEndlessWave, wave);
       this.data.endlessRecords.push({
         heroName: runMeta.heroName ?? '星刃猫侠',
         chapterName: CHAPTERS[runMeta.chapterId ?? 'bamboo'].name,
         wave,
-        kills,
+        kills: displayKills,
         dateKey: this.data.daily.dateKey,
       });
       this.data.endlessRecords.sort((a, b) => b.wave - a.wave || b.kills - a.kills);
@@ -884,7 +889,9 @@ export class ProgressStore {
     this.data.daily.killsToday += kills;
     this.data.daily.bestWaveToday = Math.max(this.data.daily.bestWaveToday, wave);
     this.data.daily.bestComboToday = Math.max(this.data.daily.bestComboToday, combo);
-    this.data.daily.runsToday += 1;
+    if (!runMeta?.incremental) {
+      this.data.daily.runsToday += 1;
+    }
 
     // 战利品带出结算：本局使用的武器永久累积熟练度，达成里程碑自动升阶！
     const masteryUps: Array<{ weaponId: string; newLevel: number }> = [];
@@ -900,7 +907,7 @@ export class ProgressStore {
       const prev = this.getWeaponMastery(wid);
       const runKills = Math.max(0, Math.floor(runMeta?.weaponKills?.[wid] ?? 0));
       const runTier = Math.max(1, Math.min(4, Math.floor(runMeta?.weaponMaxTier?.[wid] ?? 1)));
-      const tierBonusKills = runTier >= 4 ? 35 : runTier >= 3 ? 15 : 0;
+      const tierBonusKills = !runMeta?.incremental ? (runTier >= 4 ? 35 : runTier >= 3 ? 15 : 0) : 0;
       const nextKills = prev.kills + runKills + tierBonusKills;
       const nextMaxTier = Math.max(prev.maxTier, runTier);
       let nextLevel = prev.level;
@@ -920,7 +927,13 @@ export class ProgressStore {
       }
     }
 
-    const stardustEarned = calculateRunStardust(kills, wave, cleared);
+    const totalDustTarget = calculateRunStardust(
+      runMeta?.totalRunKillsForStardust ?? kills,
+      wave,
+      cleared,
+    );
+    const alreadyAwarded = Math.max(0, Math.floor(runMeta?.stardustAlreadyAwarded ?? 0));
+    const stardustEarned = Math.max(0, totalDustTarget - alreadyAwarded);
     this.data.stardust += stardustEarned;
 
     const unlocks = this.syncProgressUnlocks();
