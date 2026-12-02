@@ -3785,3 +3785,332 @@ body {
     font-size: 8.5px !important;
   }
 }
+
+
+/* =========================================================
+   手机竖屏极简 4 层大厅（对标《弹壳特攻队 / 荒野乱斗》渐进披露架构）
+   ========================================================= */
+.mob-chapter-stepper,
+.mob-showcase-actions,
+.mob-drawer-backdrop {
+  display: none;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  /* 1. 单行极简顶栏（省出整整一行呼吸空间） */
+  .lobby-topbar {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: space-between !important;
+    gap: 6px !important;
+    padding-bottom: 6px !important;
+  }
+
+  .lobby-topbar .brand-title {
+    font-size: 18px !important;
+    white-space: nowrap;
+  }
+
+  .lobby-topbar .brand-code,
+  .topbar-best-wave {
+    display: none !important;
+  }
+
+  .lobby-topbar .topbar-right {
+    gap: 6px !important;
+  }
+
+  /* 2. 隐藏主屏冗余横滑条，全部收进底部抽屉/章节切换器 */
+  .lobby-stage .skin-rail-wrap,
+  .lobby-stage .lobby-right > .mob-section-label,
+  .lobby-stage .lobby-right > .roster-grid,
+  .lobby-stage .lobby-right > .chapter-strip,
+  .lobby-stage .launch-hint {
+    display: none !important;
+  }
+
+  .lobby-stage {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 10px !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+  }
+
+  /* 3. 居中章节切换器（‹ CH.03 · 赛博虚空 ›，零截断） */
+  .mob-chapter-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: linear-gradient(160deg, rgba(16, 25, 50, 0.92), rgba(9, 14, 30, 0.96));
+    border: 1.2px solid var(--ch-color, rgba(56, 189, 248, 0.45));
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+    flex-shrink: 0;
+  }
+
+  .mob-ch-arrow {
+    flex: 0 0 34px;
+    height: 34px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.32);
+    background: rgba(15, 23, 42, 0.85);
+    color: #e2e8f0;
+    font-size: 20px;
+    font-weight: 900;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .mob-ch-arrow:active {
+    transform: scale(0.92);
+    border-color: var(--ch-color, var(--cyan));
+  }
+
+  .mob-ch-center {
+    flex: 1;
+    min-width: 0;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+  }
+
+  .mob-ch-top {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .mob-ch-badge {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 800;
+    padding: 1px 6px;
+    border-radius: 4px;
+    border: 1px solid rgba(56, 189, 248, 0.4);
+    background: rgba(15, 23, 42, 0.72);
+  }
+
+  .mob-ch-title {
+    font-size: 14px;
+    font-weight: 900;
+    color: #ffffff;
+  }
+
+  .mob-ch-sub {
+    font-size: 10.5px;
+    color: #94a3b8;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* 4. 超通透 C 位角色与双武装全息舞台 */
+  .hero-showcase {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: space-between !important;
+    padding: 12px 12px !important;
+    gap: 10px !important;
+  }
+
+  .showcase-pedestal {
+    flex: 1 1 auto !important;
+    min-height: 196px !important;
+    padding: 10px 8px !important;
+  }
+
+  .showcase-canvas {
+    max-width: 172px !important;
+  }
+
+  .flank-weapon-slot {
+    flex: 0 0 84px !important;
+    padding: 7px 5px !important;
+    gap: 3px !important;
+  }
+
+  .flank-slot-canvas {
+    width: 58px !important;
+    height: 40px !important;
+  }
+
+  .flank-slot-swap {
+    display: block !important;
+    font-size: 8.5px;
+  }
+
+  /* 5. 双快捷抽屉按钮：换英雄 / 换涂装 */
+  .mob-showcase-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+
+  .mob-quick-btn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    padding: 8px 11px;
+    border-radius: 8px;
+    background: linear-gradient(160deg, rgba(20, 32, 62, 0.92), rgba(11, 17, 36, 0.96));
+    border: 1px solid rgba(56, 189, 248, 0.34);
+    cursor: pointer;
+    font-family: inherit;
+    color: #f8fafc;
+    text-align: left;
+    transition: border-color 0.14s ease, transform 0.1s ease;
+  }
+
+  .mob-quick-btn:active {
+    transform: scale(0.97);
+    border-color: var(--gold);
+  }
+
+  .mob-quick-tag {
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #94a3b8;
+  }
+
+  .mob-quick-val {
+    font-size: 12.5px;
+    font-weight: 900;
+    color: #e2e8f0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* 6. 黄金拇指区大按钮 */
+  .lobby-right {
+    flex: 0 0 auto !important;
+    gap: 0 !important;
+  }
+
+  .lobby-right .launch-dock {
+    padding: 0 !important;
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .lobby-right .launch-dock .btn-row {
+    width: 100%;
+  }
+
+  .lobby-right .launch-dock .btn-row .btn {
+    flex: 1;
+    padding: 13px 16px !important;
+    font-size: 16px !important;
+    letter-spacing: 1px;
+  }
+
+  /* 7. 底部弹出抽屉（选英雄 2×3 整齐网格 / 选涂装 3 列大图） */
+  .mob-drawer-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(4, 7, 18, 0.78);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    padding: 12px 10px calc(var(--safe-bottom) + 12px);
+  }
+
+  .mob-drawer-sheet {
+    width: 100%;
+    max-width: 440px;
+    max-height: 78vh;
+    overflow-y: auto;
+    border-radius: 14px;
+    padding: 14px 12px !important;
+    gap: 12px !important;
+    animation: drawerSlideUp 0.18s ease-out;
+  }
+
+  @keyframes drawerSlideUp {
+    from {
+      transform: translateY(26px);
+      opacity: 0.4;
+    }
+    to {
+      transform: translateY(0);
+      opacity: 1;
+    }
+  }
+
+  .mob-drawer-hero-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .mob-drawer-hero-card,
+  .mob-drawer-skin-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    padding: 9px 6px;
+    border-radius: 10px;
+    background: linear-gradient(170deg, rgba(16, 25, 50, 0.94), rgba(10, 14, 28, 0.97));
+    border: 1.5px solid rgba(148, 163, 184, 0.25);
+    cursor: pointer;
+    font-family: inherit;
+    color: #f8fafc;
+  }
+
+  .mob-drawer-hero-card.selected,
+  .mob-drawer-skin-card.selected {
+    border-color: #fbbf24;
+    box-shadow: 0 0 16px rgba(251, 191, 36, 0.28);
+  }
+
+  .mob-drawer-hero-card.locked,
+  .mob-drawer-skin-card.locked {
+    opacity: 0.72;
+  }
+
+  .mob-drawer-hero-name {
+    font-size: 13px;
+    font-weight: 900;
+    color: #ffffff;
+  }
+
+  .mob-drawer-hero-skill {
+    font-size: 10px;
+    font-weight: 700;
+    color: #fef08a;
+    background: rgba(251, 191, 36, 0.12);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+
+  .mob-drawer-hero-state {
+    font-size: 10px;
+    font-weight: 800;
+  }
+
+  .mob-drawer-skin-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+}

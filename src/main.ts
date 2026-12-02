@@ -211,6 +211,7 @@ let codexSubTab: CodexSubTab = 'weapons';
 let settingsOpen = false;
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
+let mobileDrawer: 'heroes' | 'skins' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
 let confirmResetPending = false;
@@ -364,6 +365,7 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   doubledStardustThisRun = false;
   lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
   loadoutPickerSlot = null;
+  mobileDrawer = null;
 
   engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels(), {
     chapterId: selectedChapterId,
@@ -592,6 +594,7 @@ function renderLobbyOverlay(): void {
   const skinUnlocked = progressStore.isSkinUnlocked(inspectedSkinId);
   const skinInfo = progressStore.getSkinUnlockInfo(inspectedSkinId);
   const unclaimedCount = progressStore.getUnclaimedQuestCount();
+  const upgradeableTalentCount = TALENT_LIST.filter((td) => progressStore.canUpgradeTalent(td.id)).length;
   const remainingTrials = progressStore.getRemainingHeroTrials();
 
   const heroLoadout = progressStore.getHeroLoadout(inspectedHeroId);
@@ -601,6 +604,39 @@ function renderLobbyOverlay(): void {
   engine.setPreviewHero(inspectedHeroId, inspectedSkinId, heroLoadout, masteryMap);
 
   const endlessUnlocked = progressStore.isEndlessUnlocked();
+  const curChapter = CHAPTERS[selectedChapterId];
+  const modeOptions: Array<{ key: ChapterId | 'endless'; unlocked: boolean; lockMsg: string }> = [
+    ...CHAPTER_LIST.map((ch) => ({
+      key: ch.id as ChapterId | 'endless',
+      unlocked: progressStore.isChapterUnlocked(ch.id),
+      lockMsg: `${ch.code} ${ch.name}：${ch.unlockLabel}`,
+    })),
+    {
+      key: 'endless',
+      unlocked: endlessUnlocked,
+      lockMsg: '∞ 无尽突围：任意通关第 1 章后解锁',
+    },
+  ];
+  const curModeIdx = selectedEndless
+    ? modeOptions.length - 1
+    : Math.max(0, modeOptions.findIndex((m) => m.key === selectedChapterId));
+  const mobStepperAccent = selectedEndless ? '#fbbf24' : curChapter.accentColor;
+  const mobChapterStepperHtml = `
+    <div class="mob-chapter-stepper" style="--ch-color:${mobStepperAccent}">
+      <button id="btn-mob-ch-prev" class="mob-ch-arrow" type="button" aria-label="上一关">‹</button>
+      <div class="mob-ch-center">
+        <div class="mob-ch-top">
+          <span class="mob-ch-badge" style="color:${mobStepperAccent};border-color:${mobStepperAccent}55">
+            ${selectedEndless ? 'ENDLESS · ∞' : `${curChapter.code} · ${curChapter.difficultyLabel} ${curChapter.difficultyStars}`}
+          </span>
+          <span class="mob-ch-title">${selectedEndless ? '无尽突围' : curChapter.name}</span>
+        </div>
+        <div class="mob-ch-sub">${selectedEndless ? `最高纪录第 ${snap.bestEndlessWave} 波 · 冲榜挑战` : curChapter.subtitle}</div>
+      </div>
+      <button id="btn-mob-ch-next" class="mob-ch-arrow" type="button" aria-label="下一关">›</button>
+    </div>
+  `;
+
   const chapterStripHtml = `
     <div class="chapter-strip">
       ${CHAPTER_LIST.map((ch) => {
@@ -846,6 +882,7 @@ function renderLobbyOverlay(): void {
     lobbyTab === 'heroes'
       ? `
         <div class="lobby-stage">
+          ${mobChapterStepperHtml}
           <div class="hero-showcase">
             <div class="showcase-top">
               <div class="showcase-title-col">
@@ -872,6 +909,17 @@ function renderLobbyOverlay(): void {
                 <span class="skill-spot-cd">CD ${activeHero.skill.cooldownSec}s</span>
               </div>
               <div class="skill-spot-desc">${activeHero.skill.description}</div>
+            </div>
+
+            <div class="mob-showcase-actions">
+              <button id="btn-open-hero-drawer" class="mob-quick-btn" type="button">
+                <span class="mob-quick-tag">切换英雄</span>
+                <strong class="mob-quick-val">${activeHero.name} (${HERO_LIST.length}) ▾</strong>
+              </button>
+              <button id="btn-open-skin-drawer" class="mob-quick-btn" type="button">
+                <span class="mob-quick-tag">切换涂装</span>
+                <strong class="mob-quick-val" style="color:${activeSkin.palette.skillPrimary}">${activeSkin.name} (${skins.length}) ▾</strong>
+              </button>
             </div>
 
             <div class="skin-rail-wrap">
@@ -1044,6 +1092,68 @@ function renderLobbyOverlay(): void {
         })()
       : '';
 
+  const mobDrawerHtml =
+    mobileDrawer === 'heroes'
+      ? `
+        <div class="mob-drawer-backdrop" id="mob-drawer-backdrop">
+          <div class="modal-card mob-drawer-sheet">
+            <div class="modal-header">
+              <div>
+                <div class="brand-title" style="font-size:18px;">选择出战英雄</div>
+                <div class="brand-code">共 ${HERO_LIST.length} 位英雄 · 点击即切换展示与出战</div>
+              </div>
+              <button id="btn-close-mob-drawer" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+            </div>
+            <div class="mob-drawer-hero-grid">
+              ${HERO_LIST.map((hero) => {
+                const unlocked = progressStore.isHeroUnlocked(hero.id);
+                const info = progressStore.getHeroUnlockInfo(hero.id);
+                const isSel = hero.id === inspectedHeroId;
+                return `
+                  <button class="mob-drawer-hero-card ${isSel ? 'selected' : ''} ${unlocked ? '' : 'locked'}" type="button" data-drawer-hero="${hero.id}">
+                    <canvas data-portrait-hero="${hero.id}" data-portrait-skin="${hero.defaultSkinId}" data-portrait-scale="0.92" data-w="64" data-h="60"></canvas>
+                    <div class="mob-drawer-hero-name">${hero.name}</div>
+                    <div class="mob-drawer-hero-skill">${hero.skill.name}</div>
+                    <div class="mob-drawer-hero-state" style="color:${unlocked ? '#34d399' : '#fbbf24'}">${unlocked ? (isSel ? '✓ 当前出战' : hero.statBadges[0] ?? '已拥有') : info.statusText}</div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      `
+      : mobileDrawer === 'skins'
+        ? `
+          <div class="mob-drawer-backdrop" id="mob-drawer-backdrop">
+            <div class="modal-card mob-drawer-sheet">
+              <div class="modal-header">
+                <div>
+                  <div class="brand-title" style="font-size:18px;">${activeHero.name} · 涂装皮肤</div>
+                  <div class="brand-code">切换皮肤仅改变角色外观，不影响武器配装</div>
+                </div>
+                <button id="btn-close-mob-drawer" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+              </div>
+              <div class="mob-drawer-skin-grid">
+                ${skins
+                  .map((skin) => {
+                    const sUnlocked = progressStore.isSkinUnlocked(skin.id);
+                    const sInfo = progressStore.getSkinUnlockInfo(skin.id);
+                    const isSel = skin.id === inspectedSkinId;
+                    return `
+                      <button class="mob-drawer-skin-card ${isSel ? 'selected' : ''} ${sUnlocked ? '' : 'locked'}" type="button" data-drawer-skin="${skin.id}">
+                        <canvas data-portrait-hero="${skin.heroId}" data-portrait-skin="${skin.id}" data-portrait-scale="1.05" data-w="80" data-h="74"></canvas>
+                        <div class="mob-drawer-hero-name">${skin.name}</div>
+                        <div class="mob-drawer-hero-state" style="color:${sUnlocked ? '#34d399' : '#fbbf24'}">${sUnlocked ? (isSel ? '✓ 已穿戴' : '点击穿戴') : sInfo.statusText}</div>
+                      </button>
+                    `;
+                  })
+                  .join('')}
+              </div>
+            </div>
+          </div>
+        `
+        : '';
+
   const legalModalHtml = legalModal
     ? `
       <div class="modal-backdrop" style="z-index:50;">
@@ -1072,7 +1182,9 @@ function renderLobbyOverlay(): void {
 
         <div class="nav-tabs lobby-nav-desktop">
           <button class="nav-tab ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(14)} 英雄出战</button>
-          <button class="nav-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(14)} 星魂天赋</button>
+          <button class="nav-tab ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">
+            ${ICONS.stardust(14)} 星魂天赋${upgradeableTalentCount > 0 ? `<span class="tab-dot">${upgradeableTalentCount}</span>` : ''}
+          </button>
           <button class="nav-tab ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
             ${ICONS.scroll(14)} 悬赏榜单${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
           </button>
@@ -1081,7 +1193,7 @@ function renderLobbyOverlay(): void {
 
         <div class="topbar-right">
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
-          <span class="pill gold-pill">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
+          <span class="pill gold-pill topbar-best-wave">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
           <button id="btn-cadpa-badge" class="cadpa-badge" type="button" title="CADPA 适龄提示 12+">12+</button>
           <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置与合规">${ICONS.settings(14)}</button>
         </div>
@@ -1093,13 +1205,16 @@ function renderLobbyOverlay(): void {
 
       <nav class="mobile-bottom-nav" aria-label="主导航">
         <button class="mob-nav-btn ${lobbyTab === 'heroes' ? 'active' : ''}" type="button" data-lobby-tab="heroes">${ICONS.tagBlade(16)}<span>出战</span></button>
-        <button class="mob-nav-btn ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">${ICONS.stardust(16)}<span>天赋</span></button>
+        <button class="mob-nav-btn ${lobbyTab === 'talents' ? 'active' : ''}" type="button" data-lobby-tab="talents">
+          ${ICONS.stardust(16)}<span>天赋</span>${upgradeableTalentCount > 0 ? `<span class="tab-dot">${upgradeableTalentCount}</span>` : ''}
+        </button>
         <button class="mob-nav-btn ${lobbyTab === 'quests' ? 'active' : ''}" type="button" data-lobby-tab="quests">
           ${ICONS.scroll(16)}<span>悬赏</span>${unclaimedCount > 0 ? `<span class="tab-dot">${unclaimedCount}</span>` : ''}
         </button>
         <button class="mob-nav-btn ${lobbyTab === 'codex' ? 'active' : ''}" type="button" data-lobby-tab="codex">${ICONS.book(16)}<span>图鉴</span></button>
       </nav>
 
+      ${mobDrawerHtml}
       ${settingsModalHtml}
       ${loadoutModalHtml}
       ${legalModalHtml}
@@ -1128,6 +1243,78 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       loadoutPickerSlot = Number(btn.dataset.openLoadout) === 1 ? 1 : 0;
+      mobileDrawer = null;
+      renderLobbyOverlay();
+    });
+  });
+
+  const stepMobileChapter = (delta: -1 | 1): void => {
+    const nextIdx = (curModeIdx + delta + modeOptions.length) % modeOptions.length;
+    const target = modeOptions[nextIdx];
+    if (!target.unlocked) {
+      sound.playUiClick();
+      showToast(target.lockMsg, true);
+      return;
+    }
+    sound.playUiClick();
+    if (target.key === 'endless') {
+      selectedEndless = true;
+    } else {
+      progressStore.selectChapter(target.key);
+      selectedChapterId = target.key;
+      selectedEndless = false;
+    }
+    renderLobbyOverlay();
+  };
+
+  document.getElementById('btn-mob-ch-prev')?.addEventListener('click', () => stepMobileChapter(-1));
+  document.getElementById('btn-mob-ch-next')?.addEventListener('click', () => stepMobileChapter(1));
+
+  document.getElementById('btn-open-hero-drawer')?.addEventListener('click', () => {
+    sound.playUiClick();
+    mobileDrawer = 'heroes';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-skin-drawer')?.addEventListener('click', () => {
+    sound.playUiClick();
+    mobileDrawer = 'skins';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-mob-drawer')?.addEventListener('click', () => {
+    sound.playUiClick();
+    mobileDrawer = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('mob-drawer-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      mobileDrawer = null;
+      renderLobbyOverlay();
+    }
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-drawer-hero]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      const hid = btn.dataset.drawerHero as HeroId;
+      inspectedHeroId = hid;
+      inspectedSkinId = progressStore.getSelectedSkinId(hid);
+      if (progressStore.isHeroUnlocked(hid)) progressStore.selectHero(hid);
+      mobileDrawer = null;
+      renderLobbyOverlay();
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-drawer-skin]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      const sid = btn.dataset.drawerSkin!;
+      inspectedSkinId = sid;
+      if (progressStore.isSkinUnlocked(sid)) progressStore.selectSkin(inspectedHeroId, sid);
+      mobileDrawer = null;
       renderLobbyOverlay();
     });
   });
@@ -1288,6 +1475,7 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       lobbyTab = btn.dataset.lobbyTab as LobbyTab;
+      mobileDrawer = null;
       renderLobbyOverlay();
     });
   });
