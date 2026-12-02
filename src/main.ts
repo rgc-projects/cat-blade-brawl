@@ -253,6 +253,16 @@ function syncTopHudButtons(): void {
 syncTopHudButtons();
 
 function syncMusicMode(): void {
+  const activeTheme =
+    engine.phase === 'menu'
+      ? selectedEndless
+        ? 'endless'
+        : selectedChapterId
+      : engine.endlessMode
+        ? 'endless'
+        : engine.chapterId;
+  sound.setMusicTheme(activeTheme);
+
   if (engine.phase === 'combat') {
     if (engine.paused) {
       sound.setMusicMode('silent');
@@ -770,6 +780,7 @@ function renderLobbyOverlay(): void {
 
   engine.chapterId = selectedChapterId;
   engine.setPreviewHero(inspectedHeroId, inspectedSkinId, heroLoadout, masteryMap);
+  syncMusicMode();
 
   const endlessUnlocked = progressStore.isEndlessUnlocked();
   const curChapter = CHAPTERS[selectedChapterId];
@@ -1594,7 +1605,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.18</span>
+          <span class="brand-code">CYBER BLADE // V1.19</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">

@@ -1559,4 +1559,40 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     store.setTargetFps(60);
     expect(new ProgressStore(backend, () => '2026-12-03').getTargetFps()).toBe(60);
   });
+
+  it('switches V1.19 distinct soundtracks across all 4 map themes (bamboo/shrine/void/endless) & 3 Boss phases', () => {
+    const sfx = new SoundEngine();
+    const combatBpms = new Set<number>();
+    const bossBpms = new Set<number>();
+
+    for (const theme of ['bamboo', 'shrine', 'void', 'endless'] as const) {
+      sfx.setMusicTheme(theme);
+      expect(sfx.getMusicTheme()).toBe(theme);
+
+      sfx.setMusicMode('menu');
+      const menuBpm = sfx.getCurrentBpm();
+      expect(menuBpm).toBeGreaterThanOrEqual(90);
+
+      sfx.setMusicMode('combat');
+      const combatBpm = sfx.getCurrentBpm();
+      expect(combatBpm).toBeGreaterThan(menuBpm);
+      combatBpms.add(combatBpm);
+
+      sfx.setMusicMode('boss');
+      sfx.setBossPhase(1);
+      const p1 = sfx.getCurrentBpm();
+      sfx.setBossPhase(2);
+      const p2 = sfx.getCurrentBpm();
+      sfx.setBossPhase(3);
+      const p3 = sfx.getCurrentBpm();
+      expect(p1).toBeGreaterThan(combatBpm);
+      expect(p2).toBeGreaterThan(p1);
+      expect(p3).toBeGreaterThan(p2);
+      bossBpms.add(p1);
+    }
+
+    // 四张地图均具备各自独立的战斗与 Boss 速度曲线
+    expect(combatBpms.size).toBe(4);
+    expect(bossBpms.size).toBe(4);
+  });
 });
