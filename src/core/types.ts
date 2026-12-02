@@ -210,6 +210,13 @@ export interface EquippedWeapon {
   damageDealt: number;
   /** 累计开火次数（用于 6 枪械齐射计数） */
   shotsFired: number;
+  /** 持续激光武器专属状态（聚能激光柱：平滑扫射光束 + 错峰周期跳伤） */
+  laserActiveTimer?: number;
+  laserMaxDuration?: number;
+  laserTickTimer?: number;
+  laserBeamCount?: number;
+  laserBeamAngle?: number;
+  laserBeamLen?: number;
 }
 
 export interface ItemDef {

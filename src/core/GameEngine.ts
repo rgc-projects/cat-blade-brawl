@@ -520,6 +520,8 @@ export class GameEngine {
       w.offsetAlongAim = 0;
       w.recoilVel = 0;
       w.angleHistory = [];
+      w.laserActiveTimer = 0;
+      w.laserTickTimer = 0;
     }
 
     // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏
@@ -929,8 +931,20 @@ export class GameEngine {
    * - 雷霆机甲猫：🌩️ 电磁震荡（250px 超大电磁震荡击退 + 清除周围敌弹 + 短暂护盾）
    * - 影皇灵猫：🌌 影阵双斩（虚空瞬步 + 起点与终点双点引爆紫金影阵）
    */
+  /** 返回当前持续型大招剩余生效时间（若处于生效中则暂停技能 CD 倒计时） */
+  public getActiveUltRemaining(): { life: number; maxLife: number } | null {
+    let best: { life: number; maxLife: number } | null = null;
+    for (let i = 0; i < this.ultZones.length; i++) {
+      const z = this.ultZones[i];
+      if (z.life > 0 && (!best || z.life > best.life)) {
+        best = { life: z.life, maxLife: z.maxLife };
+      }
+    }
+    return best;
+  }
+
   public triggerDashSlash(input: InputState): boolean {
-    if (this.phase !== 'combat' || this.dashCooldown > 0) return false;
+    if (this.phase !== 'combat' || this.dashCooldown > 0 || this.ultZones.length > 0) return false;
 
     const hero = this.getActiveHero();
     const skin = this.getActiveSkin();
@@ -1338,7 +1352,10 @@ export class GameEngine {
       return;
     }
 
-    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    // 持续型大招生效期间锁定 CD（结束后才开始倒计时），彻底避免高冷却缩减堆出无缝永动机
+    if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+      this.dashCooldown = Math.max(0, this.dashCooldown - dt);
+    }
     if (this.playerInvincibleTimer > 0) this.playerInvincibleTimer = Math.max(0, this.playerInvincibleTimer - dt);
     if (this.playerHurtFlash > 0) this.playerHurtFlash = Math.max(0, this.playerHurtFlash - dt);
     if (this.playerDashTimer > 0) this.playerDashTimer = Math.max(0, this.playerDashTimer - dt);
@@ -2032,6 +2049,11 @@ export class GameEngine {
         desiredAngle = Math.atan2(this.playerVy, this.playerVx);
       }
 
+      if (def.id === 'laser_prism' && (w.laserActiveTimer ?? 0) > 0) {
+        this.stepContinuousLaser(w, def, tierMeta.dmgMult, tierMeta.cdMult, desiredAngle, dt);
+        continue;
+      }
+
       if (w.animState === 'idle') {
         w.aimAngle = lerpAngle(w.aimAngle, desiredAngle, Math.min(1, 14 * dt));
         w.renderAngle = w.aimAngle;
@@ -2053,7 +2075,7 @@ export class GameEngine {
         w.aimAngle = w.attackTargetAngle;
 
         if (def.style === 'ranged') {
-          this.fireRangedWeapon(w, def, tierMeta.dmgMult);
+          this.fireRangedWeapon(w, def, tierMeta.dmgMult, i);
         } else {
           // 启动 3 阶段近战挥砍/突刺状态机
           w.animState = 'anticipation';
@@ -2326,10 +2348,111 @@ export class GameEngine {
     }
   }
 
+  /** 推进持续扫射型激光炮（聚能激光柱）：平滑追踪目标 + 周期低尖峰伤害结算 */
+  private stepContinuousLaser(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+    tierCdMult: number,
+    desiredAngle: number,
+    dt: number,
+  ): void {
+    const beamAngle = lerpAngle(w.laserBeamAngle ?? w.aimAngle, desiredAngle, Math.min(1, 5.2 * dt));
+    w.laserBeamAngle = beamAngle;
+    w.aimAngle = beamAngle;
+    w.renderAngle = beamAngle;
+    w.offsetAlongAim = -2.4;
+    w.muzzleFlashTimer = 0.06;
+
+    const atkSpeedMult = this.getEffectiveAttackSpeedMult(true);
+    const tickInterval = Math.max(0.11, 0.2 / atkSpeedMult);
+    w.laserActiveTimer = Math.max(0, (w.laserActiveTimer ?? 0) - dt);
+    w.laserTickTimer = (w.laserTickTimer ?? 0) - dt;
+
+    if (w.laserTickTimer <= 0) {
+      w.laserTickTimer += tickInterval;
+      this.applyContinuousLaserTick(w, def, tierDmgMult);
+    }
+
+    if (w.laserActiveTimer <= 0) {
+      w.laserActiveTimer = 0;
+      w.laserTickTimer = 0;
+      const effectiveCd = (def.cooldownSec * tierCdMult) / atkSpeedMult;
+      w.cooldownTimer = Math.max(0.28, effectiveCd);
+    }
+  }
+
+  /** 执行持续激光的单次周期穿透判定（同跳多束叠加去重 +25%，按持续光束权重平滑触发元素/雷链） */
+  private applyContinuousLaserTick(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+  ): void {
+    const beamCount = w.laserBeamCount ?? (w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1);
+    const beamLen = w.laserBeamLen ?? def.range * 1.15;
+    const baseAngle = w.laserBeamAngle ?? w.aimAngle;
+    const muzzleX = w.mountX + Math.cos(baseAngle) * (def.visualLength + 4);
+    const muzzleY = w.mountY + Math.sin(baseAngle) * (def.visualLength + 4);
+
+    const mastery = this.getWeaponMasteryBonuses(def.id);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult;
+    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
+
+    const hitCounts = new Map<number, { enemy: EnemyEntity; hits: number }>();
+    for (let b = 0; b < beamCount; b++) {
+      const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
+      const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
+      const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
+      const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
+      const vx = endX - muzzleX;
+      const vy = endY - muzzleY;
+      const lenSq = vx * vx + vy * vy || 1;
+      for (let ei = 0; ei < this.enemies.length; ei++) {
+        const e = this.enemies[ei];
+        if (e.hp <= 0) continue;
+        const t = Math.max(0, Math.min(1, ((e.x - muzzleX) * vx + (e.y - muzzleY) * vy) / lenSq));
+        const dx = e.x - (muzzleX + t * vx);
+        const dy = e.y - (muzzleY + t * vy);
+        const hitR = e.radius + 14;
+        if (dx * dx + dy * dy <= hitR * hitR) {
+          const prev = hitCounts.get(e.id);
+          if (prev) prev.hits += 1;
+          else hitCounts.set(e.id, { enemy: e, hits: 1 });
+        }
+      }
+    }
+
+    let particleHits = 0;
+    for (const { enemy: e, hits } of hitCounts.values()) {
+      if (e.hp <= 0) continue;
+      const isCrit = this.rng() < critChance;
+      const overlapMult = 1 + (hits - 1) * 0.25;
+      const dmg = Math.max(1, Math.round(rawDmg * overlapMult * (isCrit ? 2 : 1)));
+      // 持续高频跳伤按 55% 权重触发雷链/元素附着，保持电浆灼烧爽感同时防止每 0.2s 爆池
+      const allowProc = this.rng() < 0.55;
+      this.damageEnemy(
+        e,
+        dmg,
+        isCrit,
+        muzzleX,
+        muzzleY,
+        def.knockback * 0.32,
+        w.uid,
+        allowProc,
+        allowProc ? def.element : undefined,
+      );
+      if (particleHits < 4) {
+        particleHits += 1;
+        this.spawnBurstParticles(e.x, e.y, def.accentColor, 2);
+      }
+    }
+  }
+
   private fireRangedWeapon(
     w: EquippedWeapon,
     def: (typeof WEAPONS)[string],
     tierDmgMult: number,
+    slotIdx = 0,
   ): void {
     w.shotsFired += 1;
     const gunLv = this.getSynergyLevel('gun');
@@ -2370,60 +2493,26 @@ export class GameEngine {
     const muzzleX = w.mountX + Math.cos(w.attackTargetAngle) * (def.visualLength + 4);
     const muzzleY = w.mountY + Math.sin(w.attackTargetAngle) * (def.visualLength + 4);
 
-    // 棱镜激光炮专属：瞬发贯穿全射程的霓虹激光光柱（T3 双束交叉 / T4 三束扇形天基激光网）
-    // 性能优化：同一次发射的多束激光对同一敌人去重（重叠命中额外 +25% 伤害），杜绝同帧 3× 连锁雷电/超载爆炸！
+    // 聚能激光柱专属：持续 1.25 秒平滑扫射死光（多把激光错峰跳伤，彻底消除单帧 50 怪瞬爆卡顿尖峰！）
     if (def.id === 'laser_prism') {
       const tierBeams = w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1;
       const beamCount = Math.min(4, tierBeams + (salvoMult > 1 ? 1 : 0));
-      const beamLen = def.range * 1.15;
-      const hitCounts = new Map<number, { enemy: EnemyEntity; hits: number }>();
-      for (let b = 0; b < beamCount; b++) {
-        const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
-        const ang = w.attackTargetAngle + frac * (beamCount === 2 ? 0.16 : 0.3);
-        const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
-        const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
-        this.pushBeam({
-          x1: muzzleX,
-          y1: muzzleY,
-          x2: endX,
-          y2: endY,
-          color: def.color,
-          coreColor: '#ffffff',
-          width: 11 + w.tier * 2,
-          life: 0.2,
-          maxLife: 0.2,
-        });
-        const vx = endX - muzzleX;
-        const vy = endY - muzzleY;
-        const lenSq = vx * vx + vy * vy || 1;
-        for (const e of this.enemies) {
-          if (e.hp <= 0) continue;
-          const t = Math.max(0, Math.min(1, ((e.x - muzzleX) * vx + (e.y - muzzleY) * vy) / lenSq));
-          const px = muzzleX + t * vx;
-          const py = muzzleY + t * vy;
-          if (Math.hypot(e.x - px, e.y - py) <= e.radius + 14) {
-            const prev = hitCounts.get(e.id);
-            if (prev) prev.hits += 1;
-            else hitCounts.set(e.id, { enemy: e, hits: 1 });
-          }
-        }
+      w.laserMaxDuration = 1.25;
+      w.laserActiveTimer = 1.25;
+      w.laserBeamCount = beamCount;
+      w.laserBeamAngle = w.attackTargetAngle;
+      w.laserBeamLen = def.range * 1.15;
+      // 多把激光错开结算相位（槽位 0 立即点火跳伤，其余槽位依次错开 45ms），避免同帧扎堆结算
+      w.laserTickTimer = (slotIdx % 4) * 0.045;
+      w.renderAngle = w.attackTargetAngle;
+      w.offsetAlongAim = -2.5;
+      w.muzzleFlashTimer = 0.08;
+      if (slotIdx % 4 === 0) {
+        this.applyContinuousLaserTick(w, def, tierDmgMult);
+        const atkSpeedMult = this.getEffectiveAttackSpeedMult(true);
+        w.laserTickTimer = Math.max(0.11, 0.2 / atkSpeedMult);
       }
-      let particleHits = 0;
-      for (const { enemy: e, hits } of hitCounts.values()) {
-        if (e.hp <= 0) continue;
-        const isCrit = this.rng() < critChance;
-        const overlapMult = 1 + (hits - 1) * 0.25;
-        const dmg = Math.round(rawDmg * overlapMult * (isCrit ? 2 : 1));
-        this.damageEnemy(e, dmg, isCrit, muzzleX, muzzleY, def.knockback, w.uid, true, def.element);
-        if (particleHits < 8) {
-          particleHits += 1;
-          this.spawnBurstParticles(e.x, e.y, def.accentColor, 3);
-        }
-      }
-      w.recoilVel = -210;
-      w.offsetAlongAim = -4;
-      w.muzzleFlashTimer = 0.1;
-      this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, 5);
+      this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, 4);
       this.onSound?.('shoot');
       return;
     }
@@ -3678,7 +3767,9 @@ export class GameEngine {
     this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 5 : 3);
     if (crit) {
       // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧（hitstop 仅保留给大招与首领转场），改用受击闪白+压缩保持 60fps 丝滑！
-      if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+      if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+        this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+      }
       this.onSound?.('crit');
       // 金色祝福「烈焰爆裂」：暴击引爆范围炎爆
       if (this.stats.burnOnCrit && allowThunderProc) {
@@ -3916,8 +4007,10 @@ export class GameEngine {
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-    // 每次击杀小幅缩减大招冷却 0.025s（保持大招节奏感，不至于无限连放）
-    if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+    // 每次击杀小幅缩减大招冷却 0.025s（仅在冷却真空期生效，大招持续期间不自己刷自己）
+    if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+      this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+    }
     // 记录武器击杀数，结算时永久累积武器熟练度
     if (e.lastHitWeaponDefId) {
       this.weaponKillsThisRun[e.lastHitWeaponDefId] = (this.weaponKillsThisRun[e.lastHitWeaponDefId] ?? 0) + 1;

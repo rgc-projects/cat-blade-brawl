@@ -612,7 +612,7 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     expect(engine.enemies.length).toBeGreaterThanOrEqual(12);
   });
 
-  it('fires instant piercing neon beam for laser_prism and awards 2x magnetized gold on Ult kill', () => {
+  it('fires continuous sweeping neon beam for laser_prism and awards magnetized gold on Ult kill', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, {
       customStarterWeaponIds: ['laser_prism', 'wand'],
@@ -624,7 +624,8 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     e2.hp = 500;
     for (const w of engine.weapons) w.cooldownTimer = 0;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
-    expect(engine.beams.length).toBeGreaterThanOrEqual(1);
+    const laserWeapon = engine.weapons.find((w) => w.defId === 'laser_prism')!;
+    expect(laserWeapon.laserActiveTimer ?? 0).toBeGreaterThan(1.0);
     expect(e1.hp).toBeLessThan(500);
     expect(e2.hp).toBeLessThan(500);
 
@@ -738,8 +739,9 @@ describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evoluti
     dummy.hp = 5000;
     engine.weapons[0].cooldownTimer = 0;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
-    // T4 聚能激光柱应同时发射 3 束扇形天基激光
-    expect(engine.beams.length).toBeGreaterThanOrEqual(3);
+    // T4 聚能激光柱应同时开启 3 束持续扇形星穹死光
+    expect(engine.weapons[0].laserActiveTimer ?? 0).toBeGreaterThan(1.0);
+    expect(engine.weapons[0].laserBeamCount ?? 0).toBeGreaterThanOrEqual(3);
 
     // 虚空瞬影刺客进入隐身蓄力并设置闪现落点
     const ass = engine.spawnEnemyAt('assassin', engine.playerX + 180, engine.playerY);
@@ -939,10 +941,10 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(starEngine.playerX).toBeGreaterThan(startX + 120);
     expect(starEngine.dashCooldown).toBeCloseTo(7.5, 1);
 
-    // 2. 雷霆机甲猫：CD 全员最长（13.5s），召唤持续 5.2s 天雷劫域不断从天劈雷！
+    // 2. 雷霆机甲猫：CD 全员最长（结束后 9.5s，含 5.2s 持续总周期 14.7s），召唤持续 5.2s 天雷劫域不断从天劈雷！
     const mechaEngine = new GameEngine(() => 0.4);
     mechaEngine.startNewRun('mecha_cat');
-    expect(mechaEngine.getEffectiveSkillCooldown()).toBeCloseTo(13.5, 1);
+    expect(mechaEngine.getEffectiveSkillCooldown()).toBeCloseTo(9.5, 1);
     expect(mechaEngine.getEffectiveSkillCooldown()).toBeGreaterThan(starEngine.getEffectiveSkillCooldown());
     const target = mechaEngine.spawnEnemyAt('golem', mechaEngine.playerX + 120, mechaEngine.playerY, false);
     const hpBefore = target.hp;
@@ -975,7 +977,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     ] as const) {
       const eng = new GameEngine(() => 0.4);
       eng.startNewRun(hid);
-      expect(eng.getEffectiveSkillCooldown()).toBeGreaterThanOrEqual(8);
+      expect(eng.getEffectiveSkillCooldown()).toBeGreaterThanOrEqual(6.5);
       expect(eng.triggerActiveSkill(idleInput)).toBe(true);
       expect(eng.ultZones.some((z) => z.kind === expectedKind)).toBe(true);
     }
@@ -1088,7 +1090,10 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     eng.floatingTexts = [];
     eng.showDamageNumbers = false;
     const dummy = eng.spawnEnemyAt('golem', eng.playerX + 120, eng.playerY, false);
-    for (const w of eng.weapons) w.cooldownTimer = 0;
+    for (const w of eng.weapons) {
+      w.cooldownTimer = 0;
+      w.laserTickTimer = 0;
+    }
     eng.step(1 / 60, input);
     expect(dummy.hp).toBeLessThan(dummy.maxHp);
     expect(eng.floatingTexts.every((ft) => !ft.isNumericDamage)).toBe(true);
@@ -1236,5 +1241,62 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     store.setShowPerfOverlay(true);
     const reloaded = new ProgressStore(backend, () => '2026-12-02');
     expect(reloaded.getShowPerfOverlay()).toBe(true);
+  });
+
+  it('pauses sustained ult cooldown until duration ends and runs continuous sweeping laser_prism with staggered ticks', () => {
+    // 1. 持续型大招（赤焰狐忍 4s 焚天炎轮）：持续期间锁 CD（即使击杀也不减 CD），结束后才开始倒计时 6.5s
+    const fox = new GameEngine(() => 0.5);
+    fox.startNewRun('flame_fox');
+    fox.enemies = [];
+    for (let i = 0; i < 6; i++) {
+      const m = fox.spawnEnemyAt('slime', fox.playerX + 60, fox.playerY + (i - 2) * 14);
+      m.hp = 10;
+    }
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    expect(fox.triggerActiveSkill(idle)).toBe(true);
+    const initialCd = fox.dashCooldown;
+    expect(initialCd).toBeCloseTo(6.5, 1);
+    expect(fox.getActiveUltRemaining()?.life).toBeGreaterThan(3.5);
+
+    // 推进 2.0 秒（大招仍在持续，且期间击杀周围小怪）：CD 必须纹丝不动！
+    for (let i = 0; i < 40; i++) fox.step(0.05, idle);
+    expect(fox.getActiveUltRemaining()).not.toBeNull();
+    expect(fox.dashCooldown).toBeCloseTo(initialCd, 2);
+
+    // 再推进 2.5 秒让 4s 炎轮自然结束 -> 此时 CD 开始正常倒计时
+    for (let i = 0; i < 50; i++) fox.step(0.05, idle);
+    expect(fox.getActiveUltRemaining()).toBeNull();
+    expect(fox.dashCooldown).toBeLessThan(initialCd);
+    expect(fox.dashCooldown).toBeGreaterThan(5.0);
+
+    // 2. 持续扫射激光（双神阶 laser_prism）：持续 1.25s 平滑跳伤 + 错峰相位 + 结束后进入充能 CD
+    const laserEng = new GameEngine(() => 0.5);
+    laserEng.startNewRun('star_cat');
+    laserEng.weapons = [];
+    laserEng.addOrMergeWeapon('laser_prism', 4, false);
+    laserEng.addOrMergeWeapon('laser_prism', 4, false);
+    laserEng.enemies = [];
+    const bossDummy = laserEng.spawnEnemyAt('golem', laserEng.playerX + 180, laserEng.playerY);
+    bossDummy.hp = 5000;
+    bossDummy.maxHp = 5000;
+    for (const w of laserEng.weapons) w.cooldownTimer = 0;
+
+    laserEng.step(0.02, idle);
+    const [l0, l1] = laserEng.weapons;
+    expect(l0.laserActiveTimer ?? 0).toBeGreaterThan(1.1);
+    expect(l1.laserActiveTimer ?? 0).toBeGreaterThan(1.1);
+    // 槽位 0 与槽位 1 跳伤计时器错峰，不会挤在同一帧爆发
+    expect(Math.abs((l0.laserTickTimer ?? 0) - (l1.laserTickTimer ?? 0))).toBeGreaterThan(0.02);
+    const hpAfterIgnition = bossDummy.hp;
+    expect(hpAfterIgnition).toBeLessThan(5000);
+
+    // 持续照射 1.0 秒内持续跳伤（血量显著继续下降）
+    for (let i = 0; i < 20; i++) laserEng.step(0.05, idle);
+    expect(bossDummy.hp).toBeLessThan(hpAfterIgnition - 60);
+
+    // 超过 1.25 秒照射结束后自动收光进入充能冷却
+    for (let i = 0; i < 10; i++) laserEng.step(0.05, idle);
+    expect(l0.laserActiveTimer ?? 0).toBe(0);
+    expect(l0.cooldownTimer).toBeGreaterThan(0);
   });
 });

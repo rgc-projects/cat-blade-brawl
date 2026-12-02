@@ -264,6 +264,7 @@ export class RigRenderer {
     this.drawBossShieldTethers(ctx, engine);
     this.drawSlashBursts(ctx, engine);
     this.drawBeams(ctx, engine);
+    this.drawContinuousWeaponLasers(ctx, engine);
     this.drawRotatingLasers(ctx, engine);
     this.drawLightningBolts(ctx, engine);
     this.drawProjectiles(ctx, engine);
@@ -2052,6 +2053,92 @@ export class RigRenderer {
       ctx.fillStyle = b.coreColor;
       ctx.beginPath();
       ctx.arc(b.x1, b.y1, w * 0.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  /** 渲染持续扫射型聚能激光柱（平滑渐入/呼吸脉动/三层白炽电浆死光 + 枪口/末端灼烧辉光） */
+  private drawContinuousWeaponLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const t = engine.elapsedSec;
+    for (let wi = 0; wi < engine.weapons.length; wi++) {
+      const w = engine.weapons[wi];
+      if (w.defId !== 'laser_prism' || !w.laserActiveTimer || w.laserActiveTimer <= 0) continue;
+      const def = WEAPONS[w.defId];
+      const maxDur = w.laserMaxDuration ?? 1.25;
+      const elapsed = maxDur - w.laserActiveTimer;
+      const rampIn = Math.min(1, elapsed / 0.08);
+      const rampOut = Math.min(1, w.laserActiveTimer / 0.14);
+      const intensity = Math.max(0.15, Math.min(rampIn, rampOut));
+      const pulse = 1 + Math.sin(t * 42 + wi * 2.1) * 0.13;
+
+      const baseAngle = w.laserBeamAngle ?? w.aimAngle;
+      const muzzleX = w.mountX + Math.cos(baseAngle) * (def.visualLength + 4);
+      const muzzleY = w.mountY + Math.sin(baseAngle) * (def.visualLength + 4);
+      const beamCount = w.laserBeamCount ?? (w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1);
+      const beamLen = w.laserBeamLen ?? def.range * 1.15;
+      const baseWidth = (6.5 + w.tier * 1.35) * intensity * pulse;
+
+      ctx.save();
+      ctx.lineCap = 'round';
+      for (let b = 0; b < beamCount; b++) {
+        const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
+        const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
+        const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
+        const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
+        const isCenterMain = beamCount >= 3 && Math.abs(frac) < 0.05;
+        const bw = isCenterMain ? baseWidth * 1.22 : baseWidth;
+
+        // 1. 外层电浆辉光（紫青双色）
+        ctx.globalAlpha = 0.26 * intensity;
+        ctx.strokeStyle = isCenterMain ? def.accentColor : def.color;
+        ctx.lineWidth = bw * 2.55;
+        ctx.beginPath();
+        ctx.moveTo(muzzleX, muzzleY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        // 2. 中层高饱和死光束
+        ctx.globalAlpha = 0.86 * intensity;
+        ctx.strokeStyle = def.color;
+        ctx.lineWidth = bw * 1.12;
+        ctx.beginPath();
+        ctx.moveTo(muzzleX, muzzleY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        // 3. 内层白炽射线芯
+        ctx.globalAlpha = intensity;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(2, bw * 0.42);
+        ctx.beginPath();
+        ctx.moveTo(muzzleX, muzzleY);
+        ctx.lineTo(endX, endY);
+        ctx.stroke();
+
+        // 末端灼烧亮斑
+        ctx.globalAlpha = 0.78 * intensity;
+        ctx.fillStyle = def.color;
+        ctx.beginPath();
+        ctx.arc(endX, endY, bw * 0.75, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = intensity;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(endX, endY, bw * 0.36, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 发射口持续高能聚光球
+      ctx.globalAlpha = 0.55 * intensity;
+      ctx.fillStyle = def.accentColor;
+      ctx.beginPath();
+      ctx.arc(muzzleX, muzzleY, baseWidth * 1.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = intensity;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(muzzleX, muzzleY, baseWidth * 0.62, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }

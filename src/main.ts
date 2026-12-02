@@ -511,14 +511,23 @@ function syncHud(): void {
   dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
   dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
 
-  const ready = engine.dashCooldown <= 0;
+  const activeUlt = engine.getActiveUltRemaining();
+  const ready = !activeUlt && engine.dashCooldown <= 0;
   dashBtn.classList.toggle('ready', ready);
+  dashBtn.classList.toggle('active-ult', Boolean(activeUlt));
+  dashSkillTitle.textContent = activeUlt ? '生效中' : hero.skill.name;
   dashCdNum.classList.toggle('hidden', ready);
-  if (!ready) {
-    dashCdNum.textContent = engine.dashCooldown >= 1 ? engine.dashCooldown.toFixed(1) : engine.dashCooldown.toFixed(1);
+  if (activeUlt) {
+    dashCdNum.textContent = activeUlt.life.toFixed(1);
+  } else if (!ready) {
+    dashCdNum.textContent = engine.dashCooldown.toFixed(1);
   }
   const maxCd = engine.getEffectiveSkillCooldown();
-  const ratio = ready ? 1 : Math.max(0, Math.min(1, 1 - engine.dashCooldown / Math.max(0.1, maxCd)));
+  const ratio = activeUlt
+    ? Math.max(0, Math.min(1, activeUlt.life / Math.max(0.1, activeUlt.maxLife)))
+    : ready
+      ? 1
+      : Math.max(0, Math.min(1, 1 - engine.dashCooldown / Math.max(0.1, maxCd)));
   dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
   dashCdRing.style.strokeDashoffset = `${SKILL_RING_CIRCUMFERENCE * (1 - ratio)}`;
 }
@@ -1355,7 +1364,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.10</span>
+          <span class="brand-code">CYBER BLADE // V1.11</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">

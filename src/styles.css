@@ -400,6 +400,28 @@ body {
   filter: drop-shadow(0 0 6px var(--skill-glow));
 }
 
+.skill-orb-btn.active-ult .skill-orb-progress {
+  stroke: var(--gold-bright);
+  filter: drop-shadow(0 0 8px rgba(253, 224, 71, 0.85));
+}
+
+.skill-orb-btn.active-ult .skill-orb-core {
+  border-color: var(--gold-bright);
+  box-shadow:
+    0 0 22px rgba(251, 191, 36, 0.55),
+    inset 0 0 18px rgba(251, 191, 36, 0.28);
+}
+
+.skill-orb-btn.active-ult .skill-orb-label {
+  border-color: rgba(253, 224, 71, 0.92);
+  color: #fef08a;
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.95), rgba(30, 27, 75, 0.96));
+}
+
+.skill-orb-btn.active-ult .skill-orb-cd {
+  color: #fef08a;
+}
+
 .skill-orb-core {
   position: relative;
   width: 66px;
