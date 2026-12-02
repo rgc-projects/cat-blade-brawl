@@ -697,25 +697,24 @@ function renderLobbyOverlay(): void {
     `;
   }
 
-  const starterSummary = heroLoadout
-    .map((wid) => {
-      const m = progressStore.getWeaponMastery(wid);
-      return `${WEAPONS[wid].name}${m.level >= 5 ? '·二阶传家宝' : `·Lv.${m.level}`}`;
-    })
-    .join(' / ');
-
   const renderFlankSlot = (slotIdx: 0 | 1): string => {
     const wid = heroLoadout[slotIdx];
     const def = WEAPONS[wid];
     const m = progressStore.getWeaponMastery(wid);
     const isHeirloom = m.level >= WEAPON_MASTERY_MAX_LEVEL;
     const tier: WeaponTier = isHeirloom ? 2 : 1;
+    const elem = def.element ? ELEMENT_META[def.element] : null;
+    const elemColor = elem ? elem.color : def.color;
     return `
-      <button class="flank-weapon-slot ${isHeirloom ? 'heirloom' : ''}" type="button" data-open-loadout="${slotIdx}" title="点击更换${slotIdx === 0 ? '左' : '右'}手初始武器或强化熟练度">
-        <span class="flank-slot-tag">${slotIdx === 0 ? '左武装' : '右武装'}</span>
-        <canvas class="flank-slot-canvas" data-weapon-thumb="${wid}" data-weapon-tier="${tier}" data-w="64" data-h="46"></canvas>
+      <button class="flank-weapon-slot ${isHeirloom ? 'heirloom' : ''}" style="--slot-accent:${elemColor}" type="button" data-open-loadout="${slotIdx}" title="点击更换${slotIdx === 0 ? '左' : '右'}手初始武器或强化熟练度">
+        <span class="flank-slot-head">
+          <span class="flank-slot-tag">${slotIdx === 0 ? '左武装' : '右武装'}</span>
+          ${elem ? `<span class="flank-slot-elem" style="color:${elem.color};background:${elem.bg}">${elem.short}</span>` : ''}
+        </span>
+        <canvas class="flank-slot-canvas" data-weapon-thumb="${wid}" data-weapon-tier="${tier}" data-w="64" data-h="44"></canvas>
         <span class="flank-slot-name" style="color:${def.color}">${def.name}</span>
         <span class="flank-slot-lv ${isHeirloom ? 'max' : ''}">${isHeirloom ? '★ 传家宝 T2' : `熟练 Lv.${m.level}`}</span>
+        <span class="flank-slot-swap">更换 ▾</span>
       </button>
     `;
   };
@@ -838,16 +837,21 @@ function renderLobbyOverlay(): void {
         <div class="lobby-stage">
           <div class="hero-showcase">
             <div class="showcase-top">
-              <div>
+              <div class="showcase-title-col">
                 <div class="showcase-name">${activeHero.name}</div>
-                <div class="showcase-sub">${activeSkin.name} · 开局携带 ${starterSummary}</div>
+                <div class="showcase-chips">
+                  <span class="showcase-skin-pill">${activeSkin.name}</span>
+                  ${activeHero.statBadges.map((b) => `<span class="stat-chip">${b}</span>`).join('')}
+                </div>
               </div>
               <span class="rarity-badge ${rarityCls}">${activeHero.rarity}</span>
             </div>
 
             <div class="showcase-pedestal">
               ${renderFlankSlot(0)}
-              <canvas class="showcase-canvas" data-portrait-hero="${activeHero.id}" data-portrait-skin="${activeSkin.id}" data-portrait-scale="2.15" data-w="240" data-h="210"></canvas>
+              <div class="showcase-hero-stage">
+                <canvas class="showcase-canvas" data-portrait-hero="${activeHero.id}" data-portrait-skin="${activeSkin.id}" data-portrait-scale="2.18" data-w="188" data-h="210"></canvas>
+              </div>
               ${renderFlankSlot(1)}
             </div>
 

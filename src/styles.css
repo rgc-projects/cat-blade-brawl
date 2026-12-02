@@ -3298,65 +3298,127 @@ body {
   white-space: nowrap;
 }
 
+.showcase-title-col {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.showcase-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.showcase-skin-pill {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  padding: 1px 7px;
+  border-radius: 3px;
+}
+
 .showcase-pedestal {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 210px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 6px;
+  padding: 10px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(56, 189, 248, 0.14);
+  background:
+    radial-gradient(ellipse 64% 48% at 50% 64%, rgba(56, 189, 248, 0.18) 0%, rgba(56, 189, 248, 0.04) 55%, transparent 100%),
+    linear-gradient(180deg, rgba(10, 16, 34, 0.45) 0%, rgba(7, 11, 24, 0.78) 100%);
+  overflow: hidden;
+}
+
+.showcase-hero-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
 }
 
 .showcase-canvas {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: 220px;
+  width: 184px;
+  max-width: 100%;
+  height: 204px;
+  display: block;
 }
 
 .flank-weapon-slot {
-  flex: 0 0 88px;
+  flex: 0 0 94px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
-  padding: 7px 5px;
-  background: linear-gradient(175deg, rgba(18, 28, 56, 0.92), rgba(9, 14, 30, 0.96));
-  border: 1.5px solid rgba(56, 189, 248, 0.42);
-  clip-path: var(--cut-sm);
+  gap: 4px;
+  padding: 7px 6px 6px;
+  background: linear-gradient(175deg, rgba(19, 30, 58, 0.94), rgba(9, 14, 30, 0.97));
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-top: 2px solid var(--slot-accent, #38bdf8);
+  border-radius: 6px;
+  clip-path: none;
   cursor: pointer;
   font-family: inherit;
   color: #f8fafc;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42), inset 0 0 12px rgba(56, 189, 248, 0.08);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.44), inset 0 1px 10px rgba(56, 189, 248, 0.08);
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .flank-weapon-slot:hover {
   transform: translateY(-2px);
   border-color: #fde047;
-  box-shadow: 0 6px 18px rgba(251, 191, 36, 0.25);
+  box-shadow: 0 8px 20px rgba(251, 191, 36, 0.26);
 }
 
 .flank-weapon-slot.heirloom {
-  border-color: #fbbf24;
+  border-color: rgba(251, 191, 36, 0.65);
+  border-top-color: #fde047;
   background: linear-gradient(175deg, rgba(50, 34, 12, 0.94), rgba(16, 14, 28, 0.96));
-  box-shadow: 0 0 16px rgba(251, 191, 36, 0.35);
+  box-shadow: 0 0 18px rgba(251, 191, 36, 0.3);
+}
+
+.flank-slot-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
 }
 
 .flank-slot-tag {
-  font-size: 9px;
+  font-size: 9.5px;
   font-weight: 800;
-  letter-spacing: 0.6px;
+  letter-spacing: 0.4px;
   color: #94a3b8;
+}
+
+.flank-slot-elem {
+  font-size: 9px;
+  font-weight: 900;
+  padding: 0 4px;
+  border-radius: 3px;
+  line-height: 1.35;
 }
 
 .flank-slot-canvas {
   width: 64px;
-  height: 46px;
+  height: 44px;
   display: block;
 }
 
 .flank-slot-name {
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 900;
   line-height: 1.15;
   text-align: center;
@@ -3372,13 +3434,26 @@ body {
   font-weight: 800;
   color: #7dd3fc;
   background: rgba(56, 189, 248, 0.14);
-  padding: 1px 5px;
+  padding: 1px 6px;
   border-radius: 3px;
 }
 
 .flank-slot-lv.max {
   color: #fef08a;
   background: rgba(251, 191, 36, 0.24);
+}
+
+.flank-slot-swap {
+  font-size: 9px;
+  font-weight: 700;
+  color: #64748b;
+  letter-spacing: 0.4px;
+  margin-top: 1px;
+  transition: color 0.14s ease;
+}
+
+.flank-weapon-slot:hover .flank-slot-swap {
+  color: #fde047;
 }
 
 .loadout-modal {
@@ -3475,14 +3550,20 @@ body {
 }
 
 @media (max-width: 720px), (orientation: portrait) {
+  .showcase-pedestal {
+    min-height: 0;
+    padding: 4px 6px;
+  }
+
   .flank-weapon-slot {
-    flex: 0 0 74px;
-    padding: 5px 3px;
+    flex: 0 0 76px;
+    padding: 5px 4px;
+    gap: 2px;
   }
 
   .flank-slot-canvas {
     width: 52px;
-    height: 36px;
+    height: 34px;
   }
 
   .flank-slot-name {
@@ -3491,6 +3572,10 @@ body {
 
   .flank-slot-lv {
     font-size: 8.5px;
+  }
+
+  .flank-slot-swap {
+    display: none;
   }
 
   .loadout-grid {
