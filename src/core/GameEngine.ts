@@ -176,11 +176,13 @@ export class GameEngine {
   public shopOffers: ShopOffer[] = [];
   public shopRerollCost = 10;
 
-  // 镜头震动（GDC Trauma² 创伤值 + 合并防抖门控，彻底消除高频震屏造成的“卡顿错觉”）、微顿帧、大招特写与怪潮提示
+  // 镜头震动双轨体系：定向弹簧微后坐力（camKickX/Y）+ GDC Trauma² 分级冲击震屏
   public screenShakeEnabled = true;
   public shakeTrauma = 0;
   public shakeTime = 0;
   public shakeMagnitude = 0;
+  public camKickX = 0;
+  public camKickY = 0;
   private shakeGateTimer = 0;
   public hitstopTimer = 0;
   public ultCutInTimer = 0;
@@ -504,6 +506,8 @@ export class GameEngine {
     this.shakeTrauma = 0;
     this.shakeTime = 0;
     this.shakeMagnitude = 0;
+    this.camKickX = 0;
+    this.camKickY = 0;
     this.shakeGateTimer = 0;
     this.dashCooldown = 0;
     this.eliteSpawnedThisWave = false;
@@ -797,7 +801,7 @@ export class GameEngine {
    * 借鉴《土豆兄弟》无尽经济衰减：无尽模式中常规小怪金币掉率随层数逐步衰减（32% → 最低 14%），提高长线留存挑战
    */
   public getEndlessGoldDropChance(): number {
-    if (!this.endlessMode) return 0.55;
+    if (!this.endlessMode) return 0.5;
     return Math.max(0.14, 0.32 - this.waveIndex * 0.015);
   }
 
@@ -1373,12 +1377,20 @@ export class GameEngine {
     this.frameVfxWaves = 0;
     if (this.shakeGateTimer > 0) this.shakeGateTimer = Math.max(0, this.shakeGateTimer - dt);
     if (this.shakeTrauma > 0) {
-      this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.6);
-      this.shakeTime = this.shakeTrauma > 0.01 ? this.shakeTrauma / 2.6 : 0;
-      this.shakeMagnitude = this.shakeTrauma * this.shakeTrauma * 7;
+      this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.8);
+      this.shakeTime = this.shakeTrauma > 0.01 ? this.shakeTrauma / 2.8 : 0;
+      this.shakeMagnitude = this.shakeTrauma * this.shakeTrauma * 11;
     } else {
       this.shakeTime = 0;
       this.shakeMagnitude = 0;
+    }
+    if (Math.abs(this.camKickX) > 0.05 || Math.abs(this.camKickY) > 0.05) {
+      const kickDecay = Math.exp(-16 * dt);
+      this.camKickX *= kickDecay;
+      this.camKickY *= kickDecay;
+    } else {
+      this.camKickX = 0;
+      this.camKickY = 0;
     }
 
     if (this.phase !== 'combat') {
@@ -1881,12 +1893,12 @@ export class GameEngine {
     const endlessDmgExtra = this.endlessMode
       ? Math.pow(1.045, this.waveIndex) * Math.pow(1.14, this.endlessBossKills)
       : 1;
-    // 非线性波次血量曲线：保留怪海割草爽感，精英 9.5× 压迫感适中，Boss 瞄准 35~45 秒高潮决战！
+    // 非线性波次血量曲线：保留怪海割草爽感，精英 12× 避免被秒，Boss 精准落在 30~48 秒高潮决战！
     const earlyRamp = this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1;
     const waveHpCurve = def.isBoss
       ? 1 + this.waveIndex * 0.3
       : (1 + this.waveIndex * 0.22 + Math.pow(Math.max(0, this.waveIndex - 2), 1.38) * 0.1) * earlyRamp;
-    const hpScale = waveHpCurve * ch.hpMult * endlessHpExtra * (isElite ? 9.5 : 1);
+    const hpScale = waveHpCurve * ch.hpMult * endlessHpExtra * (isElite ? 12 : 1);
     const dmgScale =
       (1 + this.waveIndex * 0.11) *
       ch.dmgMult *
@@ -2288,6 +2300,7 @@ export class GameEngine {
 
         // 雷霆长枪 T3/T4 质变：突刺命中召唤天降落雷！
         if (def.id === 'spear' && w.tier >= 3 && w.hitIdsThisSwing.size <= (w.tier >= 4 ? 2 : 1)) {
+          this.triggerDirectionalKick(w.attackTargetAngle, 2.2);
           this.pushLightningBolt({
             points: [
               { x: e.x + (this.rng() - 0.5) * 18, y: e.y - 210 },
@@ -2343,6 +2356,7 @@ export class GameEngine {
 
         // 绯月镰刀首次命中释放 360° 血月收割环（T3/T4 进化为烈焰血月炎浪）
         if (def.id === 'scythe' && w.hitIdsThisSwing.size === 1) {
+          this.triggerDirectionalKick(w.attackTargetAngle, 2.2);
           this.pushShockwave({
             x: w.mountX,
             y: w.mountY,
@@ -2505,13 +2519,13 @@ export class GameEngine {
       baseProjCount = w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1;
       if (baseProjCount > 1) baseSpread = Math.max(baseSpread, 0.16);
     } else if (def.id === 'shotgun') {
-      baseProjCount = w.tier >= 4 ? 8 : w.tier >= 3 ? 6 : 4;
+      baseProjCount = w.tier >= 4 ? 7 : w.tier >= 3 ? 5 : 4;
       if (w.tier >= 3) baseSpread = 0.62;
     } else if (def.id === 'smg') {
       baseProjCount = w.tier >= 3 ? 2 : 1;
       if (w.tier >= 4) tierExtraPierce = 2;
     } else if (def.id === 'wand') {
-      baseProjCount = w.tier >= 4 ? 5 : w.tier >= 3 ? 3 : 2;
+      baseProjCount = w.tier >= 4 ? 4 : w.tier >= 3 ? 3 : 2;
       if (w.tier >= 3) baseSpread = 0.36;
     } else if (def.id === 'chakram') {
       baseProjCount = w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1;
@@ -2612,8 +2626,12 @@ export class GameEngine {
       this.playerAttackAngle = w.attackTargetAngle;
     }
     this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
-    // 行业最佳实践（Brotato / Hades）：普通武器开火只做枪身弹簧后坐力 + 枪口闪光，绝不抖动整屏镜头
-    if (def.id === 'shotgun' || def.id === 'thunder_bomb') {
+    // 行业最佳实践（Nuclear Throne / Enter the Gungeon）：重武器开火施加丝滑定向后坐微推（零乱跳、纯重量感！）
+    if (def.id === 'shotgun') {
+      this.triggerDirectionalKick(w.attackTargetAngle, 2.8);
+      this.onSound?.('shotgun');
+    } else if (def.id === 'thunder_bomb') {
+      this.triggerDirectionalKick(w.attackTargetAngle, 2.4);
       this.onSound?.('shotgun');
     } else {
       this.onSound?.('shoot');
@@ -2705,6 +2723,7 @@ export class GameEngine {
 
           // 雷鸣手雷爆炸溅射 AoE + 双层等离子冲击波（T3/T4 分裂子雷！）
           if (p.explosiveRadius && p.explosiveRadius > 0) {
+            this.triggerShake(0.14, 5.2);
             this.pushShockwave({
               x: p.x,
               y: p.y,
@@ -2786,6 +2805,9 @@ export class GameEngine {
       if (e.stunTimer && e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
       if (e.shatterTimer && e.shatterTimer > 0) e.shatterTimer = Math.max(0, e.shatterTimer - dt);
       if (e.shieldTimer && e.shieldTimer > 0) e.shieldTimer = Math.max(0, e.shieldTimer - dt);
+      if (e.elementReactionCd && e.elementReactionCd > 0) {
+        e.elementReactionCd = Math.max(0, e.elementReactionCd - dt);
+      }
       if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) {
         e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
       }
@@ -3728,12 +3750,12 @@ export class GameEngine {
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
 
     let finalDamage = Math.max(1, Math.round(damage * mult));
-    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5% 最大生命，精英最多扣 10%
+    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5% 最大生命，精英最多扣 7%
     if (enemy.isBoss) {
       const cap = Math.max(14, Math.round(enemy.maxHp * 0.045));
       finalDamage = Math.min(finalDamage, cap);
     } else if (enemy.isElite) {
-      const cap = Math.max(14, Math.round(enemy.maxHp * 0.1));
+      const cap = Math.max(14, Math.round(enemy.maxHp * 0.07));
       finalDamage = Math.min(finalDamage, cap);
     }
 
@@ -3858,6 +3880,7 @@ export class GameEngine {
             width: 4,
           });
           this.emitRing(enemy.x, enemy.y, '#fde047', 96);
+          this.triggerShake(0.12, 4.8);
         }
         const strikeDmg = Math.max(18, Math.round(damage * 0.65));
         for (const other of this.enemies) {
@@ -3870,22 +3893,24 @@ export class GameEngine {
     }
   }
 
-  /** 轻量 3 元素附着与反应（超载=火+雷范围爆破 / 融化=火+冰1.65×爆发 / 超导=冰+雷麻痹+25%破甲） */
+  /** 轻量 3 元素附着与反应（单怪 0.55s 内置冷却 ICD，防多弹道无限连环核爆；超载 1.15× / 融化 1.45× / 超导破甲 +25%） */
   private applyElementalStatus(
     enemy: EnemyEntity,
     incoming: ElementType,
     baseDamage: number,
     source: number | 'skill' | undefined,
   ): void {
+    const canReact = (enemy.elementReactionCd ?? 0) <= 0;
     const hasFire = (enemy.burnTimer ?? 0) > 0;
     const hasIce = (enemy.slowTimer ?? 0) > 0;
     const hasThunder = (enemy.shockTimer ?? 0) > 0;
 
     // 1. ⚡ 超载（火 + 雷）：115px 烈焰电浆爆破 + 强击退
-    if ((incoming === 'fire' && hasThunder) || (incoming === 'thunder' && hasFire)) {
+    if (canReact && ((incoming === 'fire' && hasThunder) || (incoming === 'thunder' && hasFire))) {
+      enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
       enemy.shockTimer = 0;
-      const boomDmg = Math.max(18, Math.round(baseDamage * 1.25));
+      const boomDmg = Math.max(18, Math.round(baseDamage * 1.15));
       if (this.frameVfxWaves < 4) {
         this.frameVfxWaves += 1;
         this.pushShockwave({
@@ -3920,11 +3945,12 @@ export class GameEngine {
       return;
     }
 
-    // 2. 🔥 融化（火 + 冰）：瞬间引爆 1.65× 高额单体爆发伤害
-    if ((incoming === 'fire' && hasIce) || (incoming === 'ice' && hasFire)) {
+    // 2. 🔥 融化（火 + 冰）：瞬间引爆 1.45× 高额单体爆发伤害
+    if (canReact && ((incoming === 'fire' && hasIce) || (incoming === 'ice' && hasFire))) {
+      enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
       enemy.slowTimer = 0;
-      const meltDmg = Math.max(22, Math.round(baseDamage * 1.65));
+      const meltDmg = Math.max(22, Math.round(baseDamage * 1.45));
       if (this.frameVfxWaves < 4) {
         this.frameVfxWaves += 1;
         this.pushShockwave({
@@ -3954,7 +3980,8 @@ export class GameEngine {
     }
 
     // 3. ❄️ 超导（冰 + 雷）：麻痹定身 + 3.5 秒破甲 (+25% 易伤)
-    if ((incoming === 'ice' && hasThunder) || (incoming === 'thunder' && hasIce)) {
+    if (canReact && ((incoming === 'ice' && hasThunder) || (incoming === 'thunder' && hasIce))) {
+      enemy.elementReactionCd = 0.55;
       enemy.slowTimer = 0;
       enemy.shockTimer = 0;
       enemy.stunTimer = Math.max(enemy.stunTimer ?? 0, enemy.isBoss ? 0.35 : 0.85);
@@ -4057,6 +4084,11 @@ export class GameEngine {
     const def = ENEMIES[e.kind];
     this.spawnBurstParticles(e.x, e.y, def.color, e.isBoss ? 26 : e.isElite ? 18 : 11);
     this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : e.isElite ? 85 : 34);
+    if (e.isBoss) {
+      this.triggerShake(0.45, 12);
+    } else if (e.isElite) {
+      this.triggerShake(0.2, 6.4);
+    }
     this.onSound?.('kill');
 
     // 分裂数据体死亡时分裂出 2 只小型急速史莱姆
@@ -4569,20 +4601,38 @@ export class GameEngine {
   }
 
   /**
-   * GDC 经典 Trauma 镜头震动入口：
-   * - 将离散震动事件归一化到 [0, 1] 创伤值，封顶不叠加成“大地震”
-   * - 260ms 合并防抖窗口：短时间内多个震源自动合并，杜绝高频跳帧错觉
-   * - 渲染端采用 trauma² 平方衰减 + 平滑正弦波，收尾丝滑无突兀硬切
+   * 轨道 ①：定向弹簧后坐力（Directional Camera Kick）
+   * 重武器击发或重击时沿反方向轻推镜头 2~3px 并平滑回弹，封顶 4.5px，零随机乱跳、纯厚重打击感
+   */
+  public triggerDirectionalKick(angle: number, pixels: number): void {
+    if (!this.screenShakeEnabled) return;
+    const nx = this.camKickX - Math.cos(angle) * pixels;
+    const ny = this.camKickY - Math.sin(angle) * pixels;
+    const len = Math.hypot(nx, ny);
+    const maxKick = 4.5;
+    if (len > maxKick) {
+      this.camKickX = (nx / len) * maxKick;
+      this.camKickY = (ny / len) * maxKick;
+    } else {
+      this.camKickX = nx;
+      this.camKickY = ny;
+    }
+  }
+
+  /**
+   * 轨道 ②：GDC 经典 Trauma² 分级镜头冲击震动
+   * - 120ms 防抖门控合并高频叠震，封顶 <= 1.0（最大 11px）
+   * - 渲染端叠加平滑双频阻尼波 + 平方衰减 + 整数像素对齐，既有爽快震感又绝无卡顿错觉
    */
   public triggerShake(_durationSec: number, magnitude: number): void {
     if (!this.screenShakeEnabled) return;
-    const incomingTrauma = Math.max(0.18, Math.min(0.88, magnitude / 12));
-    if (this.shakeGateTimer > 0 && incomingTrauma <= this.shakeTrauma + 0.16) {
+    const incomingTrauma = Math.max(0.28, Math.min(1.0, magnitude / 11));
+    if (this.shakeGateTimer > 0 && incomingTrauma <= this.shakeTrauma + 0.14) {
       return;
     }
     this.shakeTrauma = Math.min(1, Math.max(this.shakeTrauma, incomingTrauma));
-    this.shakeTime = this.shakeTrauma / 2.6;
-    this.shakeMagnitude = this.shakeTrauma * this.shakeTrauma * 7;
-    this.shakeGateTimer = 0.26;
+    this.shakeTime = this.shakeTrauma / 2.8;
+    this.shakeMagnitude = this.shakeTrauma * this.shakeTrauma * 11;
+    this.shakeGateTimer = 0.12;
   }
 }

@@ -359,6 +359,8 @@ export interface EnemyEntity {
   blinkTargetY?: number;
   killedBySkill?: boolean;
   lastHitWeaponDefId?: string;
+  /** 单体元素反应内置冷却（ICD，0.55s 防高频多弹道无限连环融化/超载核爆） */
+  elementReactionCd?: number;
 }
 
 export interface RotatingLaserEntity {

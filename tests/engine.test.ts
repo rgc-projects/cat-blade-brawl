@@ -1300,34 +1300,55 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(l0.cooldownTimer).toBeGreaterThan(0);
   });
 
-  it('applies V1.12 Boss/Elite/Economy rebalance, GDC Trauma coalesced shake (zero normal weapon shake), ray-wall clipping & shake toggle', () => {
-    // 1. 普通模式经济放宽（55% 掉金）+ 第 1 章 Boss 血量精准调至 ~24k + 进 Boss 房前至少回血至 65%
+  it('applies V1.13 Goldilocks Boss/Elite/Tier rebalance, 0.55s element ICD, dual-track directional kick + Trauma shake, ray-wall clipping & shake toggle', () => {
+    // 1. 普通模式经济 50% 掉金 + 第 1 章 Boss 血量精准调至 ~31k + 进 Boss 房前至少回血至 65%
     const eng = new GameEngine(() => 0.4);
     eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
-    expect(eng.getEndlessGoldDropChance()).toBeCloseTo(0.55, 2);
+    expect(eng.getEndlessGoldDropChance()).toBeCloseTo(0.5, 2);
     eng.playerHp = 10; // 模拟第 9 波残血
     eng.startWave(9);
     const boss = eng.getActiveBoss()!;
-    expect(boss.maxHp).toBeGreaterThan(20000);
-    expect(boss.maxHp).toBeLessThan(28000);
+    expect(boss.maxHp).toBeGreaterThan(28000);
+    expect(boss.maxHp).toBeLessThan(35000);
     expect(eng.waveTimeLeft).toBeGreaterThanOrEqual(75);
     expect(eng.playerHp).toBeGreaterThanOrEqual(Math.round(eng.stats.maxHp * 0.65));
 
-    // 2. 普攻武器（霰弹枪 / 雷鸣手雷）开火绝不抖动整屏镜头（shakeTrauma 保持 0）
+    // 2. 重武器（霰弹枪 / 雷鸣手雷）开火产生定向后坐力（camKickX < 0，且封顶 <= 4.5px），但不触发无序白噪 Trauma
     eng.weapons = [];
     eng.addOrMergeWeapon('shotgun', 4, false);
     eng.addOrMergeWeapon('thunder_bomb', 4, false);
     eng.enemies = [];
-    eng.spawnEnemyAt('golem', eng.playerX + 150, eng.playerY, false);
+    const target = eng.spawnEnemyAt('golem', eng.playerX + 150, eng.playerY, true);
+    target.hp = 50000;
+    target.maxHp = 50000;
     for (const w of eng.weapons) w.cooldownTimer = 0;
     eng.shakeTrauma = 0;
-    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    eng.camKickX = 0;
+    eng.camKickY = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: target.x, aimWorldY: target.y, manualAim: true });
     expect(eng.shakeTrauma).toBe(0);
+    expect(eng.camKickX).toBeLessThan(-1);
+    expect(Math.hypot(eng.camKickX, eng.camKickY)).toBeLessThanOrEqual(4.51);
 
-    // 3. GDC Trauma 防抖门控：260ms 内重复小震合并，且 trauma 永远封顶 <= 1.0；关闭开关后零震动
+    // 3. 元素反应单怪 0.55s 内置冷却（ICD）：触发一次融化后短时间内不再无限连环融化
+    target.slowTimer = 3;
+    target.burnTimer = 0;
+    target.elementReactionCd = 0;
+    eng.floatingTexts = [];
+    // 第一次火伤命中冰缓怪 -> 触发融化并进入 0.55s ICD
+    (eng as unknown as { applyElementalStatus: (e: typeof target, el: 'fire' | 'ice' | 'thunder', d: number, s?: number) => void }).applyElementalStatus(target, 'fire', 100, undefined);
+    expect(target.elementReactionCd).toBeCloseTo(0.55, 2);
+    const reactCount1 = eng.floatingTexts.filter((f) => f.text === '🔥融化!').length;
+    expect(reactCount1).toBe(1);
+    // ICD 期间再强塞冰+火 -> 不会再次触发融化
+    target.slowTimer = 3;
+    (eng as unknown as { applyElementalStatus: (e: typeof target, el: 'fire' | 'ice' | 'thunder', d: number, s?: number) => void }).applyElementalStatus(target, 'fire', 100, undefined);
+    expect(eng.floatingTexts.filter((f) => f.text === '🔥融化!').length).toBe(1);
+
+    // 4. GDC Trauma 防抖门控：120ms 内重复小震合并，且 trauma 永远封顶 <= 1.0；关闭开关后双轨均归零
     eng.triggerShake(0.2, 6);
     const firstTrauma = eng.shakeTrauma;
-    expect(firstTrauma).toBeGreaterThan(0.4);
+    expect(firstTrauma).toBeGreaterThan(0.5);
     eng.triggerShake(0.2, 5); // 门控内较小震动被合并忽略
     expect(eng.shakeTrauma).toBe(firstTrauma);
     eng.triggerShake(0.4, 99);
@@ -1335,15 +1356,19 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
     eng.screenShakeEnabled = false;
     eng.shakeTrauma = 0;
+    eng.camKickX = 0;
+    eng.camKickY = 0;
     eng.triggerShake(0.4, 12);
+    eng.triggerDirectionalKick(0, 3.5);
     expect(eng.shakeTrauma).toBe(0);
+    expect(eng.camKickX).toBe(0);
 
-    // 4. 精确射线求交：贴右墙斜射 45° 时精确截在 x = ARENA_W - 16，且保持 45° 不弯折
+    // 5. 精确射线求交：贴右墙斜射 45° 时精确截在 x = ARENA_W - 16，且保持 45° 不弯折
     const hit = clipRayToArena(ARENA_W - 116, 400, Math.PI / 4, 480);
     expect(hit.x).toBeCloseTo(ARENA_W - 16, 2);
     expect(hit.y).toBeCloseTo(500, 2);
 
-    // 5. ProgressStore 屏幕震动开关持久化
+    // 6. ProgressStore 屏幕震动开关持久化
     const map = new Map<string, string>();
     const backend: StorageBackend = {
       getItem: (k) => map.get(k) ?? null,

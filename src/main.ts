@@ -1173,7 +1173,7 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
-            <span>镜头震动反馈（仅大招/受击/首领）</span>
+            <span>镜头震动与重武器后坐反馈</span>
             <button id="btn-toggle-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
               ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
             </button>
@@ -1371,7 +1371,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.12</span>
+          <span class="brand-code">CYBER BLADE // V1.13</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1655,6 +1655,8 @@ function renderLobbyOverlay(): void {
       engine.shakeTrauma = 0;
       engine.shakeTime = 0;
       engine.shakeMagnitude = 0;
+      engine.camKickX = 0;
+      engine.camKickY = 0;
     }
     showToast(next ? '已开启镜头震动反馈' : '已关闭镜头震动（画面零抖动）');
     renderLobbyOverlay();

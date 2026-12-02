@@ -232,12 +232,18 @@ export class RigRenderer {
 
     let shakeX = 0;
     let shakeY = 0;
-    if (engine.screenShakeEnabled && engine.shakeTrauma > 0.01) {
-      // GDC Trauma² 平方衰减 + 平滑正弦阻尼波 + 整数像素对齐，彻底告别白噪乱跳带来的“卡顿错觉”
-      const amp = engine.shakeTrauma * engine.shakeTrauma * 7;
-      const st = engine.elapsedSec;
-      shakeX = Math.round((Math.sin(st * 44) * 0.65 + Math.sin(st * 71) * 0.35) * amp);
-      shakeY = Math.round((Math.cos(st * 53) * 0.65 + Math.cos(st * 83) * 0.35) * amp);
+    if (engine.screenShakeEnabled) {
+      // 双轨镜头反馈：定向弹簧微后坐力（camKick）+ GDC Trauma² 平方衰减平滑正弦震屏（最大 11px）
+      let oscX = 0;
+      let oscY = 0;
+      if (engine.shakeTrauma > 0.01) {
+        const amp = engine.shakeTrauma * engine.shakeTrauma * 11;
+        const st = engine.elapsedSec;
+        oscX = (Math.sin(st * 44) * 0.65 + Math.sin(st * 71) * 0.35) * amp;
+        oscY = (Math.cos(st * 53) * 0.65 + Math.cos(st * 83) * 0.35) * amp;
+      }
+      shakeX = Math.round(oscX + engine.camKickX);
+      shakeY = Math.round(oscY + engine.camKickY);
     }
 
     ctx.save();
