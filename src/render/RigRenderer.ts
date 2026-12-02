@@ -95,6 +95,9 @@ export class RigRenderer {
   /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（消除 165Hz 下 lineCap='round' 局部圆弧实时三角化掉帧） */
   private flameVortexSprite: HTMLCanvasElement | null = null;
   private shotgunPelletSprite: HTMLCanvasElement | null = null;
+  /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
+  private laserBeamSprites = new Map<string, HTMLCanvasElement>();
+  private laserOrbSprites = new Map<string, HTMLCanvasElement>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -174,6 +177,169 @@ export class RigRenderer {
       sctx.fill();
       this.shotgunPelletSprite = sp;
     }
+
+    // 3. 重建动态激光贴图缓存并预热默认聚能激光柱色板，零首帧卡顿
+    this.laserBeamSprites.clear();
+    this.laserOrbSprites.clear();
+    this.getLaserBeamSprite('#38bdf8', '#38bdf8', '#ffffff');
+    this.getLaserBeamSprite('#c084fc', '#38bdf8', '#ffffff');
+    this.getLaserOrbSprite('#38bdf8', '#ffffff');
+    this.getLaserOrbSprite('#c084fc', '#ffffff');
+  }
+
+  private getLaserBeamSprite(
+    outerColor: string,
+    midColor: string,
+    coreColor: string,
+  ): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const key = `${outerColor}|${midColor}|${coreColor}`;
+    const hit = this.laserBeamSprites.get(key);
+    if (hit) return hit;
+
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 64;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+
+    // 单张 16×64 预烘焙三层复合电浆光束纹理（外层辉光 + 中层死光 + 白炽光芯，运行时仅 1 次 drawImage！）
+    const outer = gctx.createLinearGradient(0, 0, 0, 64);
+    outer.addColorStop(0, 'rgba(0,0,0,0)');
+    outer.addColorStop(0.22, outerColor);
+    outer.addColorStop(0.5, outerColor);
+    outer.addColorStop(0.78, outerColor);
+    outer.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.globalAlpha = 0.34;
+    gctx.fillStyle = outer;
+    gctx.fillRect(0, 0, 16, 64);
+
+    const mid = gctx.createLinearGradient(0, 14, 0, 50);
+    mid.addColorStop(0, 'rgba(0,0,0,0)');
+    mid.addColorStop(0.28, midColor);
+    mid.addColorStop(0.5, midColor);
+    mid.addColorStop(0.72, midColor);
+    mid.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.globalAlpha = 0.88;
+    gctx.fillStyle = mid;
+    gctx.fillRect(0, 14, 16, 36);
+
+    const core = gctx.createLinearGradient(0, 24, 0, 40);
+    core.addColorStop(0, 'rgba(0,0,0,0)');
+    core.addColorStop(0.32, coreColor);
+    core.addColorStop(0.68, coreColor);
+    core.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.globalAlpha = 1;
+    gctx.fillStyle = core;
+    gctx.fillRect(0, 24, 16, 16);
+
+    if (this.laserBeamSprites.size >= 16) {
+      const oldest = this.laserBeamSprites.keys().next().value;
+      if (oldest !== undefined) this.laserBeamSprites.delete(oldest);
+    }
+    this.laserBeamSprites.set(key, c);
+    return c;
+  }
+
+  private getLaserOrbSprite(outerColor: string, coreColor: string): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const key = `${outerColor}|${coreColor}`;
+    const hit = this.laserOrbSprites.get(key);
+    if (hit) return hit;
+
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 64;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+
+    const outer = gctx.createRadialGradient(32, 32, 4, 32, 32, 31);
+    outer.addColorStop(0, outerColor);
+    outer.addColorStop(0.45, outerColor);
+    outer.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.globalAlpha = 0.65;
+    gctx.fillStyle = outer;
+    gctx.fillRect(0, 0, 64, 64);
+
+    const core = gctx.createRadialGradient(32, 32, 1, 32, 32, 16);
+    core.addColorStop(0, coreColor);
+    core.addColorStop(0.55, coreColor);
+    core.addColorStop(1, 'rgba(0,0,0,0)');
+    gctx.globalAlpha = 1;
+    gctx.fillStyle = core;
+    gctx.fillRect(0, 0, 64, 64);
+
+    if (this.laserOrbSprites.size >= 16) {
+      const oldest = this.laserOrbSprites.keys().next().value;
+      if (oldest !== undefined) this.laserOrbSprites.delete(oldest);
+    }
+    this.laserOrbSprites.set(key, c);
+    return c;
+  }
+
+  /** 单四边形极速绘制三层复合电浆激光柱（彻底替代 3 次 lineCap='round' 粗描边 + 多次 arc） */
+  private drawLaserBeamSprite(
+    ctx: CanvasRenderingContext2D,
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    width: number,
+    outerColor: string,
+    midColor: string,
+    coreColor: string,
+    alpha: number,
+    startOrbScale = 0,
+    endOrbScale = 0,
+    startOrbColor?: string,
+  ): void {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy);
+    if (len < 1 || alpha <= 0.01) return;
+    const ang = Math.atan2(dy, dx);
+    const beamSprite = this.getLaserBeamSprite(outerColor, midColor, coreColor);
+    const fullH = width * 3.1;
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x1, y1);
+    ctx.rotate(ang);
+    if (beamSprite) {
+      ctx.drawImage(beamSprite, 0, -fullH * 0.5, len, fullH);
+    } else {
+      ctx.fillStyle = midColor;
+      ctx.fillRect(0, -width * 0.55, len, width * 1.1);
+      ctx.fillStyle = coreColor;
+      ctx.fillRect(0, -Math.max(1, width * 0.2), len, Math.max(2, width * 0.4));
+    }
+
+    if (endOrbScale > 0) {
+      const tipOrb = this.getLaserOrbSprite(midColor, coreColor);
+      const r = width * endOrbScale;
+      if (tipOrb) {
+        ctx.drawImage(tipOrb, len - r, -r, r * 2, r * 2);
+      } else {
+        ctx.fillStyle = coreColor;
+        ctx.beginPath();
+        ctx.arc(len, 0, r * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (startOrbScale > 0) {
+      const srcOrb = this.getLaserOrbSprite(startOrbColor ?? outerColor, coreColor);
+      const r = width * startOrbScale;
+      if (srcOrb) {
+        ctx.drawImage(srcOrb, -r, -r, r * 2, r * 2);
+      } else {
+        ctx.fillStyle = coreColor;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
   }
 
   private initDigitAtlases(): void {
@@ -270,7 +436,10 @@ export class RigRenderer {
 
   private applyCanvasResolution(): void {
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const dpr = this.ecoMode ? 1 : Math.min(2, rawDpr);
+    // 手机横屏（viewH<=640）视野超宽，原 dpr=2 会导致画布膨胀到 333 万+像素（比竖屏多 42%）；
+    // 限制手机横屏 dpr<=1.65（仍高于 1080P 视网膜清晰度），使横竖屏像素填充率完全均衡！
+    const maxDpr = this.orientation === 'landscape' && this.viewH <= 640 ? 1.65 : 2;
+    const dpr = this.ecoMode ? 1 : Math.min(maxDpr, rawDpr);
     this.dpr = dpr;
     const targetW = Math.round(this.viewW * dpr);
     const targetH = Math.round(this.viewH * dpr);
@@ -351,9 +520,14 @@ export class RigRenderer {
       this.drawPickups(ctx, engine);
       this.drawAfterimages(ctx, engine);
 
-      // 按 Y 轴深度排序渲染敌人与主角（2.5D 俯视角立体遮挡感）
+      // 按 Y 轴深度排序渲染敌人与主角（2.5D 俯视角立体遮挡感 + 轻量视口裁剪）
       const drawList: Array<{ y: number; draw: () => void }> = [];
+      const eMinX = this.camX - 130;
+      const eMaxX = this.camX + this.viewW + 130;
+      const eMinY = this.camY - 130;
+      const eMaxY = this.camY + this.viewH + 130;
       for (const e of engine.enemies) {
+        if (!e.isBoss && (e.x < eMinX || e.x > eMaxX || e.y < eMinY || e.y > eMaxY)) continue;
         drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e, engine.elapsedSec) });
       }
       drawList.push({ y: engine.playerY, draw: () => this.drawPlayerWithWeapons(ctx, engine) });
@@ -2119,46 +2293,11 @@ export class RigRenderer {
     for (const b of engine.beams) {
       const alpha = Math.max(0, b.life / b.maxLife);
       const w = b.width * (0.45 + 0.55 * alpha);
-      ctx.save();
-      ctx.lineCap = 'round';
-
-      // 外层霓虹光晕
-      ctx.globalAlpha = alpha * 0.34;
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = w * 2.5;
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
-
-      // 中层高饱和光束
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = b.color;
-      ctx.lineWidth = w * 1.15;
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
-
-      // 内层白炽激光芯
-      ctx.globalAlpha = alpha;
-      ctx.strokeStyle = b.coreColor;
-      ctx.lineWidth = Math.max(2, w * 0.42);
-      ctx.beginPath();
-      ctx.moveTo(b.x1, b.y1);
-      ctx.lineTo(b.x2, b.y2);
-      ctx.stroke();
-
-      // 起点能量闪耀
-      ctx.fillStyle = b.coreColor;
-      ctx.beginPath();
-      ctx.arc(b.x1, b.y1, w * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
+      this.drawLaserBeamSprite(ctx, b.x1, b.y1, b.x2, b.y2, w, b.color, b.color, b.coreColor, alpha, 1.15, 0.75);
     }
   }
 
-  /** 渲染持续扫射型聚能激光柱（平滑渐入/呼吸脉动/三层白炽电浆死光 + 枪口/末端灼烧辉光） */
+  /** 渲染持续扫射型聚能激光柱（预烘焙单次贴图电浆死光，0 路径三角化 + 0 多层过绘，横竖屏双激光满帧） */
   private drawContinuousWeaponLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
     for (let wi = 0; wi < engine.weapons.length; wi++) {
@@ -2179,120 +2318,72 @@ export class RigRenderer {
       const beamLen = w.laserBeamLen ?? def.range * 1.15;
       const baseWidth = (6.5 + w.tier * 1.35) * intensity * pulse;
 
-      ctx.save();
-      ctx.lineCap = 'round';
       for (let b = 0; b < beamCount; b++) {
         const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
         const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
         const end = clipRayToArena(muzzleX, muzzleY, ang, beamLen);
-        const endX = end.x;
-        const endY = end.y;
         const isCenterMain = beamCount >= 3 && Math.abs(frac) < 0.05;
         const bw = isCenterMain ? baseWidth * 1.22 : baseWidth;
-
-        // 1. 外层电浆辉光（紫青双色）
-        ctx.globalAlpha = 0.26 * intensity;
-        ctx.strokeStyle = isCenterMain ? def.accentColor : def.color;
-        ctx.lineWidth = bw * 2.55;
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(endX, endY);
-        ctx.stroke();
-
-        // 2. 中层高饱和死光束
-        ctx.globalAlpha = 0.86 * intensity;
-        ctx.strokeStyle = def.color;
-        ctx.lineWidth = bw * 1.12;
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(endX, endY);
-        ctx.stroke();
-
-        // 3. 内层白炽射线芯
-        ctx.globalAlpha = intensity;
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(2, bw * 0.42);
-        ctx.beginPath();
-        ctx.moveTo(muzzleX, muzzleY);
-        ctx.lineTo(endX, endY);
-        ctx.stroke();
-
-        // 末端灼烧亮斑
-        ctx.globalAlpha = 0.78 * intensity;
-        ctx.fillStyle = def.color;
-        ctx.beginPath();
-        ctx.arc(endX, endY, bw * 0.75, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = intensity;
-        ctx.fillStyle = '#ffffff';
-        ctx.beginPath();
-        ctx.arc(endX, endY, bw * 0.36, 0, Math.PI * 2);
-        ctx.fill();
+        const outerCol = isCenterMain ? def.accentColor : def.color;
+        this.drawLaserBeamSprite(
+          ctx,
+          muzzleX,
+          muzzleY,
+          end.x,
+          end.y,
+          bw,
+          outerCol,
+          def.color,
+          '#ffffff',
+          intensity,
+          b === 0 ? 1.45 : 0,
+          1.05,
+          def.accentColor,
+        );
       }
-
-      // 发射口持续高能聚光球
-      ctx.globalAlpha = 0.55 * intensity;
-      ctx.fillStyle = def.accentColor;
-      ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, baseWidth * 1.25, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = intensity;
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(muzzleX, muzzleY, baseWidth * 0.62, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
     }
   }
 
-  /** 渲染 Boss 扫场旋转激光束（预热阶段为高对比虚线预警，激活后为白炽霓虹光柱） */
+  /** 渲染 Boss 扫场旋转激光束（预热阶段为虚线预警，激活后走预烘焙单次贴图霓虹光柱） */
   private drawRotatingLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     for (const lz of engine.rotatingLasers) {
-      ctx.save();
-      ctx.translate(lz.x, lz.y);
-      ctx.lineCap = 'round';
       const isWarmup = lz.warmupSec > 0;
-      for (let k = 0; k < lz.count; k++) {
-        const a = lz.angle + (k / lz.count) * Math.PI * 2;
-        const ex = Math.cos(a) * lz.length;
-        const ey = Math.sin(a) * lz.length;
-        if (isWarmup) {
-          ctx.strokeStyle = lz.color;
-          ctx.globalAlpha = 0.55 + Math.sin(engine.elapsedSec * 28) * 0.35;
-          ctx.lineWidth = 3;
-          ctx.setLineDash([12, 8]);
-          ctx.beginPath();
+      if (isWarmup) {
+        ctx.save();
+        ctx.translate(lz.x, lz.y);
+        ctx.strokeStyle = lz.color;
+        ctx.globalAlpha = 0.55 + Math.sin(engine.elapsedSec * 28) * 0.35;
+        ctx.lineWidth = 3;
+        ctx.setLineDash([12, 8]);
+        ctx.beginPath();
+        for (let k = 0; k < lz.count; k++) {
+          const a = lz.angle + (k / lz.count) * Math.PI * 2;
           ctx.moveTo(0, 0);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
-          ctx.setLineDash([]);
-        } else {
-          ctx.globalAlpha = 0.32;
-          ctx.strokeStyle = lz.color;
-          ctx.lineWidth = 24;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
-
-          ctx.globalAlpha = 0.85;
-          ctx.strokeStyle = lz.color;
-          ctx.lineWidth = 10;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
-
-          ctx.globalAlpha = 1;
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 3.5;
-          ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(ex, ey);
-          ctx.stroke();
+          ctx.lineTo(Math.cos(a) * lz.length, Math.sin(a) * lz.length);
+        }
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      } else {
+        for (let k = 0; k < lz.count; k++) {
+          const a = lz.angle + (k / lz.count) * Math.PI * 2;
+          const end = clipRayToArena(lz.x, lz.y, a, lz.length);
+          this.drawLaserBeamSprite(
+            ctx,
+            lz.x,
+            lz.y,
+            end.x,
+            end.y,
+            8.8,
+            lz.color,
+            lz.color,
+            '#ffffff',
+            0.96,
+            k === 0 ? 1.35 : 0,
+            0.95,
+          );
         }
       }
-      ctx.restore();
     }
   }
 
