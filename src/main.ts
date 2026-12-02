@@ -447,41 +447,107 @@ function paintWeaponThumbs(root: ParentNode): void {
   });
 }
 
-// ===== 战斗 HUD 渲染 =====
+// ===== 战斗 HUD 渲染（全字段脏检查缓存，彻底消除 60fps 无效 DOM / CSS 重排重绘！） =====
+const hudCache = {
+  showHud: false,
+  hpStr: '',
+  hpPct: -1,
+  gold: -1,
+  kills: -1,
+  combo: -1,
+  comboBonus: '',
+  waveTitle: '',
+  waveTimer: '',
+  waveEnraged: false,
+  bossVisible: false,
+  bossName: '',
+  bossHpStr: '',
+  bossPct: -1,
+  swarmVisible: false,
+  skillName: '',
+  glow1: '',
+  glow2: '',
+  ready: true,
+  cdStr: '',
+  ringOffset: '',
+};
+dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
+dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
+
 function syncHud(): void {
   const showHud = engine.phase === 'combat';
-  hudLayer.classList.toggle('hidden', !showHud);
+  if (hudCache.showHud !== showHud) {
+    hudCache.showHud = showHud;
+    hudLayer.classList.toggle('hidden', !showHud);
+  }
   if (!showHud) return;
 
-  hpText.textContent = `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
-  hpFill.style.width = `${Math.max(0, (engine.playerHp / engine.stats.maxHp) * 100)}%`;
-  goldText.textContent = `${engine.gold}`;
-  killsText.textContent = `${engine.totalKills}`;
+  const hpCur = Math.ceil(engine.playerHp);
+  const hpMax = engine.stats.maxHp;
+  const hpStr = `${hpCur}/${hpMax}`;
+  if (hudCache.hpStr !== hpStr) {
+    hudCache.hpStr = hpStr;
+    hpText.textContent = hpStr;
+  }
+  const hpPct = Math.max(0, Math.round((engine.playerHp / Math.max(1, hpMax)) * 200) * 0.5);
+  if (hudCache.hpPct !== hpPct) {
+    hudCache.hpPct = hpPct;
+    hpFill.style.width = `${hpPct}%`;
+  }
+  if (hudCache.gold !== engine.gold) {
+    hudCache.gold = engine.gold;
+    goldText.textContent = `${engine.gold}`;
+  }
+  if (hudCache.kills !== engine.totalKills) {
+    hudCache.kills = engine.totalKills;
+    killsText.textContent = `${engine.totalKills}`;
+  }
 
   const showCombo = engine.comboCount >= 2;
-  comboBox.classList.toggle('hidden', !showCombo);
   if (showCombo) {
-    comboCountEl.textContent = `${engine.comboCount}`;
-    const bonus = Math.round(engine.getComboGoldBonusPct() * 100);
-    comboBonusEl.textContent = bonus > 0 ? `金币 +${bonus}%` : '';
+    if (hudCache.combo < 2) comboBox.classList.remove('hidden');
+    if (hudCache.combo !== engine.comboCount) {
+      hudCache.combo = engine.comboCount;
+      comboCountEl.textContent = `${engine.comboCount}`;
+      const bonus = Math.round(engine.getComboGoldBonusPct() * 100);
+      const bonusStr = bonus > 0 ? `金币 +${bonus}%` : '';
+      if (hudCache.comboBonus !== bonusStr) {
+        hudCache.comboBonus = bonusStr;
+        comboBonusEl.textContent = bonusStr;
+      }
+    }
+  } else if (hudCache.combo >= 2 || hudCache.combo === -1) {
+    hudCache.combo = 0;
+    comboBox.classList.add('hidden');
   }
 
   const spec = engine.getCurrentWaveSpec();
   const totalW = engine.getTotalWavesInChapter();
-  waveTitle.textContent = engine.endlessMode
+  const wt = engine.endlessMode
     ? `∞ 无尽第 ${spec.wave} 层 · 烈度 Lv.${engine.endlessBossKills + 1}`
     : `${CHAPTERS[engine.chapterId].code} W${String(spec.wave).padStart(2, '0')}/${totalW} · ${spec.title}`;
-  if (spec.bossKind && engine.bossEnraged) {
-    waveTimer.textContent = '狂暴';
-    waveTimer.style.color = '#fb7185';
-  } else {
-    waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
-    waveTimer.style.color = '';
+  if (hudCache.waveTitle !== wt) {
+    hudCache.waveTitle = wt;
+    waveTitle.textContent = wt;
+  }
+  const enraged = Boolean(spec.bossKind && engine.bossEnraged);
+  const timerStr = enraged ? '狂暴' : `${Math.ceil(engine.waveTimeLeft)}`;
+  if (hudCache.waveTimer !== timerStr) {
+    hudCache.waveTimer = timerStr;
+    waveTimer.textContent = timerStr;
+  }
+  if (hudCache.waveEnraged !== enraged) {
+    hudCache.waveEnraged = enraged;
+    waveTimer.style.color = enraged ? '#fb7185' : '';
   }
 
-  // Boss 专属顶部大血条（展示三阶段标识与护盾减伤提示）
+  // Boss 专属顶部大血条
   const boss = engine.getActiveBoss();
-  bossBar.classList.toggle('hidden', !boss);
+  const bossVis = Boolean(boss);
+  if (hudCache.bossVisible !== bossVis) {
+    hudCache.bossVisible = bossVis;
+    bossBar.classList.toggle('hidden', !bossVis);
+  }
   if (boss) {
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
@@ -491,35 +557,68 @@ function syncHud(): void {
           : boss.bossPhase === 2
             ? ' · ★P2 阶段觉醒'
             : ' · P1';
-    bossNameEl.textContent = `${ENEMIES[boss.kind].name}${phaseTag}`;
-    bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
-    bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    const bName = `${ENEMIES[boss.kind].name}${phaseTag}`;
+    if (hudCache.bossName !== bName) {
+      hudCache.bossName = bName;
+      bossNameEl.textContent = bName;
+    }
+    const bHpStr = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
+    if (hudCache.bossHpStr !== bHpStr) {
+      hudCache.bossHpStr = bHpStr;
+      bossHpEl.textContent = bHpStr;
+    }
+    const bPct = Math.max(0, Math.round((boss.hp / Math.max(1, boss.maxHp)) * 200) * 0.5);
+    if (hudCache.bossPct !== bPct) {
+      hudCache.bossPct = bPct;
+      bossFillEl.style.width = `${bPct}%`;
+    }
   }
 
-  // 怪潮来袭预警横幅
-  swarmBannerEl.classList.toggle('hidden', engine.swarmRushBannerTimer <= 0);
+  const swarmVis = engine.swarmRushBannerTimer > 0;
+  if (hudCache.swarmVisible !== swarmVis) {
+    hudCache.swarmVisible = swarmVis;
+    swarmBannerEl.classList.toggle('hidden', !swarmVis);
+  }
 
   const hero = engine.getActiveHero();
   const skin = engine.getActiveSkin();
-  dashSkillTitle.textContent = hero.skill.name;
+  if (hudCache.skillName !== hero.skill.name) {
+    hudCache.skillName = hero.skill.name;
+    dashSkillTitle.textContent = hero.skill.name;
+  }
   if (dashSkillIcon.dataset.skillKind !== hero.skill.kind) {
     dashSkillIcon.dataset.skillKind = hero.skill.kind;
     dashSkillIcon.innerHTML = getSkillIconSvg(hero.skill.kind, 28);
   }
-  dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
-  dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
-  dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
+  if (hudCache.glow1 !== skin.palette.skillPrimary) {
+    hudCache.glow1 = skin.palette.skillPrimary;
+    dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
+  }
+  if (hudCache.glow2 !== skin.palette.skillSecondary) {
+    hudCache.glow2 = skin.palette.skillSecondary;
+    dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
+  }
 
   const ready = engine.dashCooldown <= 0;
-  dashBtn.classList.toggle('ready', ready);
-  dashCdNum.classList.toggle('hidden', ready);
+  if (hudCache.ready !== ready) {
+    hudCache.ready = ready;
+    dashBtn.classList.toggle('ready', ready);
+    dashCdNum.classList.toggle('hidden', ready);
+  }
   if (!ready) {
-    dashCdNum.textContent = engine.dashCooldown >= 1 ? engine.dashCooldown.toFixed(1) : engine.dashCooldown.toFixed(1);
+    const cdStr = engine.dashCooldown.toFixed(1);
+    if (hudCache.cdStr !== cdStr) {
+      hudCache.cdStr = cdStr;
+      dashCdNum.textContent = cdStr;
+    }
   }
   const maxCd = engine.getEffectiveSkillCooldown();
   const ratio = ready ? 1 : Math.max(0, Math.min(1, 1 - engine.dashCooldown / Math.max(0.1, maxCd)));
-  dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
-  dashCdRing.style.strokeDashoffset = `${SKILL_RING_CIRCUMFERENCE * (1 - ratio)}`;
+  const ringOffset = (SKILL_RING_CIRCUMFERENCE * (1 - ratio)).toFixed(1);
+  if (hudCache.ringOffset !== ringOffset) {
+    hudCache.ringOffset = ringOffset;
+    dashCdRing.style.strokeDashoffset = ringOffset;
+  }
 }
 
 function renderWeaponsDock(): void {
@@ -1348,7 +1447,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.9</span>
+          <span class="brand-code">CYBER BLADE // V1.10</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">

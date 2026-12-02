@@ -91,6 +91,14 @@ export class RigRenderer {
   private digitAtlases = new Map<string, Map<string, GlyphSprite>>();
   /** 状态文案离屏位图缓存（⚡超载!/闪避! 等，LRU 最多 64 项） */
   private textBitmapCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
+  /** 静态竞技场地板 + 外围平台离屏缓存（每章仅烘焙 1 次，每帧 1 次 drawImage 替代 300+ 绘制指令） */
+  private arenaCacheCanvas: HTMLCanvasElement | null = null;
+  private arenaCacheChapter: ChapterId | null = null;
+  private readonly arenaApron = 320;
+  /** 英雄背后氛围径向光晕离屏缓存（消除每帧 createRadialGradient 分配） */
+  private playerGlowCache = new Map<string, HTMLCanvasElement>();
+  /** 复用的可见敌人排序缓冲（零每帧闭包与数组 GC 分配） */
+  private visibleEnemies: EnemyEntity[] = [];
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -233,12 +241,13 @@ export class RigRenderer {
     let shakeX = 0;
     let shakeY = 0;
     if (engine.shakeTime > 0) {
-      shakeX = (Math.random() - 0.5) * 2 * engine.shakeMagnitude;
-      shakeY = (Math.random() - 0.5) * 2 * engine.shakeMagnitude;
+      // 整数像素对齐抖动，杜绝霰弹/激光震屏时触发整幅画布亚像素重采样掉帧
+      shakeX = Math.round((Math.random() - 0.5) * 2 * engine.shakeMagnitude);
+      shakeY = Math.round((Math.random() - 0.5) * 2 * engine.shakeMagnitude);
     }
 
     ctx.save();
-    ctx.fillStyle = '#090d1a';
+    ctx.fillStyle = '#070b16';
     ctx.fillRect(0, 0, this.viewW, this.viewH);
 
     // 切入世界坐标
@@ -251,14 +260,34 @@ export class RigRenderer {
     this.drawPickups(ctx, engine);
     this.drawAfterimages(ctx, engine);
 
-    // 按 Y 轴深度排序渲染敌人与主角（2.5D 俯视角立体遮挡感）
-    const drawList: Array<{ y: number; draw: () => void }> = [];
+    // 视口剔除 + 零闭包按 Y 轴深度排序渲染可见敌人与主角（2.5D 俯视角立体遮挡感）
+    const vis = this.visibleEnemies;
+    vis.length = 0;
+    const minX = this.camX - 96;
+    const maxX = this.camX + this.viewW + 96;
+    const minY = this.camY - 96;
+    const maxY = this.camY + this.viewH + 96;
     for (const e of engine.enemies) {
-      drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e, engine.elapsedSec) });
+      const margin = e.isBoss ? 140 : 0;
+      if (e.x < minX - margin || e.x > maxX + margin || e.y < minY - margin || e.y > maxY + margin) {
+        continue;
+      }
+      vis.push(e);
     }
-    drawList.push({ y: engine.playerY, draw: () => this.drawPlayerWithWeapons(ctx, engine) });
-    drawList.sort((a, b) => a.y - b.y);
-    for (const item of drawList) item.draw();
+    vis.sort((a, b) => a.y - b.y);
+    let playerDrawn = false;
+    const py = engine.playerY;
+    for (let i = 0; i < vis.length; i++) {
+      const e = vis[i];
+      if (!playerDrawn && e.y > py) {
+        this.drawPlayerWithWeapons(ctx, engine);
+        playerDrawn = true;
+      }
+      this.drawEnemy(ctx, e, engine.elapsedSec);
+    }
+    if (!playerDrawn) {
+      this.drawPlayerWithWeapons(ctx, engine);
+    }
 
     this.drawShockwaves(ctx, engine);
     this.drawBossShieldTethers(ctx, engine);
@@ -455,170 +484,251 @@ export class RigRenderer {
     }
   }
 
-  private drawArena(ctx: CanvasRenderingContext2D, chapterId: ChapterId, t: number): void {
-    const theme =
-      chapterId === 'shrine'
+  private getArenaTheme(chapterId: ChapterId) {
+    return chapterId === 'shrine'
+      ? {
+          bg: '#160d18',
+          grid: 'rgba(251, 113, 133, 0.065)',
+          decoA: 'rgba(251, 191, 36, 0.11)',
+          decoB: 'rgba(244, 63, 94, 0.09)',
+          ring: 'rgba(251, 113, 133, 0.12)',
+          moteA: 'rgba(251, 191, 36, 0.3)',
+          moteB: 'rgba(251, 113, 133, 0.28)',
+          borderOut: 'rgba(251, 191, 36, 0.65)',
+          borderIn: 'rgba(244, 63, 94, 0.45)',
+        }
+      : chapterId === 'void'
         ? {
-            bg: '#160d18',
-            grid: 'rgba(251, 113, 133, 0.065)',
-            decoA: 'rgba(251, 191, 36, 0.11)',
-            decoB: 'rgba(244, 63, 94, 0.09)',
-            ring: 'rgba(251, 113, 133, 0.12)',
-            moteA: 'rgba(251, 191, 36, 0.3)',
-            moteB: 'rgba(251, 113, 133, 0.28)',
-            borderOut: 'rgba(251, 191, 36, 0.65)',
-            borderIn: 'rgba(244, 63, 94, 0.45)',
+            bg: '#0c081a',
+            grid: 'rgba(192, 132, 252, 0.075)',
+            decoA: 'rgba(103, 232, 249, 0.1)',
+            decoB: 'rgba(192, 132, 252, 0.11)',
+            ring: 'rgba(192, 132, 252, 0.14)',
+            moteA: 'rgba(103, 232, 249, 0.3)',
+            moteB: 'rgba(192, 132, 252, 0.3)',
+            borderOut: 'rgba(192, 132, 252, 0.7)',
+            borderIn: 'rgba(103, 232, 249, 0.45)',
           }
-        : chapterId === 'void'
-          ? {
-              bg: '#0c081a',
-              grid: 'rgba(192, 132, 252, 0.075)',
-              decoA: 'rgba(103, 232, 249, 0.1)',
-              decoB: 'rgba(192, 132, 252, 0.11)',
-              ring: 'rgba(192, 132, 252, 0.14)',
-              moteA: 'rgba(103, 232, 249, 0.3)',
-              moteB: 'rgba(192, 132, 252, 0.3)',
-              borderOut: 'rgba(192, 132, 252, 0.7)',
-              borderIn: 'rgba(103, 232, 249, 0.45)',
-            }
-          : {
-              bg: '#0e1424',
-              grid: 'rgba(56, 189, 248, 0.055)',
-              decoA: 'rgba(45, 212, 191, 0.09)',
-              decoB: 'rgba(56, 189, 248, 0.07)',
-              ring: 'rgba(56, 189, 248, 0.08)',
-              moteA: 'rgba(253, 224, 71, 0.25)',
-              moteB: 'rgba(56, 189, 248, 0.25)',
-              borderOut: 'rgba(244, 63, 94, 0.65)',
-              borderIn: 'rgba(56, 189, 248, 0.35)',
-            };
+        : {
+            bg: '#0e1424',
+            grid: 'rgba(56, 189, 248, 0.055)',
+            decoA: 'rgba(45, 212, 191, 0.09)',
+            decoB: 'rgba(56, 189, 248, 0.07)',
+            ring: 'rgba(56, 189, 248, 0.08)',
+            moteA: 'rgba(253, 224, 71, 0.25)',
+            moteB: 'rgba(56, 189, 248, 0.25)',
+            borderOut: 'rgba(244, 63, 94, 0.65)',
+            borderIn: 'rgba(56, 189, 248, 0.35)',
+          };
+  }
 
-    // 竞技场外围悬空赛博平台暗纹（确保顶/底安全留白区质感高级，不露生硬纯黑边）
-    const apron = 320;
-    ctx.fillStyle = '#070b16';
-    ctx.fillRect(-apron, -apron, ARENA_W + apron * 2, ARENA_H + apron * 2);
-    ctx.save();
-    ctx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
-    ctx.lineWidth = 1;
+  private ensureArenaCache(chapterId: ChapterId): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    if (this.arenaCacheCanvas && this.arenaCacheChapter === chapterId) {
+      return this.arenaCacheCanvas;
+    }
+    const apron = this.arenaApron;
+    const totalW = ARENA_W + apron * 2;
+    const totalH = ARENA_H + apron * 2;
+    const off = this.arenaCacheCanvas ?? document.createElement('canvas');
+    if (off.width !== totalW || off.height !== totalH) {
+      off.width = totalW;
+      off.height = totalH;
+    }
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+
+    const theme = this.getArenaTheme(chapterId);
+    octx.save();
+    octx.translate(apron, apron);
+
+    // 1. 竞技场外围悬空赛博平台暗纹
+    octx.fillStyle = '#070b16';
+    octx.fillRect(-apron, -apron, totalW, totalH);
+    octx.strokeStyle = 'rgba(56, 189, 248, 0.045)';
+    octx.lineWidth = 1;
     const outerStep = 96;
-    const oxStart = Math.floor((this.camX - outerStep) / outerStep) * outerStep;
-    const oxEnd = this.camX + this.viewW + outerStep;
-    const oyStart = Math.floor((this.camY - outerStep) / outerStep) * outerStep;
-    const oyEnd = this.camY + this.viewH + outerStep;
-    for (let x = oxStart; x <= oxEnd; x += outerStep) {
-      ctx.beginPath();
-      ctx.moveTo(x, oyStart);
-      ctx.lineTo(x, oyEnd);
-      ctx.stroke();
+    octx.beginPath();
+    for (let x = -apron; x <= ARENA_W + apron; x += outerStep) {
+      octx.moveTo(x, -apron);
+      octx.lineTo(x, ARENA_H + apron);
     }
-    for (let y = oyStart; y <= oyEnd; y += outerStep) {
-      ctx.beginPath();
-      ctx.moveTo(oxStart, y);
-      ctx.lineTo(oxEnd, y);
-      ctx.stroke();
+    for (let y = -apron; y <= ARENA_H + apron; y += outerStep) {
+      octx.moveTo(-apron, y);
+      octx.lineTo(ARENA_W + apron, y);
     }
-    ctx.strokeStyle = theme.borderIn;
-    ctx.globalAlpha = 0.25;
-    ctx.lineWidth = 2;
-    ctx.strokeRect(-18, -18, ARENA_W + 36, ARENA_H + 36);
-    ctx.restore();
+    octx.stroke();
 
-    ctx.fillStyle = theme.bg;
-    ctx.fillRect(0, 0, ARENA_W, ARENA_H);
+    octx.save();
+    octx.strokeStyle = theme.borderIn;
+    octx.globalAlpha = 0.25;
+    octx.lineWidth = 2;
+    octx.strokeRect(-18, -18, ARENA_W + 36, ARENA_H + 36);
+    octx.restore();
+
+    // 2. 竞技场地板 + 纹理砖块
+    octx.fillStyle = theme.bg;
+    octx.fillRect(0, 0, ARENA_W, ARENA_H);
 
     const tile = 72;
-    const startX = Math.max(0, Math.floor(this.camX / tile) * tile);
-    const endX = Math.min(ARENA_W, this.camX + this.viewW + tile);
-    const startY = Math.max(0, Math.floor(this.camY / tile) * tile);
-    const endY = Math.min(ARENA_H, this.camY + this.viewH + tile);
-
-    for (let x = startX; x < endX; x += tile) {
-      for (let y = startY; y < endY; y += tile) {
+    for (let x = 0; x < ARENA_W; x += tile) {
+      for (let y = 0; y < ARENA_H; y += tile) {
         const ix = Math.round(x / tile);
         const iy = Math.round(y / tile);
         if ((ix + iy) % 2 === 0) {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
-          ctx.fillRect(x, y, tile, tile);
+          octx.fillStyle = 'rgba(255, 255, 255, 0.018)';
+          octx.fillRect(x, y, tile, tile);
         }
         const hash = Math.abs(((ix * 73856093) ^ (iy * 19349663)) % 41);
         if (hash === 7) {
-          ctx.fillStyle = theme.decoA;
-          ctx.beginPath();
+          octx.fillStyle = theme.decoA;
+          octx.beginPath();
           if (chapterId === 'shrine') {
-            ctx.arc(x + 36, y + 36, 7, 0, Math.PI * 2);
+            octx.arc(x + 36, y + 36, 7, 0, Math.PI * 2);
           } else if (chapterId === 'void') {
-            ctx.moveTo(x + 36, y + 26);
-            ctx.lineTo(x + 46, y + 36);
-            ctx.lineTo(x + 36, y + 46);
-            ctx.lineTo(x + 26, y + 36);
-            ctx.closePath();
+            octx.moveTo(x + 36, y + 26);
+            octx.lineTo(x + 46, y + 36);
+            octx.lineTo(x + 36, y + 46);
+            octx.lineTo(x + 26, y + 36);
+            octx.closePath();
           } else {
-            ctx.ellipse(x + 36, y + 36, 9, 2.5, 0.6, 0, Math.PI * 2);
+            octx.ellipse(x + 36, y + 36, 9, 2.5, 0.6, 0, Math.PI * 2);
           }
-          ctx.fill();
+          octx.fill();
         } else if (hash === 23) {
-          ctx.strokeStyle = theme.decoB;
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 14, y + 14, tile - 28, tile - 28);
+          octx.strokeStyle = theme.decoB;
+          octx.lineWidth = 1;
+          octx.strokeRect(x + 14, y + 14, tile - 28, tile - 28);
         }
       }
     }
 
-    ctx.strokeStyle = theme.grid;
-    ctx.lineWidth = 1;
-    for (let x = startX; x <= endX; x += tile) {
-      ctx.beginPath();
-      ctx.moveTo(x, startY);
-      ctx.lineTo(x, endY);
-      ctx.stroke();
+    // 3. 室内网格（合并为单条路径）
+    octx.strokeStyle = theme.grid;
+    octx.lineWidth = 1;
+    octx.beginPath();
+    for (let x = 0; x <= ARENA_W; x += tile) {
+      octx.moveTo(x, 0);
+      octx.lineTo(x, ARENA_H);
     }
-    for (let y = startY; y <= endY; y += tile) {
-      ctx.beginPath();
-      ctx.moveTo(startX, y);
-      ctx.lineTo(endX, y);
-      ctx.stroke();
+    for (let y = 0; y <= ARENA_H; y += tile) {
+      octx.moveTo(0, y);
+      octx.lineTo(ARENA_W, y);
+    }
+    octx.stroke();
+
+    // 4. 中央章节专属法阵地纹
+    octx.save();
+    octx.translate(ARENA_W / 2, ARENA_H / 2);
+    octx.strokeStyle = theme.ring;
+    octx.lineWidth = 2;
+    octx.beginPath();
+    octx.arc(0, 0, 180, 0, Math.PI * 2);
+    octx.stroke();
+    octx.setLineDash([12, 10]);
+    octx.beginPath();
+    octx.arc(0, 0, 215, 0, Math.PI * 2);
+    octx.stroke();
+    octx.setLineDash([]);
+    octx.restore();
+
+    // 5. 竞技场霓虹边界护栏
+    octx.strokeStyle = theme.borderOut;
+    octx.lineWidth = 4;
+    octx.strokeRect(18, 18, ARENA_W - 36, ARENA_H - 36);
+    octx.strokeStyle = theme.borderIn;
+    octx.lineWidth = 1.5;
+    octx.strokeRect(26, 26, ARENA_W - 52, ARENA_H - 52);
+
+    octx.restore();
+    this.arenaCacheCanvas = off;
+    this.arenaCacheChapter = chapterId;
+    return off;
+  }
+
+  private getOrBakePlayerGlow(innerColor: string, outerColor: string): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const key = `${innerColor}|${outerColor}`;
+    const hit = this.playerGlowCache.get(key);
+    if (hit) return hit;
+    const size = 80;
+    const off = document.createElement('canvas');
+    off.width = size;
+    off.height = size;
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    const grad = octx.createRadialGradient(40, 40, 2, 40, 40, 38);
+    grad.addColorStop(0, innerColor);
+    grad.addColorStop(0.6, outerColor);
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    octx.fillStyle = grad;
+    octx.beginPath();
+    octx.arc(40, 40, 38, 0, Math.PI * 2);
+    octx.fill();
+    this.playerGlowCache.set(key, off);
+    return off;
+  }
+
+  private drawArena(ctx: CanvasRenderingContext2D, chapterId: ChapterId, t: number): void {
+    const theme = this.getArenaTheme(chapterId);
+    const cache = this.ensureArenaCache(chapterId);
+
+    if (cache) {
+      // 仅拷贝当前可见视野裁剪块（1 次 GPU 贴图替代每帧 300+ 条地板与网格绘制调用）
+      const apron = this.arenaApron;
+      const vx0 = Math.max(-apron, Math.floor(this.camX) - 16);
+      const vy0 = Math.max(-apron, Math.floor(this.camY) - 16);
+      const vx1 = Math.min(ARENA_W + apron, Math.ceil(this.camX + this.viewW) + 16);
+      const vy1 = Math.min(ARENA_H + apron, Math.ceil(this.camY + this.viewH) + 16);
+      const sw = vx1 - vx0;
+      const sh = vy1 - vy0;
+      if (sw > 0 && sh > 0) {
+        ctx.drawImage(cache, vx0 + apron, vy0 + apron, sw, sh, vx0, vy0, sw, sh);
+      }
+    } else {
+      ctx.fillStyle = theme.bg;
+      ctx.fillRect(0, 0, ARENA_W, ARENA_H);
     }
 
-    // 中央章节专属法阵地纹
-    ctx.save();
-    ctx.translate(ARENA_W / 2, ARENA_H / 2);
-    ctx.strokeStyle = theme.ring;
-    ctx.lineWidth = 2;
+    // 漂浮章节氛围萤火/灯笼光点（分两色合批绘制）
+    const minX = this.camX - 20;
+    const maxX = this.camX + this.viewW + 20;
+    const minY = this.camY - 20;
+    const maxY = this.camY + this.viewH + 20;
+    ctx.fillStyle = theme.moteA;
     ctx.beginPath();
-    ctx.arc(0, 0, 180, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.arc(0, 0, 215, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.restore();
-
-    // 漂浮章节氛围萤火/灯笼光点
-    for (let i = 0; i < 18; i++) {
+    for (let i = 0; i < 18; i += 3) {
       const fx = ((i * 197 + t * (10 + (i % 4) * 4)) % (ARENA_W - 80)) + 40;
       const fy = ((i * 311 + Math.sin(t * 0.9 + i) * 35) % (ARENA_H - 80)) + 40;
-      if (fx < this.camX - 20 || fx > this.camX + this.viewW + 20 || fy < this.camY - 20 || fy > this.camY + this.viewH + 20) {
-        continue;
-      }
-      ctx.fillStyle = i % 3 === 0 ? theme.moteA : theme.moteB;
-      ctx.beginPath();
+      if (fx < minX || fx > maxX || fy < minY || fy > maxY) continue;
+      ctx.moveTo(fx + 2.4, fy);
       ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
-      ctx.fill();
     }
+    ctx.fill();
 
-    // 竞技场霓虹边界护栏
-    ctx.strokeStyle = theme.borderOut;
-    ctx.lineWidth = 4;
-    ctx.strokeRect(18, 18, ARENA_W - 36, ARENA_H - 36);
-    ctx.strokeStyle = theme.borderIn;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(26, 26, ARENA_W - 52, ARENA_H - 52);
+    ctx.fillStyle = theme.moteB;
+    ctx.beginPath();
+    for (let i = 0; i < 18; i++) {
+      if (i % 3 === 0) continue;
+      const fx = ((i * 197 + t * (10 + (i % 4) * 4)) % (ARENA_W - 80)) + 40;
+      const fy = ((i * 311 + Math.sin(t * 0.9 + i) * 35) % (ARENA_H - 80)) + 40;
+      if (fx < minX || fx > maxX || fy < minY || fy > maxY) continue;
+      ctx.moveTo(fx + 2.4, fy);
+      ctx.arc(fx, fy, 2.4, 0, Math.PI * 2);
+    }
+    ctx.fill();
   }
 
   /** 地面红圈预警（自爆灯 / 炎魔狐火柱 / 机械猫神轨道轰炸） */
   private drawHazards(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 160;
+    const maxX = this.camX + this.viewW + 160;
+    const minY = this.camY - 160;
+    const maxY = this.camY + this.viewH + 160;
     for (const h of engine.hazards) {
+      if (h.x + h.radius < minX || h.x - h.radius > maxX || h.y + h.radius < minY || h.y - h.radius > maxY) {
+        continue;
+      }
       const prog = Math.max(0, Math.min(1, 1 - h.delaySec / Math.max(0.05, h.maxDelaySec)));
       ctx.save();
       ctx.translate(h.x, h.y);
@@ -706,15 +816,14 @@ export class RigRenderer {
     ctx.save();
     ctx.globalAlpha = strobe;
 
-    // 背后皮肤氛围光晕
-    const glow = ctx.createRadialGradient(bodyX, bodyY - 2, 2, bodyX, bodyY - 2, 38);
-    glow.addColorStop(0, dashing ? 'rgba(253, 224, 71, 0.44)' : pal.glowInner);
-    glow.addColorStop(0.6, pal.glowOuter);
-    glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(bodyX, bodyY - 2, 38, 0, Math.PI * 2);
-    ctx.fill();
+    // 背后皮肤氛围光晕（离屏径向渐变缓存，零每帧 createRadialGradient 分配）
+    const glowSprite = this.getOrBakePlayerGlow(
+      dashing ? 'rgba(253, 224, 71, 0.44)' : pal.glowInner,
+      pal.glowOuter,
+    );
+    if (glowSprite) {
+      ctx.drawImage(glowSprite, Math.round(bodyX - 40), Math.round(bodyY - 42));
+    }
 
     // === 3. 英雄专属尾巴（猫尾 / 蓬松狐尾 / 雷霆机械尾 / 影皇灵尾） ===
     drawHeroTail(ctx, bodyX, bodyY, facing, heroId, skin, t, moving);
@@ -1740,66 +1849,101 @@ export class RigRenderer {
 
   private drawPickups(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const minX = this.camX - 36;
+    const maxX = this.camX + this.viewW + 36;
+    const minY = this.camY - 36;
+    const maxY = this.camY + this.viewH + 36;
+
+    // 高频金币三层合批绘制（零每颗 save/restore，100 颗金币仅需 3 次 GPU 绘制调用）
+    let hasGold = false;
     for (const pk of engine.pickups) {
+      if (pk.x < minX || pk.x > maxX || pk.y < minY || pk.y > maxY) continue;
+      if (pk.kind === 'gold') {
+        hasGold = true;
+        continue;
+      }
       const bob = Math.sin(t * 6 + pk.id) * 2.5;
-      ctx.save();
-      ctx.translate(pk.x, pk.y + bob);
+      const px = pk.x;
+      const py = pk.y + bob;
       if (pk.kind === 'chest') {
-        // 金冠精英掉落的发光星辰宝箱
         const pulse = 1 + Math.sin(t * 8) * 0.1;
         ctx.fillStyle = 'rgba(251, 191, 36, 0.32)';
         ctx.beginPath();
-        ctx.arc(0, 0, 22 * pulse, 0, Math.PI * 2);
+        ctx.arc(px, py, 22 * pulse, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#92400e';
         ctx.beginPath();
-        ctx.roundRect(-12, -9, 24, 18, 4);
+        ctx.roundRect(px - 12, py - 9, 24, 18, 4);
         ctx.fill();
         ctx.strokeStyle = '#fde047';
         ctx.lineWidth = 2.2;
         ctx.stroke();
         ctx.fillStyle = '#fbbf24';
-        ctx.fillRect(-12, -2, 24, 4);
+        ctx.fillRect(px - 12, py - 2, 24, 4);
         ctx.fillStyle = '#67e8f9';
         ctx.beginPath();
-        ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (pk.kind === 'gold') {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.32)';
-        ctx.beginPath();
-        ctx.arc(0, 0, 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.moveTo(0, -7);
-        ctx.lineTo(5.5, 0);
-        ctx.lineTo(0, 7);
-        ctx.lineTo(-5.5, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#fef9c3';
-        ctx.beginPath();
-        ctx.moveTo(0, -3.5);
-        ctx.lineTo(2.5, 0);
-        ctx.lineTo(0, 3.5);
-        ctx.lineTo(-2.5, 0);
-        ctx.closePath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
         ctx.fill();
       } else {
         ctx.fillStyle = '#10b981';
         ctx.beginPath();
-        ctx.arc(0, 0, 8, 0, Math.PI * 2);
+        ctx.arc(px, py, 8, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-5, -1.6, 10, 3.2);
-        ctx.fillRect(-1.6, -5, 3.2, 10);
+        ctx.fillRect(px - 5, py - 1.6, 10, 3.2);
+        ctx.fillRect(px - 1.6, py - 5, 3.2, 10);
       }
-      ctx.restore();
     }
+
+    if (!hasGold) return;
+
+    // 1. 金币外层柔光
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.32)';
+    ctx.beginPath();
+    for (const pk of engine.pickups) {
+      if (pk.kind !== 'gold' || pk.x < minX || pk.x > maxX || pk.y < minY || pk.y > maxY) continue;
+      const py = pk.y + Math.sin(t * 6 + pk.id) * 2.5;
+      ctx.moveTo(pk.x + 11, py);
+      ctx.arc(pk.x, py, 11, 0, Math.PI * 2);
+    }
+    ctx.fill();
+
+    // 2. 金币主体菱晶
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    for (const pk of engine.pickups) {
+      if (pk.kind !== 'gold' || pk.x < minX || pk.x > maxX || pk.y < minY || pk.y > maxY) continue;
+      const py = pk.y + Math.sin(t * 6 + pk.id) * 2.5;
+      ctx.moveTo(pk.x, py - 7);
+      ctx.lineTo(pk.x + 5.5, py);
+      ctx.lineTo(pk.x, py + 7);
+      ctx.lineTo(pk.x - 5.5, py);
+      ctx.closePath();
+    }
+    ctx.fill();
+
+    // 3. 金币高光核心
+    ctx.fillStyle = '#fef9c3';
+    ctx.beginPath();
+    for (const pk of engine.pickups) {
+      if (pk.kind !== 'gold' || pk.x < minX || pk.x > maxX || pk.y < minY || pk.y > maxY) continue;
+      const py = pk.y + Math.sin(t * 6 + pk.id) * 2.5;
+      ctx.moveTo(pk.x, py - 3.5);
+      ctx.lineTo(pk.x + 2.5, py);
+      ctx.lineTo(pk.x, py + 3.5);
+      ctx.lineTo(pk.x - 2.5, py);
+      ctx.closePath();
+    }
+    ctx.fill();
   }
 
   private drawAfterimages(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 48;
+    const maxX = this.camX + this.viewW + 48;
+    const minY = this.camY - 48;
+    const maxY = this.camY + this.viewH + 48;
     for (const tr of engine.afterimages) {
+      if (tr.x < minX || tr.x > maxX || tr.y < minY || tr.y > maxY) continue;
       const a = Math.max(0, tr.life / tr.maxLife);
       ctx.save();
       ctx.translate(tr.x, tr.y);
@@ -1825,7 +1969,14 @@ export class RigRenderer {
 
   /** 渲染大招与特色武器冲击波/法阵/冰星/火龙卷/血月环 */
   private drawShockwaves(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 40;
+    const maxX = this.camX + this.viewW + 40;
+    const minY = this.camY - 40;
+    const maxY = this.camY + this.viewH + 40;
     for (const sw of engine.shockwaves) {
+      if (sw.x + sw.maxRadius < minX || sw.x - sw.maxRadius > maxX || sw.y + sw.maxRadius < minY || sw.y - sw.maxRadius > maxY) {
+        continue;
+      }
       const p = 1 - sw.life / sw.maxLife;
       const alpha = Math.max(0, 1 - p);
       const r = Math.max(10, sw.maxRadius * (0.22 + 0.78 * (1 - Math.pow(1 - p, 2.2))));
@@ -1952,7 +2103,19 @@ export class RigRenderer {
 
   /** 渲染瞬发贯穿激光光柱（棱镜激光炮 / 次元斩 / 弹幕过载射线） */
   private drawBeams(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 80;
+    const maxX = this.camX + this.viewW + 80;
+    const minY = this.camY - 80;
+    const maxY = this.camY + this.viewH + 80;
     for (const b of engine.beams) {
+      if (
+        (b.x1 < minX && b.x2 < minX) ||
+        (b.x1 > maxX && b.x2 > maxX) ||
+        (b.y1 < minY && b.y2 < minY) ||
+        (b.y1 > maxY && b.y2 > maxY)
+      ) {
+        continue;
+      }
       const alpha = Math.max(0, b.life / b.maxLife);
       const w = b.width * (0.45 + 0.55 * alpha);
       ctx.save();
@@ -2080,7 +2243,12 @@ export class RigRenderer {
   }
 
   private drawSlashBursts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 180;
+    const maxX = this.camX + this.viewW + 180;
+    const minY = this.camY - 180;
+    const maxY = this.camY + this.viewH + 180;
     for (const s of engine.slashBursts) {
+      if (s.x < minX || s.x > maxX || s.y < minY || s.y > maxY) continue;
       const p = 1 - s.life / s.maxLife;
       const a = 1 - p;
       ctx.save();
@@ -2102,49 +2270,82 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染连锁闪电与落雷锯齿电弧 */
+  /** 渲染连锁闪电与落雷锯齿电弧（单次建径 + 零闭包 + 视口剔除） */
   private drawLightningBolts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    if (engine.lightningBolts.length === 0) return;
+    const minX = this.camX - 100;
+    const maxX = this.camX + this.viewW + 100;
+    const minY = this.camY - 100;
+    const maxY = this.camY + this.viewH + 100;
+    const phase = engine.elapsedSec * 90;
+
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
     for (const bolt of engine.lightningBolts) {
-      if (bolt.points.length < 2) continue;
-      const alpha = Math.max(0, bolt.life / bolt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-
-      const buildPath = () => {
-        ctx.beginPath();
-        ctx.moveTo(bolt.points[0].x, bolt.points[0].y);
-        for (let i = 1; i < bolt.points.length; i++) {
-          const prev = bolt.points[i - 1];
-          const curr = bolt.points[i];
-          const mx = (prev.x + curr.x) * 0.5 + (Math.sin(i * 19 + engine.elapsedSec * 90) * 11);
-          const my = (prev.y + curr.y) * 0.5 + (Math.cos(i * 23 + engine.elapsedSec * 90) * 11);
-          ctx.lineTo(mx, my);
-          ctx.lineTo(curr.x, curr.y);
+      const pts = bolt.points;
+      if (pts.length < 2) continue;
+      let visible = false;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        if (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY) {
+          visible = true;
+          break;
         }
-      };
+      }
+      if (!visible) continue;
 
-      // 外层霓虹电光
-      buildPath();
+      const alpha = Math.max(0, bolt.life / bolt.maxLife);
+      // 一次计算电弧路径，同时描边外层霓虹与内层白芯
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length; i++) {
+        const prev = pts[i - 1];
+        const curr = pts[i];
+        const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + phase) * 11;
+        const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + phase) * 11;
+        ctx.lineTo(mx, my);
+        ctx.lineTo(curr.x, curr.y);
+      }
+
       ctx.strokeStyle = bolt.color;
       ctx.lineWidth = bolt.width * 2.4;
       ctx.globalAlpha = alpha * 0.45;
       ctx.stroke();
 
-      // 内层锋利白芯
-      buildPath();
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = bolt.width;
       ctx.globalAlpha = alpha;
       ctx.stroke();
-      ctx.restore();
     }
+    ctx.restore();
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const projs = engine.projectiles;
+    if (projs.length === 0) return;
     const t = engine.elapsedSec;
-    for (const p of engine.projectiles) {
+    const minX = this.camX - 72;
+    const maxX = this.camX + this.viewW + 72;
+    const minY = this.camY - 72;
+    const maxY = this.camY + this.viewH + 72;
+
+    let hasShotgun = false;
+    let hasSmg = false;
+
+    for (const p of projs) {
+      if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
+      if (!p.fromEnemy && p.shape !== 'wave' && p.shape !== 'chakram' && p.shape !== 'beam') {
+        if (p.sourceWeaponDefId === 'shotgun') {
+          hasShotgun = true;
+          continue;
+        }
+        if (p.sourceWeaponDefId === 'smg') {
+          hasSmg = true;
+          continue;
+        }
+      }
+
       ctx.save();
       if (p.shape === 'wave') {
         // 6 剑刃羁绊穿透星刃剑气弧
@@ -2222,38 +2423,6 @@ export class RigRenderer {
         ctx.strokeStyle = '#e879f9';
         ctx.lineWidth = 1.6;
         ctx.stroke();
-      } else if (!p.fromEnemy && p.sourceWeaponDefId === 'smg') {
-        // 赛博微冲：高密双色霓虹曳光弹线
-        ctx.strokeStyle = p.id % 2 === 0 ? '#22d3ee' : '#f472b6';
-        ctx.lineWidth = 4.2;
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.85;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.038, p.y - p.vy * 0.038);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.8;
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
-        ctx.stroke();
-      } else if (!p.fromEnemy && p.sourceWeaponDefId === 'shotgun') {
-        // 散射雷铳：炽焰喷射弹丸
-        ctx.strokeStyle = '#f97316';
-        ctx.lineWidth = 5;
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.72;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.028, p.y - p.vy * 0.028);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.radius + 0.6, 0, Math.PI * 2);
-        ctx.fill();
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'thunder_bomb') {
         // 雷鸣手雷：高压电浆核心球 + 旋转电弧环
         ctx.translate(p.x, p.y);
@@ -2314,6 +2483,133 @@ export class RigRenderer {
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+      ctx.restore();
+    }
+
+    // 霰弹枪合批绘制：数十发炽焰弹丸仅需 2 次 GPU 绘制调用，画质 100% 一致
+    if (hasShotgun) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = '#f97316';
+      ctx.lineWidth = 5;
+      ctx.globalAlpha = 0.72;
+      ctx.beginPath();
+      for (const p of projs) {
+        if (
+          p.fromEnemy ||
+          p.sourceWeaponDefId !== 'shotgun' ||
+          p.shape === 'wave' ||
+          p.shape === 'chakram' ||
+          p.shape === 'beam' ||
+          p.x < minX ||
+          p.x > maxX ||
+          p.y < minY ||
+          p.y > maxY
+        ) {
+          continue;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.028, p.y - p.vy * 0.028);
+      }
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#fef08a';
+      ctx.beginPath();
+      for (const p of projs) {
+        if (
+          p.fromEnemy ||
+          p.sourceWeaponDefId !== 'shotgun' ||
+          p.shape === 'wave' ||
+          p.shape === 'chakram' ||
+          p.shape === 'beam' ||
+          p.x < minX ||
+          p.x > maxX ||
+          p.y < minY ||
+          p.y > maxY
+        ) {
+          continue;
+        }
+        const r = p.radius + 0.6;
+        ctx.moveTo(p.x + r, p.y);
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+      }
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 赛博微冲合批绘制：高密双色霓虹曳光弹线仅需 3 次 GPU 绘制调用
+    if (hasSmg) {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 4.2;
+      ctx.globalAlpha = 0.85;
+      ctx.strokeStyle = '#22d3ee';
+      ctx.beginPath();
+      for (const p of projs) {
+        if (
+          p.fromEnemy ||
+          p.sourceWeaponDefId !== 'smg' ||
+          p.id % 2 !== 0 ||
+          p.shape === 'wave' ||
+          p.shape === 'chakram' ||
+          p.shape === 'beam' ||
+          p.x < minX ||
+          p.x > maxX ||
+          p.y < minY ||
+          p.y > maxY
+        ) {
+          continue;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.038, p.y - p.vy * 0.038);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#f472b6';
+      ctx.beginPath();
+      for (const p of projs) {
+        if (
+          p.fromEnemy ||
+          p.sourceWeaponDefId !== 'smg' ||
+          p.id % 2 === 0 ||
+          p.shape === 'wave' ||
+          p.shape === 'chakram' ||
+          p.shape === 'beam' ||
+          p.x < minX ||
+          p.x > maxX ||
+          p.y < minY ||
+          p.y > maxY
+        ) {
+          continue;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.038, p.y - p.vy * 0.038);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      for (const p of projs) {
+        if (
+          p.fromEnemy ||
+          p.sourceWeaponDefId !== 'smg' ||
+          p.shape === 'wave' ||
+          p.shape === 'chakram' ||
+          p.shape === 'beam' ||
+          p.x < minX ||
+          p.x > maxX ||
+          p.y < minY ||
+          p.y > maxY
+        ) {
+          continue;
+        }
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
+      }
+      ctx.stroke();
       ctx.restore();
     }
   }
