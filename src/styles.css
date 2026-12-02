@@ -3916,36 +3916,78 @@ body {
     max-width: 100%;
   }
 
-  /* 4. 超通透 C 位角色与双武装全息舞台 */
+  /* 4. 开放式无边框 C 位英雄全息舞台（告别“框套框”与上下大黑洞！） */
   .hero-showcase {
     flex: 1 1 auto !important;
     min-height: 0 !important;
     display: flex !important;
     flex-direction: column !important;
-    justify-content: space-between !important;
-    padding: 12px 12px !important;
+    justify-content: flex-start !important;
+    padding: 6px 4px 2px !important;
     gap: 10px !important;
+    background:
+      radial-gradient(ellipse 85% 50% at 50% 42%, rgba(56, 189, 248, 0.16) 0%, rgba(99, 102, 241, 0.06) 46%, transparent 78%) !important;
+    border: none !important;
+    clip-path: none !important;
+  }
+
+  .showcase-top {
+    flex-direction: column !important;
+    align-items: center !important;
+    text-align: center !important;
+    gap: 6px !important;
+    flex-shrink: 0;
+  }
+
+  .showcase-title-col {
+    align-items: center !important;
+  }
+
+  .showcase-name {
+    font-size: 26px !important;
+    letter-spacing: 1.5px !important;
+    text-shadow: 0 2px 14px rgba(56, 189, 248, 0.35);
+  }
+
+  .showcase-chips {
+    justify-content: center !important;
+  }
+
+  .showcase-top .rarity-badge {
+    position: absolute;
+    top: 6px;
+    right: 6px;
   }
 
   .showcase-pedestal {
     flex: 1 1 auto !important;
-    min-height: 196px !important;
-    padding: 10px 8px !important;
+    height: auto !important;
+    min-height: 180px !important;
+    max-height: none !important;
+    padding: 8px 4px !important;
+    background:
+      radial-gradient(ellipse 76% 48% at 50% 56%, rgba(56, 189, 248, 0.22) 0%, rgba(99, 102, 241, 0.08) 54%, transparent 100%) !important;
+    border: none !important;
+    border-radius: 0 !important;
   }
 
   .showcase-canvas {
-    max-width: 172px !important;
+    width: 100% !important;
+    max-width: 210px !important;
+    max-height: 240px !important;
   }
 
   .flank-weapon-slot {
-    flex: 0 0 84px !important;
-    padding: 7px 5px !important;
-    gap: 3px !important;
+    flex: 0 0 88px !important;
+    padding: 9px 5px 7px !important;
+    gap: 4px !important;
+    background: linear-gradient(175deg, rgba(16, 26, 54, 0.9), rgba(8, 12, 26, 0.95)) !important;
+    backdrop-filter: blur(4px);
   }
 
   .flank-slot-canvas {
-    width: 58px !important;
-    height: 40px !important;
+    width: 60px !important;
+    height: 42px !important;
   }
 
   .flank-slot-swap {
@@ -3953,7 +3995,16 @@ body {
     font-size: 8.5px;
   }
 
-  /* 5. 双快捷抽屉按钮：换英雄 / 换涂装 */
+  .skill-spotlight {
+    flex-shrink: 0;
+    background: rgba(12, 19, 38, 0.82) !important;
+    border: 1px solid rgba(251, 191, 36, 0.24) !important;
+    border-left: 3px solid var(--gold) !important;
+    border-radius: 8px !important;
+    padding: 8px 11px !important;
+  }
+
+  /* 5. 双快捷抽屉按钮：换英雄 / 换涂装（紧密贴合底部操作热区） */
   .mob-showcase-actions {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -3963,13 +4014,14 @@ body {
 
   .mob-quick-btn {
     display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-    padding: 8px 11px;
-    border-radius: 8px;
-    background: linear-gradient(160deg, rgba(20, 32, 62, 0.92), rgba(11, 17, 36, 0.96));
-    border: 1px solid rgba(56, 189, 248, 0.34);
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: linear-gradient(160deg, rgba(22, 35, 68, 0.94), rgba(11, 17, 36, 0.97));
+    border: 1px solid rgba(56, 189, 248, 0.36);
     cursor: pointer;
     font-family: inherit;
     color: #f8fafc;
@@ -3983,22 +4035,22 @@ body {
   }
 
   .mob-quick-tag {
-    font-size: 9.5px;
-    font-weight: 700;
+    font-size: 10px;
+    font-weight: 800;
     color: #94a3b8;
+    white-space: nowrap;
   }
 
   .mob-quick-val {
     font-size: 12.5px;
     font-weight: 900;
-    color: #e2e8f0;
+    color: #ffffff;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 100%;
   }
 
-  /* 6. 黄金拇指区大按钮 */
+  /* 6. 黄金拇指区大按钮（高光主 CTA，绝对视觉重心） */
   .lobby-right {
     flex: 0 0 auto !important;
     gap: 0 !important;
@@ -4017,9 +4069,11 @@ body {
 
   .lobby-right .launch-dock .btn-row .btn {
     flex: 1;
-    padding: 13px 16px !important;
-    font-size: 16px !important;
-    letter-spacing: 1px;
+    padding: 14px 16px !important;
+    font-size: 17px !important;
+    letter-spacing: 1.5px;
+    border-radius: 10px !important;
+    box-shadow: 0 6px 22px rgba(244, 63, 94, 0.42) !important;
   }
 
   /* 7. 底部弹出抽屉（选英雄 2×3 整齐网格 / 选涂装 3 列大图） */
