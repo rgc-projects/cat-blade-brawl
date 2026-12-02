@@ -730,17 +730,12 @@ export class GameEngine {
   }
 
   public canAdRerollShop(): boolean {
-    return (
-      this.phase === 'shop' &&
-      this.shopFreeRerollsUsed < this.maxFreeRerollsPerWave &&
-      this.shopFreeRerollsTotalUsed < this.maxFreeRerollsPerRun
-    );
+    return this.phase === 'shop';
   }
 
   public rerollShop(freeViaAd = false): boolean {
     if (this.phase !== 'shop') return false;
     if (freeViaAd) {
-      if (!this.canAdRerollShop()) return false;
       this.shopFreeRerollsUsed += 1;
       this.shopFreeRerollsTotalUsed += 1;
     } else {

@@ -1882,14 +1882,8 @@ function renderShopOverlay(): void {
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${!engine.canAdRerollShop() ? 'disabled' : ''}>
-            ${ICONS.play(12)} ${
-              engine.shopFreeRerollsTotalUsed >= engine.maxFreeRerollsPerRun
-                ? '本局免费刷新已用完'
-                : engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave
-                  ? `本波已用 (局余 ${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
-                  : `免费刷新 (局余 ${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed}/${engine.maxFreeRerollsPerRun})`
-            }
+          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;">
+            ${ICONS.play(12)} 看广告刷新
           </button>
         </div>
       </div>
@@ -1944,14 +1938,8 @@ function renderShopOverlay(): void {
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button class="btn btn-ad" data-reroll-ad="1" type="button" ${!engine.canAdRerollShop() ? 'disabled' : ''}>
-            ${ICONS.play(12)} ${
-              engine.shopFreeRerollsTotalUsed >= engine.maxFreeRerollsPerRun
-                ? '免费刷已空'
-                : engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave
-                  ? `本波已用 (${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
-                  : `免费刷新 (余${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
-            }
+          <button class="btn btn-ad" data-reroll-ad="1" type="button">
+            ${ICONS.play(12)} 看广告刷新
           </button>
         </div>
         <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">

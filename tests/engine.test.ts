@@ -446,7 +446,7 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     expect(rabbit.playerOverdriveTimer).toBeGreaterThan(1.5);
   });
 
-  it('enforces max 1 free ad shop reroll per wave (4 per run) and persists codex, quality mode, and save reset', () => {
+  it('allows unlimited rewarded-ad shop rerolls and persists codex, quality mode, and save reset', () => {
     const engine = new GameEngine(() => 0.4);
     engine.startNewRun('star_cat');
     engine.waveTimeLeft = 0.01;
@@ -454,7 +454,8 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     expect(engine.phase).toBe('shop');
 
     expect(engine.rerollShop(true)).toBe(true);
-    expect(engine.rerollShop(true)).toBe(false);
+    expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.rerollShop(true)).toBe(true);
 
     const map = new Map<string, string>();
     const backend: StorageBackend = {
@@ -750,9 +751,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(engine.rerollShop(false)).toBe(true);
     // 第 3 次金币刷新被拒绝（每波限 2 次）
     expect(engine.rerollShop(false)).toBe(false);
-    // 免费广告刷新不受金币上限限制（每波 1 次，整局 4 次）
+    // 看广告刷新不受金币 2 次上限限制（可重复观看激励视频刷新）
     expect(engine.rerollShop(true)).toBe(true);
-    expect(engine.rerollShop(true)).toBe(false);
+    expect(engine.rerollShop(true)).toBe(true);
 
     // 锁定商品跨波次保价，而新波次基础物价随波次通胀
     const lockedOffer = engine.shopOffers[0];
