@@ -1320,11 +1320,14 @@ export class GameEngine {
     this.updatePickups(dt);
     this.updateVisualLists(dt);
 
-    // 5. 波次结算判定（有 Boss 时需击败 Boss 才过波）
+    // 5. 波次结算判定：
+    // - Boss 波次：击败 Boss 瞬间立刻清场结算通关（无需傻等倒计时归零！）
+    // - 普通波次：倒计时归零过波
     this.waveTimeLeft = Math.max(0, this.waveTimeLeft - dt);
     const spec = this.getCurrentWaveSpec();
-    const bossAlive = Boolean(spec.bossKind) && this.enemies.some((e) => e.isBoss);
-    if (this.waveTimeLeft <= 0 && !bossAlive && this.phase === 'combat') {
+    const isBossWave = Boolean(spec.bossKind);
+    const bossAlive = isBossWave && this.enemies.some((e) => e.isBoss);
+    if (this.phase === 'combat' && ((isBossWave && !bossAlive) || (!isBossWave && this.waveTimeLeft <= 0))) {
       this.completeWave();
     }
   }

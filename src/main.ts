@@ -1978,6 +1978,14 @@ function renderOverlay(): void {
   const mvp = engine.getDamageBreakdown()[0];
   const earnedDust = lastRunUnlocks.stardustEarned;
   const chapterName = CHAPTERS[engine.chapterId].name;
+  const nextChapter =
+    isWin && !engine.endlessMode
+      ? engine.chapterId === 'bamboo'
+        ? CHAPTERS.shrine
+        : engine.chapterId === 'shrine'
+          ? CHAPTERS.void
+          : null
+      : null;
 
   overlayRoot.innerHTML = `
     <div class="modal-card" style="text-align:center;">
@@ -1994,6 +2002,13 @@ function renderOverlay(): void {
         ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
       </div>
       ${
+        isWin && nextChapter
+          ? `<div class="unlock-banner" style="border-color:rgba(251,191,36,0.55);background:rgba(251,191,36,0.12);color:#fef08a;">✦ 下一关已就绪：${nextChapter.code} ${nextChapter.name}（${nextChapter.difficultyLabel} ${nextChapter.difficultyStars}）</div>`
+          : isWin && !engine.endlessMode
+            ? `<div class="unlock-banner" style="border-color:rgba(192,132,252,0.55);background:rgba(192,132,252,0.14);color:#e9d5ff;">✦ 全部章节通关！已开启 ∞ 无尽突围冲榜模式</div>`
+            : ''
+      }
+      ${
         masteryUpLabels.length > 0
           ? `<div class="unlock-banner" style="border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.14);color:#bae6fd;">带出战利品 · 武器熟练度提升：${masteryUpLabels.join('、')}</div>`
           : ''
@@ -2003,7 +2018,7 @@ function renderOverlay(): void {
           ? `<div class="unlock-banner">进度达成 · 免费解锁：${unlockedLabels.join('、')}</div>`
           : ''
       }
-      <div class="btn-row" style="justify-content:center;margin-top:4px;">
+      <div class="btn-row" style="justify-content:center;margin-top:4px;flex-wrap:wrap;">
         ${
           !doubledStardustThisRun && earnedDust > 0
             ? `<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`
@@ -2015,10 +2030,33 @@ function renderOverlay(): void {
             : ''
         }
         <button id="btn-back-lobby" class="btn btn-ghost">${ICONS.home(14)} 回大厅</button>
-        <button id="btn-restart" class="btn btn-primary">${ICONS.play(13)} 再来一局</button>
+        ${
+          isWin && nextChapter
+            ? `<button id="btn-restart" class="btn btn-cyan">${ICONS.play(13)} 重玩本章</button>
+               <button id="btn-next-chapter" class="btn btn-primary">${ICONS.play(13)} 进入下一章：${nextChapter.name} ${ICONS.arrowRight(14)}</button>`
+            : isWin && !engine.endlessMode && progressStore.isEndlessUnlocked()
+              ? `<button id="btn-restart" class="btn btn-cyan">${ICONS.play(13)} 重玩本章</button>
+                 <button id="btn-start-endless" class="btn btn-primary">${ICONS.play(13)} 挑战 ∞ 无尽突围 ${ICONS.arrowRight(14)}</button>`
+              : `<button id="btn-restart" class="btn btn-primary">${ICONS.play(13)} 再来一局</button>`
+        }
       </div>
     </div>
   `;
+
+  document.getElementById('btn-next-chapter')?.addEventListener('click', () => {
+    if (!nextChapter) return;
+    sound.playUiClick();
+    progressStore.selectChapter(nextChapter.id);
+    selectedChapterId = nextChapter.id;
+    selectedEndless = false;
+    launchRunWith(engine.activeHeroId, engine.activeSkinId);
+  });
+
+  document.getElementById('btn-start-endless')?.addEventListener('click', () => {
+    sound.playUiClick();
+    selectedEndless = true;
+    launchRunWith(engine.activeHeroId, engine.activeSkinId);
+  });
 
   document.getElementById('btn-double-stardust')?.addEventListener('click', async () => {
     const ok = await adManager.showRewardedVideo('double_stardust');

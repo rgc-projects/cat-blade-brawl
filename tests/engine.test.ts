@@ -797,4 +797,16 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(boss!.bossPhase).toBe(3);
     expect(engine.rotatingLasers.some((l) => l.count === 4)).toBe(true);
   });
+
+  it('immediately declares Victory on Boss kill without waiting for wave timer to expire', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    engine.startWave(9);
+    const boss = engine.getActiveBoss();
+    expect(boss).not.toBeNull();
+    expect(engine.waveTimeLeft).toBeGreaterThan(30);
+    boss!.hp = 0;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('victory');
+  });
 });
