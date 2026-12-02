@@ -464,8 +464,15 @@ function syncHud(): void {
   const boss = engine.getActiveBoss();
   bossBar.classList.toggle('hidden', !boss);
   if (boss) {
-    bossNameEl.textContent =
-      boss.bossPhase === 2 ? `${ENEMIES[boss.kind].name} · ★二阶段狂暴` : ENEMIES[boss.kind].name;
+    const phaseTag =
+      boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
+        ? ' · 🛡护盾塔保护'
+        : boss.bossPhase === 3
+          ? ' · ★终极矩阵狂暴'
+          : boss.bossPhase === 2
+            ? ' · ★二阶段狂暴'
+            : '';
+    bossNameEl.textContent = `${ENEMIES[boss.kind].name}${phaseTag}`;
     bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
     bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
   }
@@ -594,7 +601,7 @@ function renderLobbyOverlay(): void {
         const isActive = !selectedEndless && selectedChapterId === ch.id;
         return `
           <button class="chapter-pill ${isActive ? 'active' : ''}" style="--ch-color:${ch.accentColor}" type="button" data-select-chapter="${ch.id}" ${unlocked ? '' : 'disabled'}>
-            <span class="chapter-code" style="color:${unlocked ? ch.accentColor : '#64748b'}">${ch.code} · ${unlocked ? '10波' : ch.unlockLabel}</span>
+            <span class="chapter-code" style="color:${unlocked ? ch.accentColor : '#64748b'}">${ch.code} · ${unlocked ? `${ch.difficultyLabel} ${ch.difficultyStars}` : ch.unlockLabel}</span>
             <span class="chapter-name">${unlocked ? ch.name : `${ICONS.lock(11)} ${ch.name}`}</span>
           </button>
         `;
@@ -1041,7 +1048,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.2</span>
+          <span class="brand-code">CYBER BLADE // V1.3</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1592,8 +1599,12 @@ function renderShopOverlay(): void {
           <button id="btn-open-shop-stats" class="btn btn-ghost mob-only-btn" type="button">
             属性·羁绊${activeSynCount > 0 ? ` (${activeSynCount})` : ''}
           </button>
-          <button id="btn-reroll-gold" class="btn btn-ghost desktop-shop-action" data-reroll-gold="1" style="padding:8px 14px;" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
-            ${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost}
+          <button id="btn-reroll-gold" class="btn btn-ghost desktop-shop-action" data-reroll-gold="1" style="padding:8px 14px;" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
+            ${
+              engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
+                ? `${ICONS.refresh(13)} 金币刷新已满 (0/3)`
+                : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
+            }
           </button>
           <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
             ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
@@ -1644,8 +1655,12 @@ function renderShopOverlay(): void {
 
       <div class="mob-shop-dock">
         <div class="mob-shop-actions">
-          <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${engine.gold < engine.shopRerollCost ? 'disabled' : ''}>
-            ${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost}
+          <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
+            ${
+              engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
+                ? `${ICONS.refresh(13)} 已满 (0/3)`
+                : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/3)`
+            }
           </button>
           <button class="btn btn-ad" data-reroll-ad="1" type="button" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
             ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})

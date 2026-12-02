@@ -330,8 +330,10 @@ export interface EnemyEntity {
   shockTimer?: number;
   stunTimer?: number;
   shatterTimer?: number;
-  bossPhase?: 1 | 2;
+  bossPhase?: 1 | 2 | 3;
   phaseTransitionTimer?: number;
+  bossDashChainLeft?: number;
+  bossPylon?: boolean;
   cloakAlpha?: number;
   blinkTargetX?: number;
   blinkTargetY?: number;
@@ -339,9 +341,26 @@ export interface EnemyEntity {
   lastHitWeaponDefId?: string;
 }
 
+export interface RotatingLaserEntity {
+  id: number;
+  sourceEnemyId: number;
+  x: number;
+  y: number;
+  angle: number;
+  angularVel: number;
+  length: number;
+  count: number;
+  color: string;
+  warmupSec: number;
+  life: number;
+  maxLife: number;
+  damage: number;
+}
+
 export interface ProjectileEntity {
   id: number;
   fromEnemy: boolean;
+  isBossCore?: boolean;
   sourceWeaponUid?: number;
   sourceWeaponDefId?: string;
   tier?: WeaponTier;

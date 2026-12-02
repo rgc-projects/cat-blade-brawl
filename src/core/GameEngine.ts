@@ -32,6 +32,7 @@ import {
   PickupEntity,
   PlayerStats,
   ProjectileEntity,
+  RotatingLaserEntity,
   ShockwaveRingEntity,
   ShopOffer,
   SlashBurstEntity,
@@ -113,6 +114,8 @@ export class GameEngine {
   public ecoMode = false;
   public shopFreeRerollsUsed = 0;
   public readonly maxFreeRerollsPerWave = 2;
+  public shopGoldRerollsUsed = 0;
+  public readonly maxGoldRerollsPerWave = 3;
   /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
   public playerAttackPhase: 'none' | 'windup' | 'strike' = 'none';
   public playerAttackAnim = 0;
@@ -136,11 +139,12 @@ export class GameEngine {
   public lightningBolts: LightningBoltEntity[] = [];
   public beams: BeamEffectEntity[] = [];
   public shockwaves: ShockwaveRingEntity[] = [];
+  public rotatingLasers: RotatingLaserEntity[] = [];
   public hazards: HazardZoneEntity[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
-  public shopRerollCost = 6;
+  public shopRerollCost = 10;
 
   // 镜头震动、微顿帧、大招特写与怪潮提示
   public shakeTime = 0;
@@ -473,6 +477,7 @@ export class GameEngine {
     this.lightningBolts = [];
     this.beams = [];
     this.shockwaves = [];
+    this.rotatingLasers = [];
     this.hazards = [];
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
@@ -697,15 +702,34 @@ export class GameEngine {
     if (eff.waveBonusGold) this.stats.waveBonusGold += eff.waveBonusGold;
   }
 
+  public getNextGoldRerollCost(): number {
+    const baseCosts = [
+      10 + this.waveIndex * 2,
+      22 + this.waveIndex * 3,
+      40 + this.waveIndex * 4,
+    ];
+    return baseCosts[Math.min(this.shopGoldRerollsUsed, baseCosts.length - 1)];
+  }
+
+  public canGoldRerollShop(): boolean {
+    return (
+      this.phase === 'shop' &&
+      this.shopGoldRerollsUsed < this.maxGoldRerollsPerWave &&
+      this.gold >= this.shopRerollCost
+    );
+  }
+
   public rerollShop(freeViaAd = false): boolean {
     if (this.phase !== 'shop') return false;
     if (freeViaAd) {
       if (this.shopFreeRerollsUsed >= this.maxFreeRerollsPerWave) return false;
       this.shopFreeRerollsUsed += 1;
     } else {
+      if (this.shopGoldRerollsUsed >= this.maxGoldRerollsPerWave) return false;
       if (this.gold < this.shopRerollCost) return false;
       this.gold -= this.shopRerollCost;
-      this.shopRerollCost += 3;
+      this.shopGoldRerollsUsed += 1;
+      this.shopRerollCost = this.getNextGoldRerollCost();
     }
     this.generateShopOffers(true);
     this.onSound?.('buy');
@@ -720,16 +744,29 @@ export class GameEngine {
     const tierChance = Math.min(0.48, this.waveIndex * 0.085);
     const needed = Math.max(0, 4 - offers.length);
     const slotsFull = this.weapons.length >= MAX_WEAPONS;
-    const mergeableOwned = this.weapons.filter((w) => w.tier < 4);
+    const mergeableOwned = this.weapons
+      .filter((w) => w.tier < 4)
+      .sort((a, b) => b.tier - a.tier);
+    let guaranteedMergePlaced = kept.some(
+      (o) =>
+        o.kind === 'weapon' &&
+        mergeableOwned.some((w) => w.defId === o.defId && w.tier === (o.tier ?? 1)),
+    );
 
     for (let i = 0; i < needed; i++) {
-      // 满 6 槽时：75% 概率定向刷已有同名武器帮助冲 3/4 阶形态质变，减少废卡
+      // 满 6 槽保底机制：只要身上还有未满 4 阶的武器（含第 6 槽 3 阶），必保底至少 1 张可原地合成的同款同阶武器！
       const weaponCount = offers.filter((o) => o.kind === 'weapon').length;
-      const isWeapon = weaponCount < 2 || this.rng() < (slotsFull ? 0.35 : 0.5);
+      const forceMergeSlot = slotsFull && mergeableOwned.length > 0 && !guaranteedMergePlaced;
+      const isWeapon = forceMergeSlot || weaponCount < 2 || this.rng() < (slotsFull ? 0.32 : 0.48);
       if (isWeapon) {
         let def = WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
         let tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
-        if (slotsFull && mergeableOwned.length > 0 && this.rng() < 0.75) {
+        if (forceMergeSlot) {
+          const highest = mergeableOwned[0];
+          def = WEAPONS[highest.defId] ?? def;
+          tier = highest.tier;
+          guaranteedMergePlaced = true;
+        } else if (slotsFull && mergeableOwned.length > 0 && this.rng() < 0.72) {
           const picked = mergeableOwned[Math.floor(this.rng() * mergeableOwned.length)];
           def = WEAPONS[picked.defId] ?? def;
           tier = picked.tier;
@@ -852,12 +889,12 @@ export class GameEngine {
       }
     }
 
-    // 史诗大招通用战略激励：微暗聚光灯 + 短暂霸体无敌 + 清除周围 260px 敌弹 + 全场金币磁吸！
+    // 史诗大招通用战略激励：微暗聚光灯 + 短暂霸体无敌 + 清除周围 260px 常规敌弹（Boss 核心红弹不可清空）+ 全场金币磁吸！
     this.ultCutInTimer = 0.28;
     this.hitstopTimer = Math.max(this.hitstopTimer, 0.062);
     this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.42);
     this.projectiles = this.projectiles.filter(
-      (p) => !p.fromEnemy || Math.hypot(p.x - this.playerX, p.y - this.playerY) > 260 * skillScale,
+      (p) => !p.fromEnemy || p.isBossCore || Math.hypot(p.x - this.playerX, p.y - this.playerY) > 260 * skillScale,
     );
     for (const pk of this.pickups) {
       if (pk.kind === 'gold') pk.magnetized = true;
@@ -1275,8 +1312,9 @@ export class GameEngine {
     // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
     this.updateWeapons(dt, input);
 
-    // 4. 更新弹道、地面预警区、敌人 AI、拾取物与粒子
+    // 4. 更新弹道、旋转激光、地面预警区、敌人 AI、拾取物与粒子
     this.updateProjectiles(dt);
+    this.updateRotatingLasers(dt);
     this.updateHazards(dt);
     this.updateEnemies(dt);
     this.updatePickups(dt);
@@ -1486,6 +1524,75 @@ export class GameEngine {
       color,
       detonated: false,
     });
+  }
+
+  public hasActiveBossPylon(): boolean {
+    return this.enemies.some((e) => e.bossPylon && e.hp > 0);
+  }
+
+  private spawnRotatingLaser(
+    source: EnemyEntity,
+    count: number,
+    length: number,
+    angularVel: number,
+    durationSec: number,
+    warmupSec: number,
+    damage: number,
+    color: string,
+  ): void {
+    this.rotatingLasers.push({
+      id: this.nextId++,
+      sourceEnemyId: source.id,
+      x: source.x,
+      y: source.y,
+      angle: Math.atan2(this.playerY - source.y, this.playerX - source.x) + 0.42,
+      angularVel,
+      length,
+      count,
+      color,
+      warmupSec,
+      life: durationSec + warmupSec,
+      maxLife: durationSec + warmupSec,
+      damage,
+    });
+  }
+
+  private updateRotatingLasers(dt: number): void {
+    for (let i = this.rotatingLasers.length - 1; i >= 0; i--) {
+      const lz = this.rotatingLasers[i];
+      const owner = this.enemies.find((e) => e.id === lz.sourceEnemyId && e.hp > 0);
+      if (!owner) {
+        this.rotatingLasers.splice(i, 1);
+        continue;
+      }
+      lz.x = owner.x;
+      lz.y = owner.y;
+      lz.life -= dt;
+      if (lz.life <= 0) {
+        this.rotatingLasers.splice(i, 1);
+        continue;
+      }
+      if (lz.warmupSec > 0) {
+        lz.warmupSec = Math.max(0, lz.warmupSec - dt);
+        continue;
+      }
+      lz.angle += lz.angularVel * dt;
+      // 检测玩家是否触碰任意一道扫场激光束
+      for (let k = 0; k < lz.count; k++) {
+        const a = lz.angle + (k / lz.count) * Math.PI * 2;
+        const ex = lz.x + Math.cos(a) * lz.length;
+        const ey = lz.y + Math.sin(a) * lz.length;
+        const vx = ex - lz.x;
+        const vy = ey - lz.y;
+        const lenSq = vx * vx + vy * vy || 1;
+        const t = Math.max(0, Math.min(1, ((this.playerX - lz.x) * vx + (this.playerY - lz.y) * vy) / lenSq));
+        const px = lz.x + t * vx;
+        const py = lz.y + t * vy;
+        if (Math.hypot(this.playerX - px, this.playerY - py) <= 18) {
+          this.damagePlayer(lz.damage);
+        }
+      }
+    }
   }
 
   private updateHazards(dt: number): void {
@@ -2195,36 +2302,108 @@ export class GameEngine {
         }
       }
 
-      // Boss 50% 血量触发「二阶段狂暴转场」（1.15s 金红霸体护盾 + 震飞 + 移速/弹幕全面升级）
-      if (e.isBoss && e.bossPhase === 1 && e.hp > 0 && e.hp <= e.maxHp * 0.5) {
-        e.bossPhase = 2;
-        e.phaseTransitionTimer = 1.15;
-        e.aiState = 'chase';
-        e.aiTimer = 0.8;
-        this.shockwaves.push({
-          x: e.x,
-          y: e.y,
-          maxRadius: 240,
-          color: '#f43f5e',
-          accentColor: '#fde047',
-          kind: 'flame_vortex',
-          life: 0.55,
-          maxLife: 0.55,
-          rotation: 0,
-        });
-        this.spawnBurstParticles(e.x, e.y, '#fbbf24', 24);
-        this.floatingTexts.push({
-          x: e.x,
-          y: e.y - e.radius - 18,
-          vy: -32,
-          text: '★ 首领二阶段狂暴!',
-          color: '#fde047',
-          crit: true,
-          life: 1.5,
-          maxLife: 1.5,
-        });
-        this.triggerShake(0.32, 8);
-        this.onSound?.('ult');
+      // Boss 阶段转场判定：
+      // - CH.03 终极 Boss 零号机械猫神拥有 3 阶段：70% 血召唤双护盾充能塔(65%减伤)，35% 血终极矩阵狂暴(四向激光网)
+      // - CH.01 / CH.02 Boss 在 50% 血触发二阶段狂暴转场
+      if (e.isBoss && e.hp > 0) {
+        if (e.kind === 'boss_catgod' && e.bossPhase === 1 && e.hp <= e.maxHp * 0.7) {
+          e.bossPhase = 2;
+          e.phaseTransitionTimer = 1.15;
+          e.aiState = 'chase';
+          e.aiTimer = 1.0;
+          // 在两侧召唤 2 座护盾充能塔（存活时 Boss 获得 65% 减伤护盾）
+          for (const side of [-1, 1]) {
+            const px = Math.max(96, Math.min(ARENA_W - 96, e.x + side * 210));
+            const py = Math.max(96, Math.min(ARENA_H - 96, e.y + 40));
+            const pylon = this.spawnEnemyAt('turret', px, py, false);
+            pylon.bossPylon = true;
+            pylon.maxHp = Math.max(420, Math.round(e.maxHp * 0.085));
+            pylon.hp = pylon.maxHp;
+            pylon.speed = 0;
+            pylon.radius = 20;
+            this.shockwaves.push({
+              x: px,
+              y: py,
+              maxRadius: 95,
+              color: '#38bdf8',
+              accentColor: '#ffffff',
+              kind: 'plasma',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: 0,
+            });
+          }
+          this.floatingTexts.push({
+            x: e.x,
+            y: e.y - e.radius - 20,
+            vy: -30,
+            text: '★ 护盾塔激活！优先摧毁两侧铁塔',
+            color: '#67e8f9',
+            crit: true,
+            life: 1.8,
+            maxLife: 1.8,
+          });
+          this.triggerShake(0.32, 8);
+          this.onSound?.('ult');
+        } else if (e.kind === 'boss_catgod' && e.bossPhase === 2 && e.hp <= e.maxHp * 0.35) {
+          e.bossPhase = 3;
+          e.phaseTransitionTimer = 1.25;
+          e.aiState = 'chase';
+          e.aiTimer = 0.7;
+          this.shockwaves.push({
+            x: e.x,
+            y: e.y,
+            maxRadius: 270,
+            color: '#c084fc',
+            accentColor: '#fde047',
+            kind: 'plasma',
+            life: 0.55,
+            maxLife: 0.55,
+            rotation: 0,
+          });
+          this.spawnRotatingLaser(e, 4, 460, 0.72, 4.2, 0.85, Math.round(e.damage * 0.9), '#c084fc');
+          this.floatingTexts.push({
+            x: e.x,
+            y: e.y - e.radius - 20,
+            vy: -32,
+            text: '★ 零号猫神·终极矩阵狂暴!',
+            color: '#fde047',
+            crit: true,
+            life: 1.8,
+            maxLife: 1.8,
+          });
+          this.triggerShake(0.38, 10);
+          this.onSound?.('ult');
+        } else if (e.kind !== 'boss_catgod' && e.bossPhase === 1 && e.hp <= e.maxHp * 0.5) {
+          e.bossPhase = 2;
+          e.phaseTransitionTimer = 1.15;
+          e.aiState = 'chase';
+          e.aiTimer = 0.8;
+          this.shockwaves.push({
+            x: e.x,
+            y: e.y,
+            maxRadius: 240,
+            color: '#f43f5e',
+            accentColor: '#fde047',
+            kind: 'flame_vortex',
+            life: 0.55,
+            maxLife: 0.55,
+            rotation: 0,
+          });
+          this.spawnBurstParticles(e.x, e.y, '#fbbf24', 24);
+          this.floatingTexts.push({
+            x: e.x,
+            y: e.y - e.radius - 18,
+            vy: -32,
+            text: '★ 首领二阶段狂暴!',
+            color: '#fde047',
+            crit: true,
+            life: 1.5,
+            maxLife: 1.5,
+          });
+          this.triggerShake(0.32, 8);
+          this.onSound?.('ult');
+        }
       }
 
       const dx = this.playerX - e.x;
@@ -2460,32 +2639,35 @@ export class GameEngine {
           e.attackSwing = 1.0; // 近身举刀挥砍动画
         }
         if (e.isBoss) {
-          const p2Cd = e.bossPhase === 2 ? 0.72 : 1;
+          const p2Cd = e.bossPhase === 3 ? 0.6 : e.bossPhase === 2 ? 0.74 : 1;
           e.aiTimer -= dt / p2Cd;
           if (e.kind === 'boss_samurai') {
-            // 竹林鬼武者：交替释放居合冲刺斩与 10 向青红剑气扇弹
+            // 竹林鬼武者：二阶段解锁「三连居合残影斩」+ 扇形剑气核心弹
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
-              if (this.rng() < 0.5) {
+              if (this.rng() < 0.55) {
                 e.aiState = 'charge';
-                e.aiTimer = 0.65;
+                e.aiTimer = 0.55;
                 e.aimAngle = Math.atan2(dy, dx);
+                e.bossDashChainLeft = e.bossPhase === 2 ? 3 : 1;
               } else {
-                e.aiTimer = 2.9;
+                e.aiTimer = 2.6;
                 const baseA = Math.atan2(dy, dx);
-                for (let k = -4; k <= 4; k++) {
-                  const a = baseA + k * 0.22;
+                const fanHalf = e.bossPhase === 2 ? 5 : 4;
+                for (let k = -fanHalf; k <= fanHalf; k++) {
+                  const a = baseA + k * 0.2;
                   this.projectiles.push({
                     id: this.nextId++,
                     fromEnemy: true,
+                    isBossCore: true,
                     x: e.x,
                     y: e.y,
                     prevX: e.x,
                     prevY: e.y,
-                    vx: Math.cos(a) * 260,
-                    vy: Math.sin(a) * 260,
+                    vx: Math.cos(a) * 285,
+                    vy: Math.sin(a) * 285,
                     angle: a,
-                    damage: Math.round(e.damage * 0.75),
-                    radius: 7,
+                    damage: Math.round(e.damage * 0.78),
+                    radius: 7.5,
                     color: '#34d399',
                     pierceLeft: 1,
                     hitIds: new Set(),
@@ -2499,50 +2681,66 @@ export class GameEngine {
               }
             } else if (e.aiState === 'charge') {
               moveSpeed = 8;
+              e.aimAngle = Math.atan2(dy, dx);
               if (e.aiTimer <= 0) {
                 e.aiState = 'action';
-                e.aiTimer = 0.45;
+                e.aiTimer = 0.36;
               }
             } else if (e.aiState === 'action') {
-              e.vx = Math.cos(e.aimAngle) * e.speed * 4.2;
-              e.vy = Math.sin(e.aimAngle) * e.speed * 4.2;
+              e.vx = Math.cos(e.aimAngle) * e.speed * 4.4;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 4.4;
               if (e.aiTimer <= 0) {
-                e.aiState = 'chase';
-                e.aiTimer = 2.7;
+                const left = (e.bossDashChainLeft ?? 1) - 1;
+                if (left > 0) {
+                  e.bossDashChainLeft = left;
+                  e.aiState = 'charge';
+                  e.aiTimer = 0.36;
+                  e.aimAngle = Math.atan2(dy, dx);
+                } else {
+                  e.aiState = 'chase';
+                  e.aiTimer = 2.4;
+                }
               }
             }
           } else if (e.kind === 'boss_fox') {
-            // 九尾炎魔狐：3 处红圈火柱点名 + 12 向狐火螺旋弹幕
+            // 九尾炎魔狐：3~4 处红圈火柱 + 二阶段旋转双道业火激光 + 核心狐火螺旋
             if (e.aiTimer <= 0) {
-              e.aiTimer = 2.8;
-              if (this.rng() < 0.55) {
-                for (let k = 0; k < 3; k++) {
-                  const ang = (k / 3) * Math.PI * 2 + this.rng();
+              e.aiTimer = 2.6;
+              const roll = this.rng();
+              if (e.bossPhase === 2 && roll < 0.38 && !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)) {
+                this.spawnRotatingLaser(e, 2, 420, 0.85, 3.4, 0.75, Math.round(e.damage * 0.85), '#fb923c');
+                e.aiTimer = 3.8;
+              } else if (roll < 0.72) {
+                const count = e.bossPhase === 2 ? 4 : 3;
+                for (let k = 0; k < count; k++) {
+                  const ang = (k / count) * Math.PI * 2 + this.rng();
                   const off = k === 0 ? 0 : 95;
                   this.spawnHazard(
                     this.playerX + Math.cos(ang) * off,
                     this.playerY + Math.sin(ang) * off,
-                    70,
-                    1.05,
-                    Math.round(e.damage * 0.9),
+                    72,
+                    0.95,
+                    Math.round(e.damage * 0.92),
                     '#fb923c',
                   );
                 }
               } else {
-                for (let k = 0; k < 12; k++) {
-                  const a = (k / 12) * Math.PI * 2 + this.elapsedSec * 1.4;
+                const bullets = e.bossPhase === 2 ? 16 : 12;
+                for (let k = 0; k < bullets; k++) {
+                  const a = (k / bullets) * Math.PI * 2 + this.elapsedSec * 1.4;
                   this.projectiles.push({
                     id: this.nextId++,
                     fromEnemy: true,
+                    isBossCore: true,
                     x: e.x,
                     y: e.y,
                     prevX: e.x,
                     prevY: e.y,
-                    vx: Math.cos(a) * 240,
-                    vy: Math.sin(a) * 240,
+                    vx: Math.cos(a) * 255,
+                    vy: Math.sin(a) * 255,
                     angle: a,
-                    damage: Math.round(e.damage * 0.72),
-                    radius: 7,
+                    damage: Math.round(e.damage * 0.75),
+                    radius: 7.5,
                     color: '#fb923c',
                     pierceLeft: 1,
                     hitIds: new Set(),
@@ -2555,37 +2753,49 @@ export class GameEngine {
               }
             }
           } else if (e.kind === 'boss_catgod') {
-            // 零号机械猫神：4 处轨道空袭红圈 + 14 向全屏等离子弹幕
+            // 零号机械猫神：护盾塔阶段 + 35% 终极矩阵狂暴（四向旋转天基激光 + 5 处轨道空袭 + 18 向核心等离子弹）
             if (e.aiTimer <= 0) {
-              e.aiTimer = 2.6;
-              if (this.rng() < 0.5) {
-                for (let k = 0; k < 4; k++) {
-                  const ang = (k / 4) * Math.PI * 2 + this.elapsedSec;
+              e.aiTimer = 2.4;
+              const roll = this.rng();
+              if (
+                (e.bossPhase ?? 1) >= 2 &&
+                roll < 0.36 &&
+                !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)
+              ) {
+                const arms = e.bossPhase === 3 ? 4 : 2;
+                this.spawnRotatingLaser(e, arms, 460, 0.78, 3.6, 0.8, Math.round(e.damage * 0.9), '#c084fc');
+                e.aiTimer = 3.8;
+              } else if (roll < 0.7) {
+                const count = e.bossPhase === 3 ? 5 : 4;
+                for (let k = 0; k < count; k++) {
+                  const ang = (k / count) * Math.PI * 2 + this.elapsedSec;
                   this.spawnHazard(
                     this.playerX + Math.cos(ang) * (k === 0 ? 0 : 120),
                     this.playerY + Math.sin(ang) * (k === 0 ? 0 : 120),
-                    74,
-                    0.98,
+                    76,
+                    0.92,
                     Math.round(e.damage * 0.95),
                     '#c084fc',
                   );
                 }
               } else {
-                for (let k = 0; k < 14; k++) {
-                  const a = (k / 14) * Math.PI * 2 + this.elapsedSec;
+                const bullets = e.bossPhase === 3 ? 18 : 14;
+                for (let k = 0; k < bullets; k++) {
+                  const a = (k / bullets) * Math.PI * 2 + this.elapsedSec;
                   this.projectiles.push({
                     id: this.nextId++,
                     fromEnemy: true,
+                    isBossCore: true,
                     x: e.x,
                     y: e.y,
                     prevX: e.x,
                     prevY: e.y,
-                    vx: Math.cos(a) * 255,
-                    vy: Math.sin(a) * 255,
+                    vx: Math.cos(a) * 275,
+                    vy: Math.sin(a) * 275,
                     angle: a,
-                    damage: Math.round(e.damage * 0.74),
-                    radius: 7,
-                    color: '#67e8f9',
+                    damage: Math.round(e.damage * 0.78),
+                    radius: 7.5,
+                    color: '#c084fc',
                     pierceLeft: 1,
                     hitIds: new Set(),
                     lifeSec: 3.2,
@@ -2681,9 +2891,10 @@ export class GameEngine {
     allowThunderProc = true,
     element?: ElementType,
   ): void {
-    // 纸伞妖灵开伞护盾减伤 65%；Boss 二阶段转场蓄力减伤 80%；超导破甲增伤 +25%
+    // 纸伞开伞减伤 65%；零号猫神护盾塔存活时减伤 65%；Boss 转场蓄力减伤 80%；超导破甲增伤 +25%
     let mult = 1;
     if (enemy.kind === 'parasol' && enemy.aiState === 'action') mult *= 0.35;
+    if (enemy.kind === 'boss_catgod' && this.hasActiveBossPylon()) mult *= 0.35;
     if (enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0) mult *= 0.2;
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
     const finalDamage = Math.max(1, Math.round(damage * mult));
@@ -2993,19 +3204,22 @@ export class GameEngine {
       });
     }
 
-    // 大招击杀掉落双倍金币并直接磁吸飞回玩家！
-    const ultGoldMult = e.killedBySkill ? 2 : 1;
-    const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult;
-    const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
-    this.pickups.push({
-      id: this.nextId++,
-      kind: 'gold',
-      x: e.x,
-      y: e.y,
-      value: goldVal,
-      magnetized: Boolean(e.killedBySkill),
-      lifeSec: 25,
-    });
+    // 收紧金币产出：常规小怪 62% 概率掉金币（精英/Boss/大招必掉），大招击杀 1.5× 且直接磁吸，避免通胀
+    const shouldDropGold = e.isBoss || e.isElite || e.killedBySkill || this.rng() < 0.62;
+    if (shouldDropGold) {
+      const ultGoldMult = e.killedBySkill ? 1.5 : 1;
+      const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult;
+      const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
+      this.pickups.push({
+        id: this.nextId++,
+        kind: 'gold',
+        x: e.x,
+        y: e.y,
+        value: goldVal,
+        magnetized: Boolean(e.killedBySkill),
+        lifeSec: 25,
+      });
+    }
 
     if (e.isBoss || this.rng() < 0.09) {
       this.pickups.push({
@@ -3117,6 +3331,7 @@ export class GameEngine {
     this.pickups = [];
     this.enemies = [];
     this.projectiles = [];
+    this.rotatingLasers = [];
     this.hazards = [];
     this.onSound?.('wave_clear');
 
@@ -3126,8 +3341,9 @@ export class GameEngine {
       return;
     }
 
-    this.gold += 14 + this.waveIndex * 4 + this.stats.waveBonusGold;
-    this.shopRerollCost = 6;
+    this.gold += 8 + this.waveIndex * 2 + this.stats.waveBonusGold;
+    this.shopGoldRerollsUsed = 0;
+    this.shopRerollCost = this.getNextGoldRerollCost();
     this.shopFreeRerollsUsed = 0;
     this.generateShopOffers(true);
     this.phase = 'shop';

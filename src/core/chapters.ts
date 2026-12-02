@@ -16,6 +16,8 @@ export interface ChapterDef {
   index: number;
   name: string;
   code: string;
+  difficultyLabel: string;
+  difficultyStars: string;
   subtitle: string;
   accentColor: string;
   unlockRequirement?: ChapterId;
@@ -33,11 +35,13 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     index: 1,
     name: '夜竹幽林',
     code: 'CH.01',
+    difficultyLabel: '普通',
+    difficultyStars: '★',
     subtitle: '霓虹竹影 · 竹林鬼武者',
     accentColor: '#34d399',
     unlockLabel: '初始解锁',
     hpMult: 1.0,
-    dmgMult: 1.12,
+    dmgMult: 1.15,
     bossKind: 'boss_samurai',
     bossName: '竹林鬼武者',
     waves: [
@@ -58,12 +62,14 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     index: 2,
     name: '霓虹神殿',
     code: 'CH.02',
-    subtitle: '绯红鸟居 · 九尾炎魔狐',
+    difficultyLabel: '困难',
+    difficultyStars: '★★',
+    subtitle: '绯红鸟居 · 九尾炎魔狐（推荐星魂强化）',
     accentColor: '#fb7185',
     unlockRequirement: 'bamboo',
     unlockLabel: '通关第 1 章解锁',
-    hpMult: 1.48,
-    dmgMult: 1.38,
+    hpMult: 1.65,
+    dmgMult: 1.48,
     bossKind: 'boss_fox',
     bossName: '九尾炎魔狐',
     waves: [
@@ -84,12 +90,14 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     index: 3,
     name: '赛博虚空',
     code: 'CH.03',
-    subtitle: '深空矩阵 · 零号机械猫神',
+    difficultyLabel: '噩梦',
+    difficultyStars: '★★★',
+    subtitle: '深空矩阵 · 零号机械猫神（终极试炼）',
     accentColor: '#c084fc',
     unlockRequirement: 'shrine',
     unlockLabel: '通关第 2 章解锁',
-    hpMult: 1.95,
-    dmgMult: 1.62,
+    hpMult: 2.35,
+    dmgMult: 1.85,
     bossKind: 'boss_catgod',
     bossName: '零号机械猫神',
     waves: [

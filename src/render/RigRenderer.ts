@@ -173,8 +173,10 @@ export class RigRenderer {
     for (const item of drawList) item.draw();
 
     this.drawShockwaves(ctx, engine);
+    this.drawBossShieldTethers(ctx, engine);
     this.drawSlashBursts(ctx, engine);
     this.drawBeams(ctx, engine);
+    this.drawRotatingLasers(ctx, engine);
     this.drawLightningBolts(ctx, engine);
     this.drawProjectiles(ctx, engine);
     this.drawSparks(ctx, engine);
@@ -1670,6 +1672,91 @@ export class RigRenderer {
       ctx.fill();
       ctx.restore();
     }
+  }
+
+  /** 渲染 Boss 扫场旋转激光束（预热阶段为高对比虚线预警，激活后为白炽霓虹光柱） */
+  private drawRotatingLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    for (const lz of engine.rotatingLasers) {
+      ctx.save();
+      ctx.translate(lz.x, lz.y);
+      ctx.lineCap = 'round';
+      const isWarmup = lz.warmupSec > 0;
+      for (let k = 0; k < lz.count; k++) {
+        const a = lz.angle + (k / lz.count) * Math.PI * 2;
+        const ex = Math.cos(a) * lz.length;
+        const ey = Math.sin(a) * lz.length;
+        if (isWarmup) {
+          ctx.strokeStyle = lz.color;
+          ctx.globalAlpha = 0.55 + Math.sin(engine.elapsedSec * 28) * 0.35;
+          ctx.lineWidth = 3;
+          ctx.setLineDash([12, 8]);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          ctx.globalAlpha = 0.32;
+          ctx.strokeStyle = lz.color;
+          ctx.lineWidth = 24;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.globalAlpha = 0.85;
+          ctx.strokeStyle = lz.color;
+          ctx.lineWidth = 10;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+
+          ctx.globalAlpha = 1;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 3.5;
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(ex, ey);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+    }
+  }
+
+  /** 渲染零号机械猫神与两侧护盾充能塔之间的能量牵引线 + 能量护盾罩 */
+  private drawBossShieldTethers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const catgod = engine.enemies.find((e) => e.kind === 'boss_catgod' && e.hp > 0);
+    if (!catgod) return;
+    const pylons = engine.enemies.filter((e) => e.bossPylon && e.hp > 0);
+    if (pylons.length === 0) return;
+
+    ctx.save();
+    for (const p of pylons) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 3.5;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(catgod.x, catgod.y);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // 猫神周身青蓝护盾穹顶
+    ctx.globalAlpha = 0.25 + Math.sin(engine.elapsedSec * 8) * 0.08;
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.arc(catgod.x, catgod.y, catgod.radius + 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 0.9;
+    ctx.strokeStyle = '#67e8f9';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(catgod.x, catgod.y, catgod.radius + 16, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawSlashBursts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {

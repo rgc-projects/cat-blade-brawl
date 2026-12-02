@@ -620,7 +620,7 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     const ultGold = engine.pickups.find((pk) => pk.kind === 'gold');
     expect(ultGold).toBeDefined();
-    expect(ultGold!.value).toBeGreaterThanOrEqual(baseDrop * 2);
+    expect(ultGold!.value).toBeGreaterThanOrEqual(Math.round(baseDrop * 1.5));
     expect(ultGold!.magnetized).toBe(true);
     expect(engine.dashCooldown).toBeLessThan(cdAfterUlt);
   });
@@ -728,5 +728,73 @@ describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evoluti
     expect(ass.aiState).toBe('charge');
     expect(ass.cloakAlpha).toBeLessThan(0.5);
     expect(ass.blinkTargetX).toBeDefined();
+  });
+});
+
+
+describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarantee & 3-Phase Nightmare Boss', () => {
+  it('caps gold rerolls at 3/wave with escalating costs while ad rerolls bypass the cap', () => {
+    const engine = new GameEngine(() => 0.4);
+    engine.startNewRun('star_cat');
+    engine.waveTimeLeft = 0.01;
+    engine.enemies = [];
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('shop');
+    engine.gold = 999;
+
+    const c1 = engine.shopRerollCost;
+    expect(engine.rerollShop(false)).toBe(true);
+    const c2 = engine.shopRerollCost;
+    expect(c2).toBeGreaterThan(c1);
+    expect(engine.rerollShop(false)).toBe(true);
+    const c3 = engine.shopRerollCost;
+    expect(c3).toBeGreaterThan(c2);
+    expect(engine.rerollShop(false)).toBe(true);
+    // 第 4 次金币刷新被拒绝
+    expect(engine.rerollShop(false)).toBe(false);
+    // 免费广告刷新不受金币 3 次上限限制
+    expect(engine.rerollShop(true)).toBe(true);
+  });
+
+  it('guarantees a matching Tier-3 offer when 6 slots are full with a Tier-3 weapon in the 6th slot', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat');
+    engine.weapons = [];
+    for (let i = 0; i < 5; i++) engine.addOrMergeWeapon('katana', 4, false);
+    engine.addOrMergeWeapon('laser_prism', 3, false); // 第 6 槽 3 阶
+    engine.waveTimeLeft = 0.01;
+    engine.enemies = [];
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.phase).toBe('shop');
+
+    const matchOffer = engine.shopOffers.find(
+      (o) => o.kind === 'weapon' && o.defId === 'laser_prism' && o.tier === 3,
+    );
+    expect(matchOffer).toBeDefined();
+    engine.gold = 500;
+    expect(engine.buyShopOffer(matchOffer!.offerId)).toBe('merged');
+    expect(engine.weapons.find((w) => w.defId === 'laser_prism')?.tier).toBe(4);
+  });
+
+  it('runs CatGod 3-phase boss fight: 70% Shield Pylons (65% DR) and 35% 4-way rotating laser grid', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'void' });
+    engine.startWave(9);
+    const boss = engine.getActiveBoss();
+    expect(boss?.kind).toBe('boss_catgod');
+
+    // 70% 血触发双护盾充能塔
+    boss!.hp = Math.floor(boss!.maxHp * 0.68);
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(boss!.bossPhase).toBe(2);
+    expect(engine.hasActiveBossPylon()).toBe(true);
+    expect(engine.enemies.filter((e) => e.bossPylon)).toHaveLength(2);
+
+    // 35% 血触发终极矩阵狂暴 + 4 向旋转天基激光网
+    boss!.phaseTransitionTimer = 0;
+    boss!.hp = Math.floor(boss!.maxHp * 0.34);
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(boss!.bossPhase).toBe(3);
+    expect(engine.rotatingLasers.some((l) => l.count === 4)).toBe(true);
   });
 });
