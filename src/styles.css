@@ -3587,3 +3587,93 @@ body {
     font-size: 12.5px;
   }
 }
+
+
+/* =========================================================
+   移动端竖屏：角色 vs 皮肤视觉分层（皮肤改色卡胶囊，角色保留专属头像）
+   ========================================================= */
+.mob-section-label,
+.skin-color-dot {
+  display: none;
+}
+
+.skin-swatch-text {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 0;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .mob-section-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 1px;
+    color: #94a3b8;
+    margin-bottom: 3px;
+  }
+
+  .mob-section-label::before {
+    content: '';
+    width: 3px;
+    height: 10px;
+    border-radius: 2px;
+    background: var(--cyan);
+  }
+
+  .skin-rail-wrap {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .skin-rail {
+    gap: 6px;
+  }
+
+  .skin-swatch {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 5px 7px !important;
+    min-height: 0 !important;
+    border-radius: 999px !important;
+    clip-path: none !important;
+  }
+
+  .skin-swatch-canvas {
+    display: none !important;
+  }
+
+  .skin-color-dot {
+    display: block;
+    flex: 0 0 14px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+    box-shadow: 0 0 8px rgba(56, 189, 248, 0.35);
+  }
+
+  .skin-swatch-text {
+    align-items: flex-start;
+    overflow: hidden;
+  }
+
+  .skin-swatch-name {
+    font-size: 10.5px !important;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .skin-swatch-state {
+    font-size: 9px !important;
+    line-height: 1.1;
+  }
+}

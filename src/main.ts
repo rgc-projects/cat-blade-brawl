@@ -619,7 +619,8 @@ function renderLobbyOverlay(): void {
     const unlocked = progressStore.isHeroUnlocked(hero.id);
     const info = progressStore.getHeroUnlockInfo(hero.id);
     const isSelected = hero.id === inspectedHeroId;
-    const displaySkin = isSelected ? inspectedSkinId : progressStore.getSelectedSkinId(hero.id);
+    // 选角图标始终保持角色经典原皮，切换皮肤只影响中间展示台与局内模型，避免图标变来变去分不清
+    const displaySkin = hero.defaultSkinId;
 
     return `
       <div class="roster-card ${isSelected ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-select-hero="${hero.id}">
@@ -659,9 +660,12 @@ function renderLobbyOverlay(): void {
       return `
         <div class="skin-swatch ${isSelected ? 'selected' : ''}" data-select-skin="${skin.id}">
           <canvas class="skin-swatch-canvas" data-portrait-hero="${skin.heroId}" data-portrait-skin="${skin.id}" data-portrait-scale="0.82" data-w="68" data-h="52"></canvas>
-          <div class="skin-swatch-name">${skin.name}</div>
-          <div class="skin-swatch-state" style="color:${sUnlocked ? '#34d399' : '#fbbf24'}">
-            ${sUnlocked ? (isSelected ? '已穿戴' : '切换') : sInfo.statusText}
+          <span class="skin-color-dot" style="background:linear-gradient(135deg,${skin.palette.armor},${skin.palette.skillPrimary})"></span>
+          <div class="skin-swatch-text">
+            <div class="skin-swatch-name">${skin.name}</div>
+            <div class="skin-swatch-state" style="color:${sUnlocked ? '#34d399' : '#fbbf24'}">
+              ${sUnlocked ? (isSelected ? '已穿戴' : '切换') : sInfo.statusText}
+            </div>
           </div>
         </div>
       `;
@@ -863,10 +867,14 @@ function renderLobbyOverlay(): void {
               <div class="skill-spot-desc">${activeHero.skill.description}</div>
             </div>
 
-            <div class="skin-rail">${skinSwatchesHtml}</div>
+            <div class="skin-rail-wrap">
+              <div class="mob-section-label">皮肤涂装</div>
+              <div class="skin-rail">${skinSwatchesHtml}</div>
+            </div>
           </div>
 
           <div class="lobby-right">
+            <div class="mob-section-label">选择英雄</div>
             <div class="roster-grid">${rosterCardsHtml}</div>
             ${chapterStripHtml}
             <div class="launch-dock">
