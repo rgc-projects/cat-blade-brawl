@@ -26,7 +26,7 @@ import {
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
-import { getSynergyIconSvg, ICONS } from '@render/UiIcons';
+import { getSkillIconSvg, getSynergyIconSvg, ICONS } from '@render/UiIcons';
 
 const stageRoot = document.getElementById('stage-root')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -485,7 +485,10 @@ function syncHud(): void {
   const hero = engine.getActiveHero();
   const skin = engine.getActiveSkin();
   dashSkillTitle.textContent = hero.skill.name;
-  dashSkillIcon.textContent = hero.skill.icon;
+  if (dashSkillIcon.dataset.skillKind !== hero.skill.kind) {
+    dashSkillIcon.dataset.skillKind = hero.skill.kind;
+    dashSkillIcon.innerHTML = getSkillIconSvg(hero.skill.kind, 28);
+  }
   dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
   dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
   dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
@@ -1227,7 +1230,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.3</span>
+          <span class="brand-code">CYBER BLADE // V1.4</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1875,12 +1878,18 @@ function renderShopOverlay(): void {
           <button id="btn-reroll-gold" class="btn btn-ghost desktop-shop-action" data-reroll-gold="1" style="padding:8px 14px;" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
             ${
               engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
-                ? `${ICONS.refresh(13)} 金币刷新已满 (0/3)`
+                ? `${ICONS.refresh(13)} 金币刷新已满 (0/${engine.maxGoldRerollsPerWave})`
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
-            ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
+          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${!engine.canAdRerollShop() ? 'disabled' : ''}>
+            ${ICONS.play(12)} ${
+              engine.shopFreeRerollsTotalUsed >= engine.maxFreeRerollsPerRun
+                ? '本局免费刷新已用完'
+                : engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave
+                  ? `本波已用 (局余 ${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
+                  : `免费刷新 (局余 ${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed}/${engine.maxFreeRerollsPerRun})`
+            }
           </button>
         </div>
       </div>
@@ -1931,12 +1940,18 @@ function renderShopOverlay(): void {
           <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
             ${
               engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
-                ? `${ICONS.refresh(13)} 已满 (0/3)`
-                : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/3)`
+                ? `${ICONS.refresh(13)} 已满 (0/${engine.maxGoldRerollsPerWave})`
+                : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button class="btn btn-ad" data-reroll-ad="1" type="button" ${engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave ? 'disabled' : ''}>
-            ${ICONS.play(12)} 免费刷新 (${engine.maxFreeRerollsPerWave - engine.shopFreeRerollsUsed}/${engine.maxFreeRerollsPerWave})
+          <button class="btn btn-ad" data-reroll-ad="1" type="button" ${!engine.canAdRerollShop() ? 'disabled' : ''}>
+            ${ICONS.play(12)} ${
+              engine.shopFreeRerollsTotalUsed >= engine.maxFreeRerollsPerRun
+                ? '免费刷已空'
+                : engine.shopFreeRerollsUsed >= engine.maxFreeRerollsPerWave
+                  ? `本波已用 (${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
+                  : `免费刷新 (余${engine.maxFreeRerollsPerRun - engine.shopFreeRerollsTotalUsed})`
+            }
           </button>
         </div>
         <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">

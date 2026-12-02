@@ -45,8 +45,8 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     bossKind: 'boss_samurai',
     bossName: '竹林鬼武者',
     waves: [
-      { wave: 1, title: '夜竹初试', durationSec: 26, spawnIntervalSec: 0.34, maxAlive: 44, pool: ['slime', 'bat'] },
-      { wave: 2, title: '骨兵巡林', durationSec: 28, spawnIntervalSec: 0.3, maxAlive: 52, pool: ['slime', 'bat', 'samurai'] },
+      { wave: 1, title: '夜竹初试', durationSec: 22, spawnIntervalSec: 0.6, maxAlive: 24, pool: ['slime', 'bat'] },
+      { wave: 2, title: '骨兵巡林', durationSec: 25, spawnIntervalSec: 0.46, maxAlive: 34, pool: ['slime', 'bat', 'samurai'] },
       { wave: 3, title: '金冠先锋', durationSec: 30, spawnIntervalSec: 0.28, maxAlive: 58, pool: ['bat', 'samurai', 'wolf'], hasElite: true },
       { wave: 4, title: '啸月霜影', durationSec: 32, spawnIntervalSec: 0.26, maxAlive: 64, pool: ['slime', 'samurai', 'wolf', 'frost_archer'] },
       { wave: 5, title: '暗影突袭', durationSec: 34, spawnIntervalSec: 0.24, maxAlive: 68, pool: ['bat', 'samurai', 'wolf', 'mage', 'assassin'] },
@@ -73,8 +73,8 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     bossKind: 'boss_fox',
     bossName: '九尾炎魔狐',
     waves: [
-      { wave: 1, title: '鸟居试炼', durationSec: 26, spawnIntervalSec: 0.32, maxAlive: 48, pool: ['bat', 'parasol'] },
-      { wave: 2, title: '鬼火游灯', durationSec: 28, spawnIntervalSec: 0.29, maxAlive: 54, pool: ['parasol', 'lantern', 'samurai'] },
+      { wave: 1, title: '鸟居试炼', durationSec: 22, spawnIntervalSec: 0.56, maxAlive: 26, pool: ['bat', 'parasol'] },
+      { wave: 2, title: '鬼火游灯', durationSec: 25, spawnIntervalSec: 0.44, maxAlive: 36, pool: ['parasol', 'lantern', 'samurai'] },
       { wave: 3, title: '神殿金冠', durationSec: 30, spawnIntervalSec: 0.27, maxAlive: 60, pool: ['parasol', 'lantern', 'wolf'], hasElite: true },
       { wave: 4, title: '绯伞霜阵', durationSec: 32, spawnIntervalSec: 0.25, maxAlive: 66, pool: ['parasol', 'samurai', 'frost_archer'] },
       { wave: 5, title: '爆燃暗影', durationSec: 34, spawnIntervalSec: 0.23, maxAlive: 70, pool: ['lantern', 'assassin', 'mage'] },
@@ -101,8 +101,8 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     bossKind: 'boss_catgod',
     bossName: '零号机械猫神',
     waves: [
-      { wave: 1, title: '数据侵入', durationSec: 26, spawnIntervalSec: 0.3, maxAlive: 50, pool: ['splitter', 'bat'] },
-      { wave: 2, title: '脉冲阵列', durationSec: 28, spawnIntervalSec: 0.28, maxAlive: 56, pool: ['splitter', 'turret', 'wolf'] },
+      { wave: 1, title: '数据侵入', durationSec: 22, spawnIntervalSec: 0.52, maxAlive: 28, pool: ['splitter', 'bat'] },
+      { wave: 2, title: '脉冲阵列', durationSec: 25, spawnIntervalSec: 0.42, maxAlive: 38, pool: ['splitter', 'turret', 'wolf'] },
       { wave: 3, title: '矩阵精英', durationSec: 30, spawnIntervalSec: 0.26, maxAlive: 62, pool: ['splitter', 'turret', 'parasol'], hasElite: true },
       { wave: 4, title: '激光霜封', durationSec: 32, spawnIntervalSec: 0.24, maxAlive: 68, pool: ['turret', 'frost_archer', 'lantern'] },
       { wave: 5, title: '分裂暗影', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 72, pool: ['splitter', 'assassin', 'turret'] },

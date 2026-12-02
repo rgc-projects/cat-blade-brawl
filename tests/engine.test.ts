@@ -51,7 +51,7 @@ describe('GameEngine Combat, Weapons & Shop Loop', () => {
 
     expect(engine.phase).toBe('combat');
     expect(engine.weapons).toHaveLength(2);
-    expect(engine.enemies.length).toBeGreaterThanOrEqual(5);
+    expect(engine.enemies.length).toBeGreaterThanOrEqual(4);
 
     // 放一只近距离敌人验证近战太刀进入蓄力/挥砍并造成伤害
     const nearEnemy = engine.spawnEnemyAt('slime', engine.playerX + 65, engine.playerY);
@@ -446,14 +446,13 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     expect(rabbit.playerOverdriveTimer).toBeGreaterThan(1.5);
   });
 
-  it('enforces max 2 free ad shop rerolls per wave and persists codex, quality mode, and save reset', () => {
+  it('enforces max 1 free ad shop reroll per wave (4 per run) and persists codex, quality mode, and save reset', () => {
     const engine = new GameEngine(() => 0.4);
     engine.startNewRun('star_cat');
     engine.waveTimeLeft = 0.01;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     expect(engine.phase).toBe('shop');
 
-    expect(engine.rerollShop(true)).toBe(true);
     expect(engine.rerollShop(true)).toBe(true);
     expect(engine.rerollShop(true)).toBe(false);
 
@@ -581,9 +580,10 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
 
 
 describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magnet & Heirloom Loadout', () => {
-  it('triggers Swarm Rush at <=12s remaining and spawns a dense wave ring', () => {
+  it('triggers Swarm Rush from Wave 3 onward at <=12s remaining and spawns a dense wave ring', () => {
     const engine = new GameEngine(() => 0.4);
     engine.startNewRun('star_cat');
+    engine.startWave(2); // 第 3 波起触发怪潮来袭
     engine.enemies = [];
     engine.waveTimeLeft = 11.9;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
@@ -620,7 +620,7 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     const ultGold = engine.pickups.find((pk) => pk.kind === 'gold');
     expect(ultGold).toBeDefined();
-    expect(ultGold!.value).toBeGreaterThanOrEqual(Math.round(baseDrop * 1.5));
+    expect(ultGold!.value).toBeGreaterThanOrEqual(Math.round(baseDrop * 1.35));
     expect(ultGold!.magnetized).toBe(true);
     expect(engine.dashCooldown).toBeLessThan(cdAfterUlt);
   });
@@ -733,7 +733,7 @@ describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evoluti
 
 
 describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarantee & 3-Phase Nightmare Boss', () => {
-  it('caps gold rerolls at 3/wave with escalating costs while ad rerolls bypass the cap', () => {
+  it('caps gold rerolls at 2/wave with escalating costs, inflates shop prices per wave, and preserves locked prices', () => {
     const engine = new GameEngine(() => 0.4);
     engine.startNewRun('star_cat');
     engine.waveTimeLeft = 0.01;
@@ -742,18 +742,29 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(engine.phase).toBe('shop');
     engine.gold = 999;
 
+    const w1Price = engine.getInflatedShopPrice(20);
     const c1 = engine.shopRerollCost;
     expect(engine.rerollShop(false)).toBe(true);
     const c2 = engine.shopRerollCost;
     expect(c2).toBeGreaterThan(c1);
     expect(engine.rerollShop(false)).toBe(true);
-    const c3 = engine.shopRerollCost;
-    expect(c3).toBeGreaterThan(c2);
-    expect(engine.rerollShop(false)).toBe(true);
-    // 第 4 次金币刷新被拒绝
+    // 第 3 次金币刷新被拒绝（每波限 2 次）
     expect(engine.rerollShop(false)).toBe(false);
-    // 免费广告刷新不受金币 3 次上限限制
+    // 免费广告刷新不受金币上限限制（每波 1 次，整局 4 次）
     expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.rerollShop(true)).toBe(false);
+
+    // 锁定商品跨波次保价，而新波次基础物价随波次通胀
+    const lockedOffer = engine.shopOffers[0];
+    const lockedPrice = lockedOffer.price;
+    engine.toggleLockOffer(lockedOffer.offerId);
+    engine.startWave(5);
+    const w6Price = engine.getInflatedShopPrice(20);
+    expect(w6Price).toBeGreaterThan(w1Price);
+    engine.waveTimeLeft = 0.01;
+    engine.enemies = [];
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.shopOffers.find((o) => o.offerId === lockedOffer.offerId)?.price).toBe(lockedPrice);
   });
 
   it('guarantees a matching Tier-3 offer when 6 slots are full with a Tier-3 weapon in the 6th slot', () => {

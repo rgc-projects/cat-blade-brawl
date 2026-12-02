@@ -113,9 +113,11 @@ export class GameEngine {
   public playerOverdriveTimer = 0;
   public ecoMode = false;
   public shopFreeRerollsUsed = 0;
-  public readonly maxFreeRerollsPerWave = 2;
+  public readonly maxFreeRerollsPerWave = 1;
+  public shopFreeRerollsTotalUsed = 0;
+  public readonly maxFreeRerollsPerRun = 4;
   public shopGoldRerollsUsed = 0;
-  public readonly maxGoldRerollsPerWave = 3;
+  public readonly maxGoldRerollsPerWave = 2;
   /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
   public playerAttackPhase: 'none' | 'windup' | 'strike' = 'none';
   public playerAttackAnim = 0;
@@ -256,9 +258,9 @@ export class GameEngine {
   }
 
   public getComboGoldBonusPct(): number {
-    if (this.comboCount >= 50) return 0.3;
-    if (this.comboCount >= 25) return 0.2;
-    if (this.comboCount >= 10) return 0.1;
+    if (this.comboCount >= 50) return 0.15;
+    if (this.comboCount >= 25) return 0.1;
+    if (this.comboCount >= 10) return 0.05;
     return 0;
   }
 
@@ -409,6 +411,8 @@ export class GameEngine {
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
     this.shopFreeRerollsUsed = 0;
+    this.shopFreeRerollsTotalUsed = 0;
+    this.shopGoldRerollsUsed = 0;
     this.playerHp = this.stats.maxHp;
 
     // 按当前出战英雄或玩家自定义配装装配双初始武器（Lv.5 传家宝开局即为二阶）
@@ -493,12 +497,12 @@ export class GameEngine {
       w.angleHistory = [];
     }
 
-    // 预刷 8 只外围先锋怪，开局 1 秒即进入爽快割草节奏
-    const initCount = this.ecoMode ? 6 : 8;
+    // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏
+    const initCount = this.waveIndex === 0 ? 4 : this.ecoMode ? 6 : 8;
     for (let i = 0; i < initCount; i++) {
       const kind = spec.pool[i % spec.pool.length];
       const ang = (i / initCount) * Math.PI * 2 + 0.35;
-      this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 285, this.playerY + Math.sin(ang) * 235);
+      this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 295, this.playerY + Math.sin(ang) * 245);
     }
     if (spec.bossKind) {
       this.spawnEnemyAt(spec.bossKind, this.playerX, this.playerY - 310);
@@ -702,12 +706,18 @@ export class GameEngine {
     if (eff.waveBonusGold) this.stats.waveBonusGold += eff.waveBonusGold;
   }
 
+  /**
+   * 借鉴《土豆兄弟》波次通胀公式：越往后装备与道具越贵，而锁定商品可保价跨波次！
+   */
+  public getInflatedShopPrice(basePrice: number): number {
+    const wave = this.waveIndex + 1;
+    const baseInflated = basePrice * (1 + (wave - 1) * 0.14) + (wave - 1) * 2;
+    const endlessMult = wave > 10 ? 1 + (wave - 10) * 0.12 : 1;
+    return Math.max(basePrice, Math.round(baseInflated * endlessMult));
+  }
+
   public getNextGoldRerollCost(): number {
-    const baseCosts = [
-      10 + this.waveIndex * 2,
-      22 + this.waveIndex * 3,
-      40 + this.waveIndex * 4,
-    ];
+    const baseCosts = [14 + this.waveIndex * 4, 32 + this.waveIndex * 7];
     return baseCosts[Math.min(this.shopGoldRerollsUsed, baseCosts.length - 1)];
   }
 
@@ -719,11 +729,20 @@ export class GameEngine {
     );
   }
 
+  public canAdRerollShop(): boolean {
+    return (
+      this.phase === 'shop' &&
+      this.shopFreeRerollsUsed < this.maxFreeRerollsPerWave &&
+      this.shopFreeRerollsTotalUsed < this.maxFreeRerollsPerRun
+    );
+  }
+
   public rerollShop(freeViaAd = false): boolean {
     if (this.phase !== 'shop') return false;
     if (freeViaAd) {
-      if (this.shopFreeRerollsUsed >= this.maxFreeRerollsPerWave) return false;
+      if (!this.canAdRerollShop()) return false;
       this.shopFreeRerollsUsed += 1;
+      this.shopFreeRerollsTotalUsed += 1;
     } else {
       if (this.shopGoldRerollsUsed >= this.maxGoldRerollsPerWave) return false;
       if (this.gold < this.shopRerollCost) return false;
@@ -776,7 +795,7 @@ export class GameEngine {
           kind: 'weapon',
           defId: def.id,
           tier,
-          price: Math.round(def.price * TIER_META[tier].priceMult),
+          price: this.getInflatedShopPrice(Math.round(def.price * TIER_META[tier].priceMult)),
           sold: false,
           locked: false,
         });
@@ -786,7 +805,7 @@ export class GameEngine {
           offerId: this.nextId++,
           kind: 'item',
           defId: item.id,
-          price: item.price,
+          price: this.getInflatedShopPrice(item.price),
           sold: false,
           locked: false,
         });
@@ -1435,8 +1454,8 @@ export class GameEngine {
       });
     }
 
-    // ⚡ 怪潮来袭（每波倒计时 12 秒触发一轮环形怪海围剿，制造真实割草压力与大招释放爽点）
-    if (!this.swarmRushTriggered && this.waveTimeLeft <= 12 && this.waveTimeLeft > 3) {
+    // ⚡ 怪潮来袭（第 3 波起每波倒计时 12 秒触发一轮环形怪海围剿，第 1~2 波温和起步不劝退）
+    if (this.waveIndex >= 2 && !this.swarmRushTriggered && this.waveTimeLeft <= 12 && this.waveTimeLeft > 3) {
       this.swarmRushTriggered = true;
       this.swarmRushBannerTimer = 2.2;
       const rushCount = this.ecoMode ? 10 : 14;
@@ -1474,12 +1493,13 @@ export class GameEngine {
       this.endlessMode && this.waveIndex >= ch.waves.length
         ? Math.pow(1.18, this.waveIndex - ch.waves.length + 1)
         : 1;
-    // 非线性波次血量曲线：1~3 波爽快上手，4~10 波随玩家构筑成型指数爬升，杜绝中后期木桩化
+    // 非线性波次血量曲线：第 1~2 波减压温和起步，第 4~10 波指数爬升；金冠精英 7.5× 血量成为真正的小 Boss！
+    const earlyRamp = this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1;
     const waveHpCurve = def.isBoss
-      ? 1 + this.waveIndex * 0.32
-      : 1 + this.waveIndex * 0.22 + Math.pow(Math.max(0, this.waveIndex - 2), 1.42) * 0.11;
-    const hpScale = waveHpCurve * ch.hpMult * endlessExtra * (isElite ? 3.5 : 1);
-    const dmgScale = (1 + this.waveIndex * 0.11) * ch.dmgMult * (isElite ? 1.25 : 1);
+      ? 1 + this.waveIndex * 0.34
+      : (1 + this.waveIndex * 0.24 + Math.pow(Math.max(0, this.waveIndex - 2), 1.48) * 0.13) * earlyRamp;
+    const hpScale = waveHpCurve * ch.hpMult * endlessExtra * (isElite ? 7.5 : 1);
+    const dmgScale = (1 + this.waveIndex * 0.11) * ch.dmgMult * (this.waveIndex === 0 ? 0.8 : 1) * (isElite ? 1.3 : 1);
     const maxHp = Math.round(def.baseHp * hpScale);
 
     const enemy: EnemyEntity = {
@@ -3207,10 +3227,10 @@ export class GameEngine {
       });
     }
 
-    // 收紧金币产出：常规小怪 62% 概率掉金币（精英/Boss/大招必掉），大招击杀 1.5× 且直接磁吸，避免通胀
-    const shouldDropGold = e.isBoss || e.isElite || e.killedBySkill || this.rng() < 0.62;
+    // 严格收紧金币通胀：常规小怪 42% 概率掉金币（精英/Boss/大招必掉），大招击杀 1.35× 且直接磁吸
+    const shouldDropGold = e.isBoss || e.isElite || e.killedBySkill || this.rng() < 0.42;
     if (shouldDropGold) {
-      const ultGoldMult = e.killedBySkill ? 1.5 : 1;
+      const ultGoldMult = e.killedBySkill ? 1.35 : 1;
       const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult;
       const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
       this.pickups.push({
@@ -3344,7 +3364,7 @@ export class GameEngine {
       return;
     }
 
-    this.gold += 8 + this.waveIndex * 2 + this.stats.waveBonusGold;
+    this.gold += 6 + this.waveIndex + this.stats.waveBonusGold;
     this.shopGoldRerollsUsed = 0;
     this.shopRerollCost = this.getNextGoldRerollCost();
     this.shopFreeRerollsUsed = 0;

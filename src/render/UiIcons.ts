@@ -71,3 +71,43 @@ export function getSynergyIconSvg(tag: string, size = 13): string {
   if (tag === 'arcane') return ICONS.tagArcane(size);
   return ICONS.tagSwift(size);
 }
+
+/**
+ * 6 大英雄主动大招专属赛博矢量 SVG 徽章（彻底告别突兀的操作系统 Emoji）
+ */
+export function getSkillIconSvg(kind: string, size = 30): string {
+  const wrap = (body: string) =>
+    `<svg class="skill-svg-ico" width="${size}" height="${size}" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  switch (kind) {
+    case 'flame_whirlwind':
+      // 烈焰旋风斩：双弧旋风火刃
+      return wrap(
+        `<path d="M14 4c3 3.5 7 5.5 7 11a7 7 0 0 1-14 0c0-3 1.5-5.5 3.5-7.5 0 2 1.2 3.2 2.5 3.8C12.2 8.5 13 6 14 4z" fill="currentColor" fill-opacity="0.22"/><path d="M4.5 17.5a11 11 0 0 0 19 0" stroke-dasharray="3 3"/>`,
+      );
+    case 'emp_shockwave':
+      // 电磁震荡：高压电磁脉冲波
+      return wrap(
+        `<circle cx="14" cy="14" r="10.5" stroke-dasharray="4 3" opacity="0.65"/><circle cx="14" cy="14" r="6" fill="currentColor" fill-opacity="0.16"/><polygon points="15 7 9.5 15 14 15 13 21 18.5 13 14 13 15 7" fill="currentColor" fill-opacity="0.35"/>`,
+      );
+    case 'frost_nova':
+      // 绝对零度：六瓣霜华冰晶
+      return wrap(
+        `<line x1="14" y1="3" x2="14" y2="25"/><line x1="4.5" y1="8.5" x2="23.5" y2="19.5"/><line x1="23.5" y1="8.5" x2="4.5" y2="19.5"/><polygon points="14 8.5 18.8 11.2 18.8 16.8 14 19.5 9.2 16.8 9.2 11.2" fill="currentColor" fill-opacity="0.24"/>`,
+      );
+    case 'bullet_barrage':
+      // 弹幕过载：放射星弹齐射
+      return wrap(
+        `<circle cx="14" cy="14" r="3.5" fill="currentColor" fill-opacity="0.35"/><path d="M14 3v5M14 20v5M3 14h5M20 14h5M6.2 6.2l3.5 3.5M18.3 18.3l3.5 3.5M21.8 6.2l-3.5 3.5M9.7 18.3l-3.5 3.5"/>`,
+      );
+    case 'shadow_twin_slash':
+      // 影阵双斩：双星芒虚空交叉斩
+      return wrap(
+        `<path d="M5 21L21 5"/><path d="M7 7l14 14"/><polygon points="14 3 16.5 11.5 25 14 16.5 16.5 14 25 11.5 16.5 3 14 11.5 11.5" fill="currentColor" fill-opacity="0.18"/>`,
+      );
+    default:
+      // 瞬步斩：疾光星刃斩弧
+      return wrap(
+        `<path d="M5 20C9 9 16 5 23 5c-2 7-6 14-18 15z" fill="currentColor" fill-opacity="0.22"/><path d="M6 22L22 6"/><path d="M15 21l7-7" opacity="0.65"/>`,
+      );
+  }
+}
