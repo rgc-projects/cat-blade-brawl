@@ -41,9 +41,9 @@ export const TIER_META: Record<
   { label: string; color: string; dmgMult: number; cdMult: number; priceMult: number }
 > = {
   1: { label: '一阶', color: '#e2e8f0', dmgMult: 1.0, cdMult: 1.0, priceMult: 1.0 },
-  2: { label: '二阶', color: '#38bdf8', dmgMult: 1.48, cdMult: 0.9, priceMult: 1.85 },
-  3: { label: '三阶', color: '#c084fc', dmgMult: 2.15, cdMult: 0.8, priceMult: 3.3 },
-  4: { label: '神阶', color: '#fbbf24', dmgMult: 3.1, cdMult: 0.68, priceMult: 5.8 },
+  2: { label: '二阶', color: '#38bdf8', dmgMult: 1.55, cdMult: 0.9, priceMult: 1.85 },
+  3: { label: '三阶', color: '#c084fc', dmgMult: 2.3, cdMult: 0.8, priceMult: 3.3 },
+  4: { label: '神阶', color: '#fbbf24', dmgMult: 3.45, cdMult: 0.68, priceMult: 5.8 },
 };
 
 /**
@@ -371,7 +371,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     element: 'thunder',
     color: '#67e8f9',
     accentColor: '#c084fc',
-    baseDamage: 9,
+    baseDamage: 11,
     cooldownSec: 0.85,
     range: 420,
     knockback: 150,
@@ -711,9 +711,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_samurai: {
     kind: 'boss_samurai',
     name: '竹林鬼武者',
-    baseHp: 11500,
+    baseHp: 6500,
     speed: 108,
-    damage: 36,
+    damage: 34,
     radius: 40,
     goldDrop: 75,
     color: '#0f766e',
@@ -723,9 +723,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_fox: {
     kind: 'boss_fox',
     name: '九尾炎魔狐',
-    baseHp: 14500,
+    baseHp: 8200,
     speed: 114,
-    damage: 40,
+    damage: 38,
     radius: 42,
     goldDrop: 90,
     color: '#be123c',
@@ -735,9 +735,9 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   boss_catgod: {
     kind: 'boss_catgod',
     name: '零号机械猫神',
-    baseHp: 19000,
+    baseHp: 10800,
     speed: 102,
-    damage: 45,
+    damage: 42,
     radius: 46,
     goldDrop: 110,
     color: '#6d28d9',

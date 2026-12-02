@@ -1,6 +1,6 @@
 import { ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { resolveHeroSkin } from '@core/heroes';
-import { ARENA_H, ARENA_W, GameEngine } from '@core/GameEngine';
+import { ARENA_H, ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
 import { ChapterId, EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
 
@@ -232,9 +232,12 @@ export class RigRenderer {
 
     let shakeX = 0;
     let shakeY = 0;
-    if (engine.shakeTime > 0) {
-      shakeX = (Math.random() - 0.5) * 2 * engine.shakeMagnitude;
-      shakeY = (Math.random() - 0.5) * 2 * engine.shakeMagnitude;
+    if (engine.screenShakeEnabled && engine.shakeTrauma > 0.01) {
+      // GDC Trauma² 平方衰减 + 平滑正弦阻尼波 + 整数像素对齐，彻底告别白噪乱跳带来的“卡顿错觉”
+      const amp = engine.shakeTrauma * engine.shakeTrauma * 7;
+      const st = engine.elapsedSec;
+      shakeX = Math.round((Math.sin(st * 44) * 0.65 + Math.sin(st * 71) * 0.35) * amp);
+      shakeY = Math.round((Math.cos(st * 53) * 0.65 + Math.cos(st * 83) * 0.35) * amp);
     }
 
     ctx.save();
@@ -2084,8 +2087,9 @@ export class RigRenderer {
       for (let b = 0; b < beamCount; b++) {
         const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
         const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
-        const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
-        const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
+        const end = clipRayToArena(muzzleX, muzzleY, ang, beamLen);
+        const endX = end.x;
+        const endY = end.y;
         const isCenterMain = beamCount >= 3 && Math.abs(frac) < 0.05;
         const bw = isCenterMain ? baseWidth * 1.22 : baseWidth;
 

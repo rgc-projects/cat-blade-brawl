@@ -108,6 +108,7 @@ function applyQualityMode(mode: QualityMode): void {
 }
 applyQualityMode(progressStore.getQualityMode());
 engine.showDamageNumbers = progressStore.getShowDamageNumbers();
+engine.screenShakeEnabled = progressStore.getScreenShakeEnabled();
 window.addEventListener('resize', () => syncStageViewport());
 window.addEventListener('orientationchange', () => {
   window.setTimeout(() => syncStageViewport(), 80);
@@ -486,7 +487,7 @@ function syncHud(): void {
   if (boss) {
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
-        ? ' · 🛡护盾塔(75%减伤)'
+        ? ' · 🛡护盾塔(60%减伤)'
         : boss.bossPhase === 3
           ? ' · ★P3 终焉狂暴'
           : boss.bossPhase === 2
@@ -1172,6 +1173,12 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
+            <span>镜头震动反馈（仅大招/受击/首领）</span>
+            <button id="btn-toggle-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
+              ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+            </button>
+          </div>
+          <div class="setting-row">
             <span>实时帧率与实体监控角标</span>
             <button id="btn-toggle-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
               ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
@@ -1364,7 +1371,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.11</span>
+          <span class="brand-code">CYBER BLADE // V1.12</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1636,6 +1643,20 @@ function renderLobbyOverlay(): void {
     progressStore.setShowDamageNumbers(next);
     engine.showDamageNumbers = next;
     showToast(next ? '已开启战斗伤害飘字' : '已关闭数字飘字（保留元素与技能提示）');
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-toggle-shake')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getScreenShakeEnabled();
+    progressStore.setScreenShakeEnabled(next);
+    engine.screenShakeEnabled = next;
+    if (!next) {
+      engine.shakeTrauma = 0;
+      engine.shakeTime = 0;
+      engine.shakeMagnitude = 0;
+    }
+    showToast(next ? '已开启镜头震动反馈' : '已关闭镜头震动（画面零抖动）');
     renderLobbyOverlay();
   });
 

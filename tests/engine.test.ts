@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
 import { BLESSINGS, CHAPTER_LIST, getWaveSpecForRun } from '@core/chapters';
-import { GameEngine } from '@core/GameEngine';
+import { ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
 import { getTalentUpgradeCost } from '@core/meta';
@@ -922,7 +922,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const baseMob = normalEngine.spawnEnemyAt('samurai', normalEngine.playerX + 180, normalEngine.playerY, false);
     const eliteMob = normalEngine.spawnEnemyAt('samurai', normalEngine.playerX + 200, normalEngine.playerY, true);
     expect(eliteMob.eliteAffix).toBeTruthy();
-    expect(eliteMob.maxHp).toBeGreaterThanOrEqual(baseMob.maxHp * 13);
+    expect(eliteMob.maxHp).toBeGreaterThanOrEqual(baseMob.maxHp * 9);
     eliteMob.eliteAffix = 'vanguard';
     eliteMob.eliteSkillTimer = 0.01;
     normalEngine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
@@ -1298,5 +1298,63 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     for (let i = 0; i < 10; i++) laserEng.step(0.05, idle);
     expect(l0.laserActiveTimer ?? 0).toBe(0);
     expect(l0.cooldownTimer).toBeGreaterThan(0);
+  });
+
+  it('applies V1.12 Boss/Elite/Economy rebalance, GDC Trauma coalesced shake (zero normal weapon shake), ray-wall clipping & shake toggle', () => {
+    // 1. 普通模式经济放宽（55% 掉金）+ 第 1 章 Boss 血量精准调至 ~24k + 进 Boss 房前至少回血至 65%
+    const eng = new GameEngine(() => 0.4);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    expect(eng.getEndlessGoldDropChance()).toBeCloseTo(0.55, 2);
+    eng.playerHp = 10; // 模拟第 9 波残血
+    eng.startWave(9);
+    const boss = eng.getActiveBoss()!;
+    expect(boss.maxHp).toBeGreaterThan(20000);
+    expect(boss.maxHp).toBeLessThan(28000);
+    expect(eng.waveTimeLeft).toBeGreaterThanOrEqual(75);
+    expect(eng.playerHp).toBeGreaterThanOrEqual(Math.round(eng.stats.maxHp * 0.65));
+
+    // 2. 普攻武器（霰弹枪 / 雷鸣手雷）开火绝不抖动整屏镜头（shakeTrauma 保持 0）
+    eng.weapons = [];
+    eng.addOrMergeWeapon('shotgun', 4, false);
+    eng.addOrMergeWeapon('thunder_bomb', 4, false);
+    eng.enemies = [];
+    eng.spawnEnemyAt('golem', eng.playerX + 150, eng.playerY, false);
+    for (const w of eng.weapons) w.cooldownTimer = 0;
+    eng.shakeTrauma = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.shakeTrauma).toBe(0);
+
+    // 3. GDC Trauma 防抖门控：260ms 内重复小震合并，且 trauma 永远封顶 <= 1.0；关闭开关后零震动
+    eng.triggerShake(0.2, 6);
+    const firstTrauma = eng.shakeTrauma;
+    expect(firstTrauma).toBeGreaterThan(0.4);
+    eng.triggerShake(0.2, 5); // 门控内较小震动被合并忽略
+    expect(eng.shakeTrauma).toBe(firstTrauma);
+    eng.triggerShake(0.4, 99);
+    expect(eng.shakeTrauma).toBeLessThanOrEqual(1);
+
+    eng.screenShakeEnabled = false;
+    eng.shakeTrauma = 0;
+    eng.triggerShake(0.4, 12);
+    expect(eng.shakeTrauma).toBe(0);
+
+    // 4. 精确射线求交：贴右墙斜射 45° 时精确截在 x = ARENA_W - 16，且保持 45° 不弯折
+    const hit = clipRayToArena(ARENA_W - 116, 400, Math.PI / 4, 480);
+    expect(hit.x).toBeCloseTo(ARENA_W - 16, 2);
+    expect(hit.y).toBeCloseTo(500, 2);
+
+    // 5. ProgressStore 屏幕震动开关持久化
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-02');
+    expect(store.getScreenShakeEnabled()).toBe(true);
+    store.setScreenShakeEnabled(false);
+    const reloaded = new ProgressStore(backend, () => '2026-12-02');
+    expect(reloaded.getScreenShakeEnabled()).toBe(false);
   });
 });

@@ -54,7 +54,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 7, title: '巨傀压境', durationSec: 36, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['assassin', 'samurai', 'wolf', 'mage', 'golem'] },
       { wave: 8, title: '幽林绝杀', durationSec: 38, spawnIntervalSec: 0.2, maxAlive: 80, pool: ['frost_archer', 'assassin', 'wolf', 'mage', 'golem'], hasElite: true },
       { wave: 9, title: '百妖狂潮', durationSec: 40, spawnIntervalSec: 0.18, maxAlive: 86, pool: ['bat', 'assassin', 'frost_archer', 'wolf', 'mage', 'golem'] },
-      { wave: 10, title: '竹林鬼武者', durationSec: 65, spawnIntervalSec: 0.28, maxAlive: 64, pool: ['samurai', 'assassin', 'frost_archer'], bossKind: 'boss_samurai' },
+      { wave: 10, title: '竹林鬼武者', durationSec: 75, spawnIntervalSec: 0.28, maxAlive: 64, pool: ['samurai', 'assassin', 'frost_archer'], bossKind: 'boss_samurai' },
     ],
   },
   shrine: {
@@ -82,7 +82,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 7, title: '妖狐仪仗', durationSec: 36, spawnIntervalSec: 0.2, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'mage'] },
       { wave: 8, title: '业火围城', durationSec: 38, spawnIntervalSec: 0.19, maxAlive: 82, pool: ['parasol', 'lantern', 'assassin', 'frost_archer', 'golem'], hasElite: true },
       { wave: 9, title: '神殿狂澜', durationSec: 40, spawnIntervalSec: 0.17, maxAlive: 88, pool: ['parasol', 'lantern', 'assassin', 'mage', 'golem'] },
-      { wave: 10, title: '九尾炎魔狐', durationSec: 68, spawnIntervalSec: 0.28, maxAlive: 66, pool: ['parasol', 'lantern', 'assassin'], bossKind: 'boss_fox' },
+      { wave: 10, title: '九尾炎魔狐', durationSec: 80, spawnIntervalSec: 0.28, maxAlive: 66, pool: ['parasol', 'lantern', 'assassin'], bossKind: 'boss_fox' },
     ],
   },
   void: {
@@ -110,7 +110,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 7, title: '全息重压', durationSec: 36, spawnIntervalSec: 0.19, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'frost_archer'] },
       { wave: 8, title: '奇点失控', durationSec: 38, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['splitter', 'turret', 'assassin', 'golem'], hasElite: true },
       { wave: 9, title: '终极防火墙', durationSec: 40, spawnIntervalSec: 0.16, maxAlive: 90, pool: ['splitter', 'turret', 'assassin', 'frost_archer', 'golem'] },
-      { wave: 10, title: '零号机械猫神', durationSec: 72, spawnIntervalSec: 0.26, maxAlive: 68, pool: ['splitter', 'turret', 'assassin'], bossKind: 'boss_catgod' },
+      { wave: 10, title: '零号机械猫神', durationSec: 85, spawnIntervalSec: 0.26, maxAlive: 68, pool: ['splitter', 'turret', 'assassin'], bossKind: 'boss_catgod' },
     ],
   },
 };
@@ -158,7 +158,7 @@ export function getWaveSpecForRun(
   return {
     wave: waveNum,
     title: isBossWave ? `无尽首领 · 第 ${waveNum} 层` : `无尽狂潮 · 第 ${waveNum} 层`,
-    durationSec: isBossWave ? 70 : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
+    durationSec: isBossWave ? 80 : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
     spawnIntervalSec: Math.max(0.13, 0.44 - waveIndex * 0.018),
     maxAlive: Math.min(98, 30 + waveIndex * 4),
     pool: earlyPool,

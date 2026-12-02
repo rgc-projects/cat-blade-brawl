@@ -101,12 +101,11 @@ body {
   top: 14px;
   left: 16px;
   width: 236px;
-  background: linear-gradient(135deg, rgba(8, 13, 28, 0.88), rgba(14, 21, 42, 0.76));
+  background: linear-gradient(135deg, rgba(8, 13, 28, 0.93), rgba(14, 21, 42, 0.86));
   border: 1px solid rgba(56, 189, 248, 0.3);
   border-left: 3px solid var(--rose);
   clip-path: var(--cut-sm);
   padding: 9px 12px;
-  backdrop-filter: blur(6px);
 }
 
 .hp-row {
@@ -199,12 +198,11 @@ body {
   left: 50%;
   transform: translateX(-50%);
   text-align: center;
-  background: linear-gradient(180deg, rgba(10, 16, 34, 0.9), rgba(8, 12, 26, 0.78));
+  background: linear-gradient(180deg, rgba(10, 16, 34, 0.94), rgba(8, 12, 26, 0.88));
   border: 1px solid rgba(56, 189, 248, 0.36);
   border-top: 2px solid var(--cyan);
   clip-path: var(--cut-sm);
   padding: 6px 26px 7px;
-  backdrop-filter: blur(6px);
 }
 
 .wave-title {
@@ -2870,6 +2868,13 @@ body {
     top: calc(var(--safe-top) + 52px);
     right: 10px;
     gap: 5px;
+  }
+
+  .hud-perf-pill {
+    top: calc(var(--safe-top) + 92px);
+    right: 10px;
+    font-size: 9.5px;
+    padding: 3px 7px;
   }
 
   #btn-aim-mode {
