@@ -204,6 +204,10 @@ export class SoundEngine {
 
     osc.connect(gain);
     gain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
     osc.start(now);
     osc.stop(now + dur + 0.02);
   }

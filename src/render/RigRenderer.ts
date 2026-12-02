@@ -1740,7 +1740,12 @@ export class RigRenderer {
 
   private drawPickups(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const minX = this.camX - 36;
+    const maxX = this.camX + this.viewW + 36;
+    const minY = this.camY - 36;
+    const maxY = this.camY + this.viewH + 36;
     for (const pk of engine.pickups) {
+      if (pk.x < minX || pk.x > maxX || pk.y < minY || pk.y > maxY) continue;
       const bob = Math.sin(t * 6 + pk.id) * 2.5;
       ctx.save();
       ctx.translate(pk.x, pk.y + bob);
@@ -1765,26 +1770,84 @@ export class RigRenderer {
         ctx.arc(0, 0, 3.5, 0, Math.PI * 2);
         ctx.fill();
       } else if (pk.kind === 'gold') {
-        ctx.fillStyle = 'rgba(251, 191, 36, 0.32)';
-        ctx.beginPath();
-        ctx.arc(0, 0, 11, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#fbbf24';
-        ctx.beginPath();
-        ctx.moveTo(0, -7);
-        ctx.lineTo(5.5, 0);
-        ctx.lineTo(0, 7);
-        ctx.lineTo(-5.5, 0);
-        ctx.closePath();
-        ctx.fill();
-        ctx.fillStyle = '#fef9c3';
-        ctx.beginPath();
-        ctx.moveTo(0, -3.5);
-        ctx.lineTo(2.5, 0);
-        ctx.lineTo(0, 3.5);
-        ctx.lineTo(-2.5, 0);
-        ctx.closePath();
-        ctx.fill();
+        if (pk.value >= 35) {
+          // 3 档：巨额聚宝大星晶（溢出/高价值聚合，视觉超亮眼！）
+          const pulse = 1 + Math.sin(t * 9 + pk.id) * 0.12;
+          ctx.fillStyle = 'rgba(249, 115, 22, 0.34)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 17 * pulse, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(0, -11.5);
+          ctx.lineTo(9, 0);
+          ctx.lineTo(0, 11.5);
+          ctx.lineTo(-9, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(0, -6.5);
+          ctx.lineTo(2.2, -2.2);
+          ctx.lineTo(6.5, 0);
+          ctx.lineTo(2.2, 2.2);
+          ctx.lineTo(0, 6.5);
+          ctx.lineTo(-2.2, 2.2);
+          ctx.lineTo(-6.5, 0);
+          ctx.lineTo(-2.2, -2.2);
+          ctx.closePath();
+          ctx.fill();
+        } else if (pk.value >= 12) {
+          // 2 档：高额亮金锭（合并后的中号金晶）
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.36)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 13.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath();
+          ctx.moveTo(0, -9.2);
+          ctx.lineTo(7.2, 0);
+          ctx.lineTo(0, 9.2);
+          ctx.lineTo(-7.2, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+          ctx.fillStyle = '#fef9c3';
+          ctx.beginPath();
+          ctx.moveTo(0, -4.8);
+          ctx.lineTo(3.4, 0);
+          ctx.lineTo(0, 4.8);
+          ctx.lineTo(-3.4, 0);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          // 1 档：经典小金晶
+          ctx.fillStyle = 'rgba(251, 191, 36, 0.32)';
+          ctx.beginPath();
+          ctx.arc(0, 0, 11, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#fbbf24';
+          ctx.beginPath();
+          ctx.moveTo(0, -7);
+          ctx.lineTo(5.5, 0);
+          ctx.lineTo(0, 7);
+          ctx.lineTo(-5.5, 0);
+          ctx.closePath();
+          ctx.fill();
+          ctx.fillStyle = '#fef9c3';
+          ctx.beginPath();
+          ctx.moveTo(0, -3.5);
+          ctx.lineTo(2.5, 0);
+          ctx.lineTo(0, 3.5);
+          ctx.lineTo(-2.5, 0);
+          ctx.closePath();
+          ctx.fill();
+        }
       } else {
         ctx.fillStyle = '#10b981';
         ctx.beginPath();

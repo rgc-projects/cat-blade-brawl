@@ -63,6 +63,7 @@ const aimModeBtn = document.getElementById('btn-aim-mode')!;
 const bgmBtn = document.getElementById('btn-bgm')!;
 const muteBtn = document.getElementById('btn-mute')!;
 const pauseBtn = document.getElementById('btn-pause')!;
+const perfPillEl = document.getElementById('hud-perf-pill')!;
 
 const engine = new GameEngine();
 const renderer = new RigRenderer(canvas);
@@ -1162,6 +1163,12 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
+            <span>实时帧率与实体监控角标</span>
+            <button id="btn-toggle-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
+              ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
+            </button>
+          </div>
+          <div class="setting-row">
             <span>背景音乐音量（<strong id="val-bgm-pct">${bgmPct}%</strong>）</span>
             <div class="vol-control">
               <input id="slider-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
@@ -1348,7 +1355,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.9</span>
+          <span class="brand-code">CYBER BLADE // V1.10</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1620,6 +1627,16 @@ function renderLobbyOverlay(): void {
     progressStore.setShowDamageNumbers(next);
     engine.showDamageNumbers = next;
     showToast(next ? '已开启战斗伤害飘字' : '已关闭数字飘字（保留元素与技能提示）');
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-toggle-perf')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getShowPerfOverlay();
+    progressStore.setShowPerfOverlay(next);
+    showPerfOverlay = next;
+    perfPillEl.classList.toggle('hidden', !next || engine.phase !== 'combat');
+    showToast(next ? '已开启实时 FPS 与实体数监控' : '已关闭性能监控角标');
     renderLobbyOverlay();
   });
 
@@ -2623,24 +2640,60 @@ function renderOverlay(): void {
 }
 
 // ===== 60fps 主循环 =====
+let showPerfOverlay = progressStore.getShowPerfOverlay();
+let perfFrames = 0;
+let perfLastFlush = performance.now();
+let perfStepAccum = 0;
+let perfRenderAccum = 0;
 let lastTs = performance.now();
 function loop(now: number): void {
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
 
+  const trackPerf = showPerfOverlay && engine.phase === 'combat';
   pollMoveInput();
+  const tStep0 = trackPerf ? performance.now() : 0;
   engine.step(dt, input);
+  const tStep1 = trackPerf ? performance.now() : 0;
 
   if (engine.phase !== lastPhase) {
     lastPhase = engine.phase;
     joystick.reset();
     syncMusicMode();
     renderOverlay();
+    perfPillEl.classList.toggle('hidden', !showPerfOverlay || engine.phase !== 'combat');
   }
 
   syncHud();
+  const tRender0 = trackPerf ? performance.now() : 0;
   renderer.render(engine, dt);
+  const tRender1 = trackPerf ? performance.now() : 0;
   renderPortraits(now / 1000);
+
+  if (trackPerf) {
+    perfFrames += 1;
+    perfStepAccum += tStep1 - tStep0;
+    perfRenderAccum += tRender1 - tRender0;
+    const elapsed = now - perfLastFlush;
+    if (elapsed >= 250) {
+      const fps = Math.round((perfFrames * 1000) / Math.max(1, elapsed));
+      const avgStep = (perfStepAccum / perfFrames).toFixed(1);
+      const avgRender = (perfRenderAccum / perfFrames).toFixed(1);
+      let goldCount = 0;
+      for (let i = 0; i < engine.pickups.length; i++) {
+        if (engine.pickups[i].kind === 'gold') goldCount += 1;
+      }
+      const vfxCount =
+        engine.shockwaves.length + engine.beams.length + engine.lightningBolts.length + engine.slashBursts.length;
+      perfPillEl.classList.remove('hidden');
+      perfPillEl.textContent = `FPS ${fps} | 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms | 怪 ${engine.enemies.length} · 弹 ${engine.projectiles.length} · 金 ${goldCount} · 效 ${vfxCount}`;
+      perfFrames = 0;
+      perfStepAccum = 0;
+      perfRenderAccum = 0;
+      perfLastFlush = now;
+    }
+  }
+
   requestAnimationFrame(loop);
 }
 

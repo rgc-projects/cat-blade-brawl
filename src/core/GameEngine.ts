@@ -958,7 +958,7 @@ export class GameEngine {
     this.dashCooldown = this.getEffectiveSkillCooldown();
     if (this.stats.healOnSkill > 0) {
       this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.healOnSkill);
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: this.playerX,
         y: this.playerY - 30,
         vy: -42,
@@ -1000,7 +1000,7 @@ export class GameEngine {
       this.playerDashTimer = 0.26;
       this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.55);
 
-      this.shockwaves.push({
+      this.pushShockwave({
         x: cx,
         y: cy,
         maxRadius: radius,
@@ -1066,7 +1066,7 @@ export class GameEngine {
         rotation: this.elapsedSec,
         pulsesDone: 0,
       });
-      this.shockwaves.push({
+      this.pushShockwave({
         x: cx,
         y: cy,
         maxRadius: 155 * skillScale,
@@ -1107,7 +1107,7 @@ export class GameEngine {
         rotation: this.elapsedSec * 2,
         pulsesDone: 0,
       });
-      this.shockwaves.push({
+      this.pushShockwave({
         x: cx,
         y: cy,
         maxRadius: 175 * skillScale,
@@ -1131,7 +1131,7 @@ export class GameEngine {
       this.playerDashTimer = 0.26;
       this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.72);
 
-      this.shockwaves.push({
+      this.pushShockwave({
         x: cx,
         y: cy,
         maxRadius: radius,
@@ -1162,7 +1162,7 @@ export class GameEngine {
         rotation: 0,
         pulsesDone: 0,
       });
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: cx,
         y: cy - 38,
         vy: -32,
@@ -1187,7 +1187,7 @@ export class GameEngine {
 
     for (let i = 0; i < (isShadowTwin ? 7 : 6); i++) {
       const frac = i / (isShadowTwin ? 7 : 6);
-      this.afterimages.push({
+      this.pushAfterimage({
         x: startX + (endX - startX) * frac,
         y: startY + (endY - startY) * frac,
         facingX: this.playerFacingX,
@@ -1202,7 +1202,7 @@ export class GameEngine {
     this.playerDashTimer = 0.24;
 
     // 贯穿空间的巨型次元裂隙激光斩！
-    this.beams.push({
+    this.pushBeam({
       x1: startX - dx * 24,
       y1: startY - dy * 24,
       x2: endX + dx * 48,
@@ -1232,7 +1232,7 @@ export class GameEngine {
         rotation: angle,
         pulsesDone: 0,
       });
-      this.slashBursts.push({
+      this.pushSlashBurst({
         x: startX,
         y: startY,
         angle: angle + Math.PI,
@@ -1242,33 +1242,31 @@ export class GameEngine {
         life: 0.28,
         maxLife: 0.28,
       });
-      this.shockwaves.push(
-        {
-          x: startX,
-          y: startY,
-          maxRadius: 155 * skillScale,
-          color: primaryCol,
-          accentColor: secondaryCol,
-          kind: 'arcane_hex',
-          life: 0.42,
-          maxLife: 0.42,
-          rotation: angle,
-        },
-        {
-          x: endX,
-          y: endY,
-          maxRadius: 150 * skillScale,
-          color: secondaryCol,
-          accentColor: primaryCol,
-          kind: 'arcane_hex',
-          life: 0.42,
-          maxLife: 0.42,
-          rotation: -angle,
-        },
-      );
+      this.pushShockwave({
+        x: startX,
+        y: startY,
+        maxRadius: 155 * skillScale,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        kind: 'arcane_hex',
+        life: 0.42,
+        maxLife: 0.42,
+        rotation: angle,
+      });
+      this.pushShockwave({
+        x: endX,
+        y: endY,
+        maxRadius: 150 * skillScale,
+        color: secondaryCol,
+        accentColor: primaryCol,
+        kind: 'arcane_hex',
+        life: 0.42,
+        maxLife: 0.42,
+        rotation: -angle,
+      });
       this.spawnBurstParticles(startX, startY, primaryCol, 14);
     } else {
-      this.shockwaves.push({
+      this.pushShockwave({
         x: endX,
         y: endY,
         maxRadius: 130 * skillScale,
@@ -1281,7 +1279,7 @@ export class GameEngine {
       });
     }
 
-    this.slashBursts.push({
+    this.pushSlashBurst({
       x: endX + dx * 18,
       y: endY + dy * 18,
       angle,
@@ -1387,7 +1385,7 @@ export class GameEngine {
       this.bossEnraged = true;
       activeBoss.damage = Math.round(activeBoss.damage * 1.35);
       activeBoss.speed = Math.round(activeBoss.speed * 1.25);
-      this.shockwaves.push({
+      this.pushShockwave({
         x: activeBoss.x,
         y: activeBoss.y,
         maxRadius: 280,
@@ -1398,7 +1396,7 @@ export class GameEngine {
         maxLife: 0.55,
         rotation: 0,
       });
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: activeBoss.x,
         y: activeBoss.y - activeBoss.radius - 26,
         vy: -30,
@@ -1508,7 +1506,7 @@ export class GameEngine {
           }
         } else if (z.kind === 'frost_domain') {
           // ❄️ 霜月剑猫「极寒冰域」：持续霜华切割 + 70% 冰缓
-          this.shockwaves.push({
+          this.pushShockwave({
             x: z.x,
             y: z.y,
             maxRadius: z.radius * 0.96,
@@ -1528,7 +1526,7 @@ export class GameEngine {
           }
         } else if (z.kind === 'flame_vortex') {
           // 🔥 赤焰狐忍「焚天炎轮」：贴身火刃绞杀 + 沿途滞留火焰爆裂
-          this.slashBursts.push({
+          this.pushSlashBurst({
             x: z.x,
             y: z.y,
             angle: z.rotation,
@@ -1551,7 +1549,7 @@ export class GameEngine {
           for (let k = 0; k < volley; k++) {
             const a = (k / volley) * Math.PI * 2 + z.rotation * 0.85;
             const col = k % 2 === 0 ? z.color : z.accentColor;
-            this.projectiles.push({
+            this.pushProjectile({
               id: this.nextId++,
               fromEnemy: false,
               element: 'thunder',
@@ -1580,7 +1578,7 @@ export class GameEngine {
           // 🌌 影皇灵猫「影界绝狱」：奇点中心周期爆发 X 型次元交叉绝斩！
           for (const off of [-0.75, 0.75]) {
             const a = z.rotation + off;
-            this.beams.push({
+            this.pushBeam({
               x1: z.x - Math.cos(a) * z.radius,
               y1: z.y - Math.sin(a) * z.radius,
               x2: z.x + Math.cos(a) * z.radius,
@@ -1592,7 +1590,7 @@ export class GameEngine {
               maxLife: 0.22,
             });
           }
-          this.shockwaves.push({
+          this.pushShockwave({
             x: z.x,
             y: z.y,
             maxRadius: z.radius,
@@ -1617,7 +1615,7 @@ export class GameEngine {
       if (z.life <= 0) {
         if (z.kind === 'frost_domain') {
           const shatterDmg = Math.round(z.damage * 2.8);
-          this.shockwaves.push({
+          this.pushShockwave({
             x: z.x,
             y: z.y,
             maxRadius: z.radius * 1.12,
@@ -1629,7 +1627,7 @@ export class GameEngine {
             rotation: z.rotation,
           });
           this.spawnBurstParticles(z.x, z.y, '#67e8f9', 26);
-          this.floatingTexts.push({
+          this.pushFloatingText({
             x: z.x,
             y: z.y - 26,
             vy: -36,
@@ -1702,7 +1700,7 @@ export class GameEngine {
       if (this.dashTrailAccum > (this.playerSpeedBoostTimer > 0 ? 0.09 : 0.16)) {
         this.dashTrailAccum = 0;
         const skin = this.getActiveSkin();
-        this.afterimages.push({
+        this.pushAfterimage({
           x: this.playerX,
           y: this.playerY,
           facingX: this.playerFacingX,
@@ -1746,7 +1744,7 @@ export class GameEngine {
       const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
       const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true);
       const affixMeta = spawned.eliteAffix ? ELITE_AFFIX_META[spawned.eliteAffix] : null;
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: sx,
         y: sy - 34,
         vy: -30,
@@ -1774,7 +1772,7 @@ export class GameEngine {
       const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
       const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true);
       const affixMeta = spawned.eliteAffix ? ELITE_AFFIX_META[spawned.eliteAffix] : null;
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: sx,
         y: sy - 34,
         vy: -30,
@@ -1881,6 +1879,8 @@ export class GameEngine {
   }
 
   private spawnHazard(x: number, y: number, radius: number, delaySec: number, damage: number, color: string): void {
+    const cap = this.ecoMode ? 10 : 16;
+    if (this.hazards.length >= cap) return;
     this.hazards.push({
       id: this.nextId++,
       x: Math.max(48, Math.min(ARENA_W - 48, x)),
@@ -2116,7 +2116,7 @@ export class GameEngine {
           for (let k = 0; k < waveCount; k++) {
             const offset = waveCount === 2 ? (k === 0 ? -0.14 : 0.14) : 0;
             const ang = w.attackTargetAngle + offset;
-            this.projectiles.push({
+            this.pushProjectile({
               id: this.nextId++,
               fromEnemy: false,
               sourceWeaponUid: w.uid,
@@ -2260,7 +2260,7 @@ export class GameEngine {
 
         // 疾风双刃 T3/T4 质变：暴击（T4 为每次命中）引爆炽焰火星！
         if (def.id === 'dagger' && ((w.tier >= 3 && isCrit) || w.tier >= 4)) {
-          this.shockwaves.push({
+          this.pushShockwave({
             x: e.x,
             y: e.y,
             maxRadius: 68,
@@ -2282,7 +2282,7 @@ export class GameEngine {
 
         // 绯月镰刀首次命中释放 360° 血月收割环（T3/T4 进化为烈焰血月炎浪）
         if (def.id === 'scythe' && w.hitIdsThisSwing.size === 1) {
-          this.shockwaves.push({
+          this.pushShockwave({
             x: w.mountX,
             y: w.mountY,
             maxRadius: effectiveRange * (w.tier >= 4 ? 1.18 : 0.96),
@@ -2294,7 +2294,7 @@ export class GameEngine {
             rotation: w.attackTargetAngle,
           });
           if (w.tier >= 4) {
-            this.shockwaves.push({
+            this.pushShockwave({
               x: w.mountX,
               y: w.mountY,
               maxRadius: effectiveRange * 0.72,
@@ -2430,7 +2430,7 @@ export class GameEngine {
 
     // 散射雷铳 T4 质变：附带炽焰冲击波浪
     if (def.id === 'shotgun' && w.tier >= 4) {
-      this.shockwaves.push({
+      this.pushShockwave({
         x: muzzleX,
         y: muzzleY,
         maxRadius: 96,
@@ -2446,7 +2446,7 @@ export class GameEngine {
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0 : i / (count - 1) - 0.5;
       const ang = w.attackTargetAngle + t * spread + (this.rng() - 0.5) * 0.03;
-      this.projectiles.push({
+      this.pushProjectile({
         id: this.nextId++,
         fromEnemy: false,
         sourceWeaponUid: w.uid,
@@ -2554,7 +2554,7 @@ export class GameEngine {
           // 紫晶法杖命中绽放奥术六芒星环（T4 额外冰爆伤害周围敌人）
           if (p.sourceWeaponDefId === 'wand') {
             const hexR = (p.tier ?? 1) >= 4 ? 72 : 42;
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: hexR,
@@ -2578,7 +2578,7 @@ export class GameEngine {
 
           // 雷鸣手雷爆炸溅射 AoE + 双层等离子冲击波（T3/T4 分裂子雷！）
           if (p.explosiveRadius && p.explosiveRadius > 0) {
-            this.shockwaves.push({
+            this.pushShockwave({
               x: p.x,
               y: p.y,
               maxRadius: p.explosiveRadius,
@@ -2601,7 +2601,7 @@ export class GameEngine {
               const subCount = (p.tier ?? 3) >= 4 ? 3 : 2;
               for (let s = 0; s < subCount; s++) {
                 const subA = (s / subCount) * Math.PI * 2 + this.rng();
-                this.projectiles.push({
+                this.pushProjectile({
                   id: this.nextId++,
                   fromEnemy: false,
                   sourceWeaponUid: p.sourceWeaponUid,
@@ -2728,7 +2728,7 @@ export class GameEngine {
               pylon.hp = pylon.maxHp;
               pylon.speed = 0;
               pylon.radius = 21;
-              this.shockwaves.push({
+              this.pushShockwave({
                 x: px,
                 y: py,
                 maxRadius: 105,
@@ -2740,7 +2740,7 @@ export class GameEngine {
                 rotation: 0,
               });
             }
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 22,
               vy: -30,
@@ -2752,7 +2752,7 @@ export class GameEngine {
             });
           } else if (e.kind === 'boss_fox') {
             this.spawnRotatingLaser(e, 2, 430, 0.82, 3.6, 0.8, Math.round(e.damage * 0.88), '#fb923c');
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: 260,
@@ -2763,7 +2763,7 @@ export class GameEngine {
               maxLife: 0.55,
               rotation: 0,
             });
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 22,
               vy: -30,
@@ -2776,7 +2776,7 @@ export class GameEngine {
           } else {
             // boss_samurai / boss
             this.spawnRotatingLaser(e, 2, 390, 0.88, 3.2, 0.78, Math.round(e.damage * 0.85), '#34d399');
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: 250,
@@ -2787,7 +2787,7 @@ export class GameEngine {
               maxLife: 0.52,
               rotation: 0,
             });
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 22,
               vy: -30,
@@ -2808,7 +2808,7 @@ export class GameEngine {
           e.aiTimer = 0.65;
           this.projectiles = this.projectiles.filter((p) => !p.fromEnemy || p.isBossCore);
           if (e.kind === 'boss_catgod') {
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: 290,
@@ -2833,7 +2833,7 @@ export class GameEngine {
                 pylon.radius = 20;
               }
             }
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 24,
               vy: -32,
@@ -2844,7 +2844,7 @@ export class GameEngine {
               maxLife: 2.0,
             });
           } else if (e.kind === 'boss_fox') {
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: 280,
@@ -2861,7 +2861,7 @@ export class GameEngine {
               const guard = this.spawnEnemyAt('lantern', e.x + Math.cos(a) * 110, e.y + Math.sin(a) * 110, false);
               guard.isSummonedMinion = true;
             }
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 24,
               vy: -32,
@@ -2872,7 +2872,7 @@ export class GameEngine {
               maxLife: 2.0,
             });
           } else {
-            this.shockwaves.push({
+            this.pushShockwave({
               x: e.x,
               y: e.y,
               maxRadius: 270,
@@ -2889,7 +2889,7 @@ export class GameEngine {
               guard.maxHp = Math.round(guard.maxHp * 1.8);
               guard.hp = guard.maxHp;
             }
-            this.floatingTexts.push({
+            this.pushFloatingText({
               x: e.x,
               y: e.y - e.radius - 24,
               vy: -32,
@@ -2986,7 +2986,7 @@ export class GameEngine {
           moveSpeed = 0;
           e.aimAngle = Math.atan2(dy, dx);
           if (e.aiTimer <= 0) {
-            this.projectiles.push({
+            this.pushProjectile({
               id: this.nextId++,
               fromEnemy: true,
               x: e.x + Math.cos(e.aimAngle) * 18,
@@ -3054,7 +3054,7 @@ export class GameEngine {
           if (e.aiTimer <= 0) {
             for (const offset of [-0.14, 0, 0.14]) {
               const a = e.aimAngle + offset;
-              this.projectiles.push({
+              this.pushProjectile({
                 id: this.nextId++,
                 fromEnemy: true,
                 x: e.x + Math.cos(a) * 18,
@@ -3135,7 +3135,7 @@ export class GameEngine {
           if (e.aiTimer <= 0) {
             for (const offset of [-0.11, 0.11]) {
               const a = e.aimAngle + offset;
-              this.projectiles.push({
+              this.pushProjectile({
                 id: this.nextId++,
                 fromEnemy: true,
                 chillsPlayer: true,
@@ -3193,7 +3193,7 @@ export class GameEngine {
                 if (e.bossPhase === 3) {
                   for (let k = 0; k < 14; k++) {
                     const a = (k / 14) * Math.PI * 2 + this.elapsedSec * 1.6;
-                    this.projectiles.push({
+                    this.pushProjectile({
                       id: this.nextId++,
                       fromEnemy: true,
                       isBossCore: true,
@@ -3219,7 +3219,7 @@ export class GameEngine {
                   const fanHalf = e.bossPhase === 2 ? 5 : 4;
                   for (let k = -fanHalf; k <= fanHalf; k++) {
                     const a = baseA + k * 0.19;
-                    this.projectiles.push({
+                    this.pushProjectile({
                       id: this.nextId++,
                       fromEnemy: true,
                       isBossCore: true,
@@ -3303,7 +3303,7 @@ export class GameEngine {
                 for (let k = 0; k < bullets; k++) {
                   const a = (k / bullets) * Math.PI * 2 + this.elapsedSec * 1.5;
                   const spd = e.bossPhase === 3 && k % 2 === 0 ? 290 : 245;
-                  this.projectiles.push({
+                  this.pushProjectile({
                     id: this.nextId++,
                     fromEnemy: true,
                     isBossCore: true,
@@ -3353,7 +3353,7 @@ export class GameEngine {
                 const bullets = e.bossPhase === 3 ? 22 : e.bossPhase === 2 ? 18 : 16;
                 for (let k = 0; k < bullets; k++) {
                   const a = (k / bullets) * Math.PI * 2 + this.elapsedSec;
-                  this.projectiles.push({
+                  this.pushProjectile({
                     id: this.nextId++,
                     fromEnemy: true,
                     isBossCore: true,
@@ -3382,7 +3382,7 @@ export class GameEngine {
             e.aiTimer = 2.8;
             for (let k = 0; k < 12; k++) {
               const a = (k / 12) * Math.PI * 2 + this.elapsedSec;
-              this.projectiles.push({
+              this.pushProjectile({
                 id: this.nextId++,
                 fromEnemy: true,
                 isBossCore: true,
@@ -3510,7 +3510,7 @@ export class GameEngine {
       e.eliteSkillTimer = 4.1;
       for (let k = 0; k < 10; k++) {
         const a = (k / 10) * Math.PI * 2 + this.elapsedSec;
-        this.projectiles.push({
+        this.pushProjectile({
           id: this.nextId++,
           fromEnemy: true,
           chillsPlayer: true,
@@ -3532,7 +3532,7 @@ export class GameEngine {
           shape: 'bolt',
         });
       }
-      this.shockwaves.push({
+      this.pushShockwave({
         x: e.x,
         y: e.y,
         maxRadius: 115,
@@ -3566,7 +3566,7 @@ export class GameEngine {
     } else if (affix === 'vanguard') {
       e.eliteSkillTimer = 5.4;
       e.shieldTimer = 3.2;
-      this.shockwaves.push({
+      this.pushShockwave({
         x: e.x,
         y: e.y,
         maxRadius: 185,
@@ -3961,27 +3961,11 @@ export class GameEngine {
       const endlessValMult = this.getEndlessGoldValueMult();
       const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult * endlessValMult;
       const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
-      this.pickups.push({
-        id: this.nextId++,
-        kind: 'gold',
-        x: e.x,
-        y: e.y,
-        value: goldVal,
-        magnetized: Boolean(e.killedBySkill),
-        lifeSec: 25,
-      });
+      this.pushGoldPickup(e.x, e.y, goldVal, Boolean(e.killedBySkill));
     }
 
     if (e.isBoss || this.rng() < 0.09) {
-      this.pickups.push({
-        id: this.nextId++,
-        kind: 'heal',
-        x: e.x + 12,
-        y: e.y - 8,
-        value: e.isBoss ? 35 : 14,
-        magnetized: false,
-        lifeSec: 25,
-      });
+      this.pushHealPickup(e.x + 12, e.y - 8, e.isBoss ? 35 : 14);
     }
   }
 
@@ -3992,7 +3976,7 @@ export class GameEngine {
     const dodge = this.getEffectiveDodgeChance();
     if (dodge > 0 && this.rng() < dodge) {
       this.playerInvincibleTimer = 0.3;
-      this.floatingTexts.push({
+      this.pushFloatingText({
         x: this.playerX,
         y: this.playerY - 28,
         vy: -52,
@@ -4010,7 +3994,7 @@ export class GameEngine {
     this.playerInvincibleTimer = 0.72;
     this.playerHurtFlash = 0.22;
     this.triggerShake(0.2, 6);
-    this.floatingTexts.push({
+    this.pushFloatingText({
       x: this.playerX,
       y: this.playerY - 28,
       vy: -55,
@@ -4057,7 +4041,7 @@ export class GameEngine {
           return;
         } else {
           this.playerHp = Math.min(this.stats.maxHp, this.playerHp + pk.value);
-          this.floatingTexts.push({
+          this.pushFloatingText({
             x: this.playerX,
             y: this.playerY - 26,
             vy: -45,
@@ -4189,9 +4173,10 @@ export class GameEngine {
   }
 
   private spawnFootstepDust(x: number, y: number): void {
-    if (this.particles.length > 260) return;
+    const cap = this.ecoMode ? 90 : 220;
+    if (this.particles.length >= cap) return;
     const skin = this.getActiveSkin();
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < 2 && this.particles.length < cap; i++) {
       this.particles.push({
         x: x + (this.rng() - 0.5) * 14,
         y: y + (this.rng() - 0.5) * 5,
@@ -4247,6 +4232,131 @@ export class GameEngine {
     this.floatingTexts.push(ft);
   }
 
+  /**
+   * 行业主流「近邻合并 + 地面硬上限 + 溢出吸收」金币掉落池（Brotato / 吸血鬼幸存者思路）
+   * - 56px 内同类未吸取金币自动合体，画面不糊屏
+   * - 场上达到上限（普通 45 / 流畅 30）后，后续金币价值直接吸收到最近金币中，玩家 1 分不亏！
+   */
+  public pushGoldPickup(x: number, y: number, value: number, magnetized = false): void {
+    const mergeRadiusSq = 56 * 56;
+    let goldCount = 0;
+    let nearMatch: PickupEntity | null = null;
+    let nearDistSq = mergeRadiusSq;
+    let fallbackTarget: PickupEntity | null = null;
+    let fallbackDistSq = Infinity;
+
+    for (let i = 0; i < this.pickups.length; i++) {
+      const pk = this.pickups[i];
+      if (pk.kind !== 'gold') continue;
+      goldCount += 1;
+      const dx = pk.x - x;
+      const dy = pk.y - y;
+      const dSq = dx * dx + dy * dy;
+      if (!pk.magnetized && dSq <= nearDistSq) {
+        nearDistSq = dSq;
+        nearMatch = pk;
+      }
+      if ((!pk.magnetized || magnetized) && dSq < fallbackDistSq) {
+        fallbackDistSq = dSq;
+        fallbackTarget = pk;
+      }
+    }
+
+    if (nearMatch) {
+      nearMatch.value += value;
+      nearMatch.lifeSec = Math.max(nearMatch.lifeSec, 25);
+      if (magnetized) nearMatch.magnetized = true;
+      return;
+    }
+
+    const cap = this.ecoMode ? 30 : 45;
+    if (goldCount >= cap) {
+      const target = fallbackTarget ?? this.pickups.find((pk) => pk.kind === 'gold');
+      if (target) {
+        target.value += value;
+        target.lifeSec = Math.max(target.lifeSec, 25);
+        if (magnetized) target.magnetized = true;
+        return;
+      }
+    }
+
+    this.pickups.push({
+      id: this.nextId++,
+      kind: 'gold',
+      x,
+      y,
+      value,
+      magnetized,
+      lifeSec: 25,
+    });
+  }
+
+  /** 地面回血包上限池（普通 12 / 流畅 8，满池淘汰最旧） */
+  public pushHealPickup(x: number, y: number, value: number): void {
+    const cap = this.ecoMode ? 8 : 12;
+    let healCount = 0;
+    let oldestIdx = -1;
+    for (let i = 0; i < this.pickups.length; i++) {
+      if (this.pickups[i].kind === 'heal') {
+        if (oldestIdx < 0) oldestIdx = i;
+        healCount += 1;
+      }
+    }
+    if (healCount >= cap && oldestIdx >= 0) {
+      this.pickups.splice(oldestIdx, 1);
+    }
+    this.pickups.push({
+      id: this.nextId++,
+      kind: 'heal',
+      x,
+      y,
+      value,
+      magnetized: false,
+      lifeSec: 25,
+    });
+  }
+
+  /**
+   * 玩家投射物 / 敌方弹幕分池硬上限（绝不互相挤掉，永远保护 Boss 核心弹幕）
+   */
+  public pushProjectile(proj: ProjectileEntity): void {
+    if (!proj.fromEnemy) {
+      const cap = this.ecoMode ? 95 : 150;
+      let count = 0;
+      let oldestIdx = -1;
+      for (let i = 0; i < this.projectiles.length; i++) {
+        if (!this.projectiles[i].fromEnemy) {
+          if (oldestIdx < 0) oldestIdx = i;
+          count += 1;
+        }
+      }
+      if (count >= cap && oldestIdx >= 0) {
+        this.projectiles.splice(oldestIdx, 1);
+      }
+      this.projectiles.push(proj);
+      return;
+    }
+
+    const cap = this.ecoMode ? 55 : 85;
+    let count = 0;
+    let oldestNonCoreIdx = -1;
+    for (let i = 0; i < this.projectiles.length; i++) {
+      const p = this.projectiles[i];
+      if (p.fromEnemy) {
+        count += 1;
+        if (oldestNonCoreIdx < 0 && !p.isBossCore) oldestNonCoreIdx = i;
+      }
+    }
+    if (count >= cap) {
+      if (oldestNonCoreIdx >= 0) {
+        this.projectiles.splice(oldestNonCoreIdx, 1);
+      } else if (!proj.isBossCore) {
+        return;
+      }
+    }
+    this.projectiles.push(proj);
+  }
+
   private pushLightningBolt(bolt: LightningBoltEntity): void {
     const cap = this.ecoMode ? 12 : 22;
     if (this.lightningBolts.length >= cap) this.lightningBolts.shift();
@@ -4254,6 +4364,19 @@ export class GameEngine {
   }
 
   private pushShockwave(sw: ShockwaveRingEntity): void {
+    // 同位置短时同类型冲击波去重合并，避免多把霰弹/手雷在同一像素叠加几十层半透明环
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const prev = this.shockwaves[i];
+      if (prev.kind === sw.kind && prev.maxLife - prev.life <= 0.08) {
+        const dx = prev.x - sw.x;
+        const dy = prev.y - sw.y;
+        if (dx * dx + dy * dy <= 36 * 36) {
+          prev.maxRadius = Math.max(prev.maxRadius, sw.maxRadius);
+          prev.life = Math.max(prev.life, sw.life);
+          return;
+        }
+      }
+    }
     const cap = this.ecoMode ? 8 : 14;
     if (this.shockwaves.length >= cap) this.shockwaves.shift();
     this.shockwaves.push(sw);
@@ -4263,6 +4386,18 @@ export class GameEngine {
     const cap = this.ecoMode ? 10 : 16;
     if (this.beams.length >= cap) this.beams.shift();
     this.beams.push(beam);
+  }
+
+  private pushSlashBurst(sb: SlashBurstEntity): void {
+    const cap = this.ecoMode ? 8 : 14;
+    if (this.slashBursts.length >= cap) this.slashBursts.shift();
+    this.slashBursts.push(sb);
+  }
+
+  private pushAfterimage(ai: AfterimageEntity): void {
+    const cap = this.ecoMode ? 8 : 12;
+    if (this.afterimages.length >= cap) this.afterimages.shift();
+    this.afterimages.push(ai);
   }
 
   private spawnBurstParticles(x: number, y: number, color: string, count: number): void {

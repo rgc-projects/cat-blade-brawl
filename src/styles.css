@@ -264,6 +264,24 @@ body {
   flex-wrap: wrap;
 }
 
+.hud-perf-pill {
+  position: absolute;
+  top: 52px;
+  right: 16px;
+  padding: 4px 10px;
+  border-radius: 4px;
+  background: rgba(8, 13, 28, 0.88);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  color: #7dd3fc;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  z-index: 6;
+}
+
 .syn-badge {
   display: inline-flex;
   align-items: center;

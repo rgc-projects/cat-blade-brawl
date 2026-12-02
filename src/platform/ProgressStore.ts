@@ -81,6 +81,7 @@ export interface ProgressSnapshot {
   bgmVolume: number;
   sfxVolume: number;
   showDamageNumbers: boolean;
+  showPerfOverlay: boolean;
   tutorialSeenCombat: boolean;
   tutorialSeenShop: boolean;
 }
@@ -230,6 +231,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     bgmVolume: 0.75,
     sfxVolume: 0.85,
     showDamageNumbers: true,
+    showPerfOverlay: false,
     tutorialSeenCombat: false,
     tutorialSeenShop: false,
   };
@@ -389,6 +391,7 @@ export class ProgressStore {
         sfxVolume:
           typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : 0.85,
         showDamageNumbers: parsed.showDamageNumbers !== false,
+        showPerfOverlay: Boolean(parsed.showPerfOverlay),
         tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
       };
@@ -572,6 +575,15 @@ export class ProgressStore {
 
   public setShowDamageNumbers(flag: boolean): void {
     this.data.showDamageNumbers = flag;
+    this.save();
+  }
+
+  public getShowPerfOverlay(): boolean {
+    return Boolean(this.data.showPerfOverlay);
+  }
+
+  public setShowPerfOverlay(flag: boolean): void {
+    this.data.showPerfOverlay = flag;
     this.save();
   }
 

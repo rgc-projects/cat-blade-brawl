@@ -1093,4 +1093,148 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(dummy.hp).toBeLessThan(dummy.maxHp);
     expect(eng.floatingTexts.every((ft) => !ft.isNumericDamage)).toBe(true);
   });
+
+  it('enforces V1.10 gold proximity-merge + 45-cap (zero gold lost), heal cap, split projectile caps (protecting Boss core), and full VFX caps', () => {
+    const eng = new GameEngine(() => 0.15);
+    eng.startNewRun('cyber_rabbit', undefined, {}, { chapterId: 'void' });
+    eng.startWave(8);
+    eng.pickups = [];
+
+    // 1. 金币近邻合并（56px 内自动合并成一颗）
+    eng.pushGoldPickup(400, 400, 5, false);
+    eng.pushGoldPickup(420, 410, 8, false);
+    eng.pushGoldPickup(415, 395, 12, false);
+    expect(eng.pickups.filter((p) => p.kind === 'gold')).toHaveLength(1);
+    expect(eng.pickups[0].value).toBe(25);
+
+    // 2. 金币地面硬上限 45 颗 + 溢出价值 100% 吸收无损
+    eng.pickups = [];
+    let expectedTotal = 0;
+    for (let i = 0; i < 120; i++) {
+      const gx = 80 + (i % 15) * 90;
+      const gy = 80 + Math.floor(i / 15) * 110;
+      const val = 4 + (i % 5);
+      expectedTotal += val;
+      eng.pushGoldPickup(gx, gy, val, false);
+    }
+    const goldItems = eng.pickups.filter((p) => p.kind === 'gold');
+    expect(goldItems.length).toBeLessThanOrEqual(45);
+    const actualTotal = goldItems.reduce((sum, pk) => sum + pk.value, 0);
+    expect(actualTotal).toBe(expectedTotal);
+    expect(goldItems.some((pk) => pk.value >= 12)).toBe(true);
+
+    // 3. 血包上限 12 颗
+    for (let i = 0; i < 24; i++) eng.pushHealPickup(100 + i * 20, 200, 14);
+    expect(eng.pickups.filter((p) => p.kind === 'heal').length).toBeLessThanOrEqual(12);
+
+    // 4. 玩家子弹与敌方弹幕分池设限，且绝不挤掉 Boss 核心弹幕
+    eng.projectiles = [];
+    eng.pushProjectile({
+      id: 90001,
+      fromEnemy: true,
+      isBossCore: true,
+      x: 500,
+      y: 500,
+      prevX: 500,
+      prevY: 500,
+      vx: 100,
+      vy: 0,
+      angle: 0,
+      damage: 25,
+      radius: 8,
+      color: '#f43f5e',
+      pierceLeft: 1,
+      hitIds: new Set(),
+      lifeSec: 3,
+      knockback: 0,
+      critChance: 0,
+    });
+    for (let i = 0; i < 200; i++) {
+      eng.pushProjectile({
+        id: 10000 + i,
+        fromEnemy: false,
+        x: 300,
+        y: 300,
+        prevX: 300,
+        prevY: 300,
+        vx: 400,
+        vy: 0,
+        angle: 0,
+        damage: 10,
+        radius: 5,
+        color: '#38bdf8',
+        pierceLeft: 1,
+        hitIds: new Set(),
+        lifeSec: 1,
+        knockback: 40,
+        critChance: 0.1,
+      });
+    }
+    for (let i = 0; i < 120; i++) {
+      eng.pushProjectile({
+        id: 20000 + i,
+        fromEnemy: true,
+        x: 600,
+        y: 600,
+        prevX: 600,
+        prevY: 600,
+        vx: -100,
+        vy: 0,
+        angle: Math.PI,
+        damage: 10,
+        radius: 5,
+        color: '#c084fc',
+        pierceLeft: 1,
+        hitIds: new Set(),
+        lifeSec: 2,
+        knockback: 0,
+        critChance: 0,
+      });
+    }
+    expect(eng.projectiles.filter((p) => !p.fromEnemy).length).toBeLessThanOrEqual(150);
+    expect(eng.projectiles.filter((p) => p.fromEnemy).length).toBeLessThanOrEqual(85);
+    expect(eng.projectiles.some((p) => p.id === 90001 && p.isBossCore)).toBe(true);
+
+    // 5. 4 神阶霰弹 + 神阶手雷 + 神阶法杖全量压测：冲击波/刀光/残影/飘字全受上限约束
+    eng.weapons = [];
+    eng.addOrMergeWeapon('shotgun', 4, false);
+    eng.addOrMergeWeapon('shotgun', 4, false);
+    eng.addOrMergeWeapon('shotgun', 4, false);
+    eng.addOrMergeWeapon('shotgun', 4, false);
+    eng.addOrMergeWeapon('thunder_bomb', 4, false);
+    eng.addOrMergeWeapon('wand', 4, false);
+    eng.projectiles = [];
+    for (let i = 0; i < 50; i++) {
+      const ang = -0.3 + (i % 10) * 0.06;
+      const dist = 110 + Math.floor(i / 10) * 55;
+      const e = eng.spawnEnemyAt('golem', eng.playerX + Math.cos(ang) * dist, eng.playerY + Math.sin(ang) * dist);
+      e.hp = 8000;
+      e.maxHp = 8000;
+    }
+    const input = { moveX: 0, moveY: 0, aimWorldX: eng.playerX + 260, aimWorldY: eng.playerY, manualAim: true };
+    for (let f = 0; f < 36; f++) {
+      if (f % 6 === 0) for (const w of eng.weapons) w.cooldownTimer = 0;
+      eng.step(1 / 60, input);
+      expect(eng.projectiles.filter((p) => !p.fromEnemy).length).toBeLessThanOrEqual(150);
+      expect(eng.shockwaves.length).toBeLessThanOrEqual(14);
+      expect(eng.slashBursts.length).toBeLessThanOrEqual(14);
+      expect(eng.afterimages.length).toBeLessThanOrEqual(12);
+      expect(eng.hazards.length).toBeLessThanOrEqual(16);
+      expect(eng.floatingTexts.length).toBeLessThanOrEqual(48);
+    }
+
+    // 6. ProgressStore 性能角标设置持久化
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-02');
+    expect(store.getShowPerfOverlay()).toBe(false);
+    store.setShowPerfOverlay(true);
+    const reloaded = new ProgressStore(backend, () => '2026-12-02');
+    expect(reloaded.getShowPerfOverlay()).toBe(true);
+  });
 });
