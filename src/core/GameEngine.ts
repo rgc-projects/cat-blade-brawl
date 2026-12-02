@@ -2626,12 +2626,13 @@ export class GameEngine {
       this.playerAttackAngle = w.attackTargetAngle;
     }
     this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, def.id === 'shotgun' ? 7 : 4);
-    // 行业最佳实践（Nuclear Throne / Enter the Gungeon）：重武器开火施加丝滑定向后坐微推（零乱跳、纯重量感！）
+    // V1.15：神阶霰弹渲染零掉帧后，完整归还厚重泵动喷子手感（强定向后坐 + 120ms 门控短促低幅爆震，爽感拉满且绝不晕屏）
     if (def.id === 'shotgun') {
-      this.triggerDirectionalKick(w.attackTargetAngle, 2.8);
+      this.triggerDirectionalKick(w.attackTargetAngle, w.tier >= 3 ? 4.3 : 3.6);
+      this.triggerShake(0.09, w.tier >= 3 ? 4.4 : 3.2);
       this.onSound?.('shotgun');
     } else if (def.id === 'thunder_bomb') {
-      this.triggerDirectionalKick(w.attackTargetAngle, 2.4);
+      this.triggerDirectionalKick(w.attackTargetAngle, 2.6);
       this.onSound?.('shotgun');
     } else {
       this.onSound?.('shoot');

@@ -15,7 +15,7 @@ import {
   PRIVACY_POLICY_TITLE,
   TapPlatformAdapter,
 } from '@platform/TapPlatform';
-import { computeCameraBounds, computeLogicalViewport } from '@render/RigRenderer';
+import { computeCameraBounds, computeLogicalViewport, RigRenderer } from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
@@ -1313,9 +1313,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(eng.waveTimeLeft).toBeGreaterThanOrEqual(75);
     expect(eng.playerHp).toBeGreaterThanOrEqual(Math.round(eng.stats.maxHp * 0.65));
 
-    // 2. 重武器（霰弹枪 / 雷鸣手雷）开火产生定向后坐力（camKickX < 0，且封顶 <= 4.5px），但不触发无序白噪 Trauma
+    // 2. 重武器（雷鸣手雷）开火产生定向后坐力（camKickX < 0，且封顶 <= 4.5px），但不触发无序白噪 Trauma
     eng.weapons = [];
-    eng.addOrMergeWeapon('shotgun', 4, false);
     eng.addOrMergeWeapon('thunder_bomb', 4, false);
     eng.enemies = [];
     const target = eng.spawnEnemyAt('golem', eng.playerX + 150, eng.playerY, true);
@@ -1414,5 +1413,111 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(second.count).toBe(0);
     expect(second.totalReward).toBe(0);
     expect(store.getSnapshot().stardust).toBe(stardustBefore + expectedReward);
+  });
+
+  it('restores V1.15 punchy shotgun directional kick & gated burst shake', () => {
+    const eng = new GameEngine(() => 0.45);
+    eng.startNewRun('star_cat');
+    eng.weapons = [];
+    eng.addOrMergeWeapon('shotgun', 3, false);
+    eng.spawnEnemyAt('slime', eng.playerX + 120, eng.playerY, false);
+    eng.camKickX = 0;
+    eng.camKickY = 0;
+    eng.shakeTrauma = 0;
+    eng.weapons[0].cooldownTimer = 0;
+
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: eng.playerX + 120, aimWorldY: eng.playerY, manualAim: true });
+    // T3 霰弹枪开火：强定向后坐（> 3.0px 且 <= 4.5px）+ 门控低幅爆震
+    expect(Math.hypot(eng.camKickX, eng.camKickY)).toBeGreaterThan(3.0);
+    expect(Math.hypot(eng.camKickX, eng.camKickY)).toBeLessThanOrEqual(4.51);
+    expect(eng.shakeTrauma).toBeGreaterThanOrEqual(0.32);
+    expect(eng.shakeTrauma).toBeLessThanOrEqual(0.5);
+  });
+
+  it('self-heals Canvas2D DPR transform every frame & on contextrestored in RigRenderer (V1.15 mobile half-screen fix)', () => {
+    const transformCalls: Array<[number, number, number, number, number, number]> = [];
+    const listeners = new Map<string, Array<() => void>>();
+    const noop = () => {};
+    const mockGrad = { addColorStop: noop };
+    const mockCtx = {
+      setTransform: (a: number, b: number, c: number, d: number, e: number, f: number) => {
+        transformCalls.push([a, b, c, d, e, f]);
+      },
+      save: noop,
+      restore: noop,
+      translate: noop,
+      rotate: noop,
+      scale: noop,
+      beginPath: noop,
+      closePath: noop,
+      moveTo: noop,
+      lineTo: noop,
+      arc: noop,
+      ellipse: noop,
+      rect: noop,
+      roundRect: noop,
+      quadraticCurveTo: noop,
+      bezierCurveTo: noop,
+      fill: noop,
+      stroke: noop,
+      fillRect: noop,
+      strokeRect: noop,
+      clearRect: noop,
+      fillText: noop,
+      strokeText: noop,
+      drawImage: noop,
+      setLineDash: noop,
+      createRadialGradient: () => mockGrad,
+      createLinearGradient: () => mockGrad,
+      measureText: () => ({ width: 10 }),
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      fillStyle: '#000',
+      strokeStyle: '#000',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      font: '12px sans-serif',
+      textAlign: 'left',
+      textBaseline: 'alphabetic',
+    };
+    const mockCanvas = {
+      width: 0,
+      height: 0,
+      clientWidth: 390,
+      clientHeight: 844,
+      getContext: () => mockCtx,
+      addEventListener: (ev: string, fn: () => void) => {
+        const list = listeners.get(ev) ?? [];
+        list.push(fn);
+        listeners.set(ev, list);
+      },
+    } as unknown as HTMLCanvasElement;
+
+    const prevWindow = (globalThis as unknown as { window?: unknown }).window;
+    (globalThis as unknown as { window?: { devicePixelRatio: number } }).window = { devicePixelRatio: 2 };
+    try {
+      const renderer = new RigRenderer(mockCanvas);
+      expect(mockCanvas.width).toBe(renderer.viewW * 2);
+      expect(mockCanvas.height).toBe(renderer.viewH * 2);
+
+      // 模拟移动端 WebView GPU 上下文重置：清空 transform 记录，调用 render() 必须重新锁定 (2,0,0,2,0,0)
+      transformCalls.length = 0;
+      const eng = new GameEngine(() => 0.5);
+      eng.startNewRun('star_cat');
+      renderer.render(eng, 0.016);
+      expect(transformCalls[0]).toEqual([2, 0, 0, 2, 0, 0]);
+
+      // 模拟浏览器派发 contextrestored 事件：同样立即重设 DPR 矩阵
+      transformCalls.length = 0;
+      for (const fn of listeners.get('contextrestored') ?? []) fn();
+      expect(transformCalls[0]).toEqual([2, 0, 0, 2, 0, 0]);
+    } finally {
+      if (prevWindow === undefined) {
+        delete (globalThis as unknown as { window?: unknown }).window;
+      } else {
+        (globalThis as unknown as { window?: unknown }).window = prevWindow;
+      }
+    }
   });
 });

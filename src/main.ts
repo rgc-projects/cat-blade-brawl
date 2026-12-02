@@ -264,8 +264,18 @@ function syncMusicMode(): void {
   }
 }
 
-window.addEventListener('pointerdown', () => sound.unlockAudio(), { once: true });
-window.addEventListener('keydown', () => sound.unlockAudio(), { once: true });
+// 微信/iOS/Android WebView 音频自动唤醒：任意手势或 WeixinJSBridgeReady 均可在被系统挂起时瞬间恢复 BGM 与音效
+const ensureAudioAwake = (): void => {
+  if (!sound.isRunning()) {
+    sound.unlockAudio();
+    syncMusicMode();
+  }
+};
+window.addEventListener('pointerdown', ensureAudioAwake, { passive: true });
+window.addEventListener('touchstart', ensureAudioAwake, { passive: true });
+window.addEventListener('click', ensureAudioAwake, { passive: true });
+window.addEventListener('keydown', ensureAudioAwake);
+document.addEventListener('WeixinJSBridgeReady', ensureAudioAwake, false);
 
 // ===== 输入绑定 =====
 window.addEventListener('keydown', (e) => {
@@ -1446,7 +1456,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.14</span>
+          <span class="brand-code">CYBER BLADE // V1.15</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">

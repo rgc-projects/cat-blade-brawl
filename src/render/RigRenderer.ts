@@ -85,6 +85,7 @@ export class RigRenderer {
   public viewH = VIEW_H;
   public orientation: 'landscape' | 'portrait' = 'landscape';
   private ecoMode = false;
+  private dpr = 1;
   public camX = ARENA_W / 2 - VIEW_W / 2;
   public camY = ARENA_H / 2 - VIEW_H / 2;
   /** 预渲染离屏数字精灵图集（普通白/暴击金/灼烧橙/受击红）——彻底替代运行时 strokeText 消除卡顿 */
@@ -102,6 +103,14 @@ export class RigRenderer {
     this.syncViewport(canvas.clientWidth || VIEW_W, canvas.clientHeight || VIEW_H, false);
     this.initDigitAtlases();
     this.initVfxSprites();
+    // 移动端 WebView GPU 上下文偶发回收恢复时，自动重设 DPR 矩阵并重建离屏精灵，根治“卡一下缩成左上角半屏”
+    if (typeof canvas.addEventListener === 'function') {
+      canvas.addEventListener('contextrestored', () => {
+        this.applyCanvasResolution();
+        this.initDigitAtlases();
+        this.initVfxSprites();
+      });
+    }
   }
 
   private initVfxSprites(): void {
@@ -262,6 +271,7 @@ export class RigRenderer {
   private applyCanvasResolution(): void {
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
     const dpr = this.ecoMode ? 1 : Math.min(2, rawDpr);
+    this.dpr = dpr;
     const targetW = Math.round(this.viewW * dpr);
     const targetH = Math.round(this.viewH * dpr);
     if (this.canvas.width !== targetW || this.canvas.height !== targetH) {
@@ -280,6 +290,19 @@ export class RigRenderer {
 
   public render(engine: GameEngine, dt: number): void {
     const ctx = this.ctx;
+
+    // 每帧强制锁定 DPR 逻辑坐标系并复位基础绘制状态：
+    // 即使移动端 WebView GPU 偶发重置 Canvas2D 状态栈（卡一下丢失 transform），也能在下一帧零感知瞬间自愈！
+    const expectedW = Math.round(this.viewW * this.dpr);
+    const expectedH = Math.round(this.viewH * this.dpr);
+    if (this.canvas.width !== expectedW || this.canvas.height !== expectedH) {
+      this.canvas.width = expectedW;
+      this.canvas.height = expectedH;
+    }
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.setLineDash([]);
 
     // 平滑镜头跟随（带 HUD 安全区 Overscan：角色走到边缘时镜头继续外延，保证角色永不被顶/底 UI 遮挡）
     const bounds = computeCameraBounds(this.viewW, this.viewH, this.orientation);
@@ -314,40 +337,42 @@ export class RigRenderer {
     }
 
     ctx.save();
-    ctx.fillStyle = '#090d1a';
-    ctx.fillRect(0, 0, this.viewW, this.viewH);
+    try {
+      ctx.fillStyle = '#090d1a';
+      ctx.fillRect(0, 0, this.viewW, this.viewH);
 
-    // 切入世界坐标
-    ctx.translate(-Math.round(this.camX) + shakeX, -Math.round(this.camY) + shakeY);
+      // 切入世界坐标
+      ctx.translate(-Math.round(this.camX) + shakeX, -Math.round(this.camY) + shakeY);
 
-    this.drawArena(ctx, engine.chapterId, engine.elapsedSec);
-    this.drawUltZones(ctx, engine);
-    this.drawHazards(ctx, engine);
-    this.drawDustAndRings(ctx, engine);
-    this.drawPickups(ctx, engine);
-    this.drawAfterimages(ctx, engine);
+      this.drawArena(ctx, engine.chapterId, engine.elapsedSec);
+      this.drawUltZones(ctx, engine);
+      this.drawHazards(ctx, engine);
+      this.drawDustAndRings(ctx, engine);
+      this.drawPickups(ctx, engine);
+      this.drawAfterimages(ctx, engine);
 
-    // 按 Y 轴深度排序渲染敌人与主角（2.5D 俯视角立体遮挡感）
-    const drawList: Array<{ y: number; draw: () => void }> = [];
-    for (const e of engine.enemies) {
-      drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e, engine.elapsedSec) });
+      // 按 Y 轴深度排序渲染敌人与主角（2.5D 俯视角立体遮挡感）
+      const drawList: Array<{ y: number; draw: () => void }> = [];
+      for (const e of engine.enemies) {
+        drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e, engine.elapsedSec) });
+      }
+      drawList.push({ y: engine.playerY, draw: () => this.drawPlayerWithWeapons(ctx, engine) });
+      drawList.sort((a, b) => a.y - b.y);
+      for (const item of drawList) item.draw();
+
+      this.drawShockwaves(ctx, engine);
+      this.drawBossShieldTethers(ctx, engine);
+      this.drawSlashBursts(ctx, engine);
+      this.drawBeams(ctx, engine);
+      this.drawContinuousWeaponLasers(ctx, engine);
+      this.drawRotatingLasers(ctx, engine);
+      this.drawLightningBolts(ctx, engine);
+      this.drawProjectiles(ctx, engine);
+      this.drawSparks(ctx, engine);
+      this.drawFloatingTexts(ctx, engine);
+    } finally {
+      ctx.restore();
     }
-    drawList.push({ y: engine.playerY, draw: () => this.drawPlayerWithWeapons(ctx, engine) });
-    drawList.sort((a, b) => a.y - b.y);
-    for (const item of drawList) item.draw();
-
-    this.drawShockwaves(ctx, engine);
-    this.drawBossShieldTethers(ctx, engine);
-    this.drawSlashBursts(ctx, engine);
-    this.drawBeams(ctx, engine);
-    this.drawContinuousWeaponLasers(ctx, engine);
-    this.drawRotatingLasers(ctx, engine);
-    this.drawLightningBolts(ctx, engine);
-    this.drawProjectiles(ctx, engine);
-    this.drawSparks(ctx, engine);
-    this.drawFloatingTexts(ctx, engine);
-
-    ctx.restore();
 
     // 大招瞬间微暗舞台聚光灯（让技能光柱与法阵特效视觉对比度拉满）
     if (engine.ultCutInTimer > 0) {
