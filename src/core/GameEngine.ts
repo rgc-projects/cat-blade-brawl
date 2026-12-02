@@ -121,6 +121,7 @@ export class GameEngine {
   public playerSlowTimer = 0;
   public playerOverdriveTimer = 0;
   public ecoMode = false;
+  public showDamageNumbers = true;
   public shopFreeRerollsUsed = 0;
   public readonly maxFreeRerollsPerWave = 1;
   public shopFreeRerollsTotalUsed = 0;
@@ -182,6 +183,8 @@ export class GameEngine {
   private dashTrailAccum = 0;
   private eliteSpawnedThisWave = false;
   private secondEliteSpawnedThisWave = false;
+  private frameVfxBolts = 0;
+  private frameVfxWaves = 0;
 
   constructor(private readonly rng: () => number = Math.random) {}
 
@@ -1321,6 +1324,8 @@ export class GameEngine {
     }
 
     this.elapsedSec += dt;
+    this.frameVfxBolts = 0;
+    this.frameVfxWaves = 0;
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
 
     if (this.phase !== 'combat') {
@@ -1464,7 +1469,7 @@ export class GameEngine {
               ty = Math.max(40, Math.min(ARENA_H - 40, z.y + Math.sin(ang) * dist));
             }
             // 从高空垂直劈下的锯齿状天雷！
-            this.lightningBolts.push({
+            this.pushLightningBolt({
               points: [
                 { x: tx + (this.rng() - 0.5) * 34, y: ty - 340 },
                 { x: tx + (this.rng() - 0.5) * 44, y: ty - 220 },
@@ -1476,7 +1481,7 @@ export class GameEngine {
               maxLife: 0.24,
               width: s === 0 ? 5.2 : 3.8,
             });
-            this.shockwaves.push({
+            this.pushShockwave({
               x: tx,
               y: ty,
               maxRadius: 68,
@@ -2222,7 +2227,7 @@ export class GameEngine {
 
         // 雷霆长枪 T3/T4 质变：突刺命中召唤天降落雷！
         if (def.id === 'spear' && w.tier >= 3 && w.hitIdsThisSwing.size <= (w.tier >= 4 ? 2 : 1)) {
-          this.lightningBolts.push({
+          this.pushLightningBolt({
             points: [
               { x: e.x + (this.rng() - 0.5) * 18, y: e.y - 210 },
               { x: e.x + (this.rng() - 0.5) * 24, y: e.y - 105 },
@@ -2233,7 +2238,7 @@ export class GameEngine {
             maxLife: 0.24,
             width: 4.2,
           });
-          this.shockwaves.push({
+          this.pushShockwave({
             x: e.x,
             y: e.y,
             maxRadius: 88,
@@ -2366,16 +2371,18 @@ export class GameEngine {
     const muzzleY = w.mountY + Math.sin(w.attackTargetAngle) * (def.visualLength + 4);
 
     // 棱镜激光炮专属：瞬发贯穿全射程的霓虹激光光柱（T3 双束交叉 / T4 三束扇形天基激光网）
+    // 性能优化：同一次发射的多束激光对同一敌人去重（重叠命中额外 +25% 伤害），杜绝同帧 3× 连锁雷电/超载爆炸！
     if (def.id === 'laser_prism') {
       const tierBeams = w.tier >= 4 ? 3 : w.tier >= 3 ? 2 : 1;
       const beamCount = Math.min(4, tierBeams + (salvoMult > 1 ? 1 : 0));
       const beamLen = def.range * 1.15;
+      const hitCounts = new Map<number, { enemy: EnemyEntity; hits: number }>();
       for (let b = 0; b < beamCount; b++) {
         const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
         const ang = w.attackTargetAngle + frac * (beamCount === 2 ? 0.16 : 0.3);
         const endX = Math.max(12, Math.min(ARENA_W - 12, muzzleX + Math.cos(ang) * beamLen));
         const endY = Math.max(12, Math.min(ARENA_H - 12, muzzleY + Math.sin(ang) * beamLen));
-        this.beams.push({
+        this.pushBeam({
           x1: muzzleX,
           y1: muzzleY,
           x2: endX,
@@ -2395,17 +2402,28 @@ export class GameEngine {
           const px = muzzleX + t * vx;
           const py = muzzleY + t * vy;
           if (Math.hypot(e.x - px, e.y - py) <= e.radius + 14) {
-            const isCrit = this.rng() < critChance;
-            const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
-            this.damageEnemy(e, dmg, isCrit, muzzleX, muzzleY, def.knockback, w.uid, true, def.element);
-            this.spawnBurstParticles(e.x, e.y, def.accentColor, 4);
+            const prev = hitCounts.get(e.id);
+            if (prev) prev.hits += 1;
+            else hitCounts.set(e.id, { enemy: e, hits: 1 });
           }
+        }
+      }
+      let particleHits = 0;
+      for (const { enemy: e, hits } of hitCounts.values()) {
+        if (e.hp <= 0) continue;
+        const isCrit = this.rng() < critChance;
+        const overlapMult = 1 + (hits - 1) * 0.25;
+        const dmg = Math.round(rawDmg * overlapMult * (isCrit ? 2 : 1));
+        this.damageEnemy(e, dmg, isCrit, muzzleX, muzzleY, def.knockback, w.uid, true, def.element);
+        if (particleHits < 8) {
+          particleHits += 1;
+          this.spawnBurstParticles(e.x, e.y, def.accentColor, 3);
         }
       }
       w.recoilVel = -210;
       w.offsetAlongAim = -4;
       w.muzzleFlashTimer = 0.1;
-      this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, 6);
+      this.spawnBurstParticles(muzzleX, muzzleY, def.accentColor, 5);
       this.onSound?.('shoot');
       return;
     }
@@ -2673,7 +2691,7 @@ export class GameEngine {
             }
           }
           e.hp = nextHp;
-          this.floatingTexts.push({
+          this.pushFloatingText({
             x: e.x + (this.rng() - 0.5) * 12,
             y: e.y - e.radius - 4,
             vy: -36,
@@ -2682,6 +2700,9 @@ export class GameEngine {
             crit: false,
             life: 0.42,
             maxLife: 0.42,
+            enemyId: e.id,
+            numericValue: tickDmg,
+            isNumericDamage: true,
           });
         }
       }
@@ -3640,25 +3661,31 @@ export class GameEngine {
       this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.lifesteal);
     }
 
-    this.floatingTexts.push({
+    this.pushFloatingText({
       x: enemy.x + (this.rng() - 0.5) * 14,
       y: enemy.y - enemy.radius - 6,
       vy: crit ? -68 : -48,
       text: crit ? `${finalDamage}!` : `${finalDamage}`,
       color: crit ? '#fde047' : '#f8fafc',
       crit,
-      life: 0.62,
-      maxLife: 0.62,
+      life: 0.56,
+      maxLife: 0.56,
+      enemyId: enemy.id,
+      numericValue: finalDamage,
+      isNumericDamage: true,
     });
 
-    this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 7 : 4);
+    this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 5 : 3);
     if (crit) {
-      this.hitstopTimer = Math.max(this.hitstopTimer, 0.024);
-      if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.04);
+      // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧（hitstop 仅保留给大招与首领转场），改用受击闪白+压缩保持 60fps 丝滑！
+      if (this.dashCooldown > 0) this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
       this.onSound?.('crit');
       // 金色祝福「烈焰爆裂」：暴击引爆范围炎爆
       if (this.stats.burnOnCrit && allowThunderProc) {
-        this.emitRing(enemy.x, enemy.y, '#fb923c', 76);
+        if (this.frameVfxWaves < 4) {
+          this.frameVfxWaves += 1;
+          this.emitRing(enemy.x, enemy.y, '#fb923c', 76);
+        }
         const burnDmg = Math.max(8, Math.round(finalDamage * 0.45));
         for (const other of this.enemies) {
           if (other.id === enemy.id || other.hp <= 0) continue;
@@ -3687,19 +3714,22 @@ export class GameEngine {
         }
       }
       if (thunderLv >= 6 && crit) {
-        // 6 雷霆质变：暴击召唤从天而降的落雷 AoE 轰击！
-        this.lightningBolts.push({
-          points: [
-            { x: enemy.x + (this.rng() - 0.5) * 20, y: enemy.y - 190 },
-            { x: enemy.x + (this.rng() - 0.5) * 26, y: enemy.y - 95 },
-            { x: enemy.x, y: enemy.y },
-          ],
-          color: '#fef08a',
-          life: 0.22,
-          maxLife: 0.22,
-          width: 4,
-        });
-        this.emitRing(enemy.x, enemy.y, '#fde047', 96);
+        // 6 雷霆质变：暴击召唤从天而降的落雷 AoE 轰击（伤害全额结算，同帧视觉落雷节流防卡顿）
+        if (this.frameVfxBolts < 6) {
+          this.frameVfxBolts += 1;
+          this.pushLightningBolt({
+            points: [
+              { x: enemy.x + (this.rng() - 0.5) * 20, y: enemy.y - 190 },
+              { x: enemy.x + (this.rng() - 0.5) * 26, y: enemy.y - 95 },
+              { x: enemy.x, y: enemy.y },
+            ],
+            color: '#fef08a',
+            life: 0.22,
+            maxLife: 0.22,
+            width: 4,
+          });
+          this.emitRing(enemy.x, enemy.y, '#fde047', 96);
+        }
         const strikeDmg = Math.max(18, Math.round(damage * 0.65));
         for (const other of this.enemies) {
           if (other.id === enemy.id || other.hp <= 0) continue;
@@ -3727,28 +3757,31 @@ export class GameEngine {
       enemy.burnTimer = 0;
       enemy.shockTimer = 0;
       const boomDmg = Math.max(18, Math.round(baseDamage * 1.25));
-      this.shockwaves.push({
-        x: enemy.x,
-        y: enemy.y,
-        maxRadius: 118,
-        color: '#fb923c',
-        accentColor: '#fde047',
-        kind: 'plasma',
-        life: 0.3,
-        maxLife: 0.3,
-        rotation: 0,
-      });
-      this.spawnBurstParticles(enemy.x, enemy.y, '#fb923c', 12);
-      this.floatingTexts.push({
-        x: enemy.x,
-        y: enemy.y - enemy.radius - 18,
-        vy: -58,
-        text: '⚡超载!',
-        color: '#fb923c',
-        crit: true,
-        life: 0.8,
-        maxLife: 0.8,
-      });
+      if (this.frameVfxWaves < 4) {
+        this.frameVfxWaves += 1;
+        this.pushShockwave({
+          x: enemy.x,
+          y: enemy.y,
+          maxRadius: 118,
+          color: '#fb923c',
+          accentColor: '#fde047',
+          kind: 'plasma',
+          life: 0.3,
+          maxLife: 0.3,
+          rotation: 0,
+        });
+        this.spawnBurstParticles(enemy.x, enemy.y, '#fb923c', 8);
+        this.pushFloatingText({
+          x: enemy.x,
+          y: enemy.y - enemy.radius - 18,
+          vy: -58,
+          text: '⚡超载!',
+          color: '#fb923c',
+          crit: true,
+          life: 0.72,
+          maxLife: 0.72,
+        });
+      }
       for (const other of this.enemies) {
         if (other.hp <= 0) continue;
         if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 118 + other.radius) {
@@ -3763,27 +3796,30 @@ export class GameEngine {
       enemy.burnTimer = 0;
       enemy.slowTimer = 0;
       const meltDmg = Math.max(22, Math.round(baseDamage * 1.65));
-      this.shockwaves.push({
-        x: enemy.x,
-        y: enemy.y,
-        maxRadius: 72,
-        color: '#f43f5e',
-        accentColor: '#67e8f9',
-        kind: 'flame_vortex',
-        life: 0.28,
-        maxLife: 0.28,
-        rotation: 0,
-      });
-      this.floatingTexts.push({
-        x: enemy.x,
-        y: enemy.y - enemy.radius - 18,
-        vy: -64,
-        text: `🔥融化 ${meltDmg}!`,
-        color: '#fb7185',
-        crit: true,
-        life: 0.85,
-        maxLife: 0.85,
-      });
+      if (this.frameVfxWaves < 4) {
+        this.frameVfxWaves += 1;
+        this.pushShockwave({
+          x: enemy.x,
+          y: enemy.y,
+          maxRadius: 72,
+          color: '#f43f5e',
+          accentColor: '#67e8f9',
+          kind: 'flame_vortex',
+          life: 0.28,
+          maxLife: 0.28,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: enemy.x,
+          y: enemy.y - enemy.radius - 18,
+          vy: -64,
+          text: '🔥融化!',
+          color: '#fb7185',
+          crit: true,
+          life: 0.72,
+          maxLife: 0.72,
+        });
+      }
       this.damageEnemy(enemy, meltDmg, true, enemy.x, enemy.y, 120, source, false);
       return;
     }
@@ -3794,27 +3830,30 @@ export class GameEngine {
       enemy.shockTimer = 0;
       enemy.stunTimer = Math.max(enemy.stunTimer ?? 0, enemy.isBoss ? 0.35 : 0.85);
       enemy.shatterTimer = Math.max(enemy.shatterTimer ?? 0, 3.5);
-      this.shockwaves.push({
-        x: enemy.x,
-        y: enemy.y,
-        maxRadius: 88,
-        color: '#67e8f9',
-        accentColor: '#fde047',
-        kind: 'frost_star',
-        life: 0.32,
-        maxLife: 0.32,
-        rotation: 0,
-      });
-      this.floatingTexts.push({
-        x: enemy.x,
-        y: enemy.y - enemy.radius - 18,
-        vy: -56,
-        text: '❄️超导破甲!',
-        color: '#67e8f9',
-        crit: true,
-        life: 0.85,
-        maxLife: 0.85,
-      });
+      if (this.frameVfxWaves < 4) {
+        this.frameVfxWaves += 1;
+        this.pushShockwave({
+          x: enemy.x,
+          y: enemy.y,
+          maxRadius: 88,
+          color: '#67e8f9',
+          accentColor: '#fde047',
+          kind: 'frost_star',
+          life: 0.32,
+          maxLife: 0.32,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: enemy.x,
+          y: enemy.y - enemy.radius - 18,
+          vy: -56,
+          text: '❄️超导!',
+          color: '#67e8f9',
+          crit: true,
+          life: 0.72,
+          maxLife: 0.72,
+        });
+      }
       return;
     }
 
@@ -3860,8 +3899,9 @@ export class GameEngine {
       curr = next;
     }
 
-    if (boltPts.length >= 2) {
-      this.lightningBolts.push({
+    if (boltPts.length >= 2 && this.frameVfxBolts < 6) {
+      this.frameVfxBolts += 1;
+      this.pushLightningBolt({
         points: boltPts,
         color,
         life: 0.2,
@@ -4166,11 +4206,70 @@ export class GameEngine {
     }
   }
 
+  /**
+   * 伤害飘字池（硬上限 + 同怪短时伤害合并 + 玩家可关数字飘字保留状态提示）
+   */
+  private pushFloatingText(ft: FloatingTextEntity): void {
+    if (ft.isNumericDamage && !this.showDamageNumbers) return;
+    // 同怪 100ms 内连续吃伤害直接累加合并，避免原地叠满屏幕数字拖慢帧率
+    if (ft.isNumericDamage && ft.enemyId !== undefined && ft.numericValue !== undefined) {
+      for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
+        const prev = this.floatingTexts[i];
+        if (
+          prev.isNumericDamage &&
+          prev.enemyId === ft.enemyId &&
+          prev.maxLife - prev.life <= 0.1 &&
+          prev.numericValue !== undefined
+        ) {
+          prev.numericValue += ft.numericValue;
+          if (ft.crit) {
+            prev.crit = true;
+            prev.color = '#fde047';
+          }
+          prev.text = prev.crit ? `${prev.numericValue}!` : `${prev.numericValue}`;
+          prev.life = Math.max(prev.life, ft.life * 0.85);
+          return;
+        }
+      }
+    }
+    const maxCap = this.ecoMode ? 26 : 48;
+    if (this.floatingTexts.length >= maxCap) {
+      // 优先淘汰最旧的普通数字，保留暴击与重要文本提示
+      const dropIdx = this.floatingTexts.findIndex((item) => item.isNumericDamage && !item.crit);
+      if (dropIdx >= 0) {
+        this.floatingTexts.splice(dropIdx, 1);
+      } else if (ft.isNumericDamage && !ft.crit) {
+        return;
+      } else {
+        this.floatingTexts.shift();
+      }
+    }
+    this.floatingTexts.push(ft);
+  }
+
+  private pushLightningBolt(bolt: LightningBoltEntity): void {
+    const cap = this.ecoMode ? 12 : 22;
+    if (this.lightningBolts.length >= cap) this.lightningBolts.shift();
+    this.lightningBolts.push(bolt);
+  }
+
+  private pushShockwave(sw: ShockwaveRingEntity): void {
+    const cap = this.ecoMode ? 8 : 14;
+    if (this.shockwaves.length >= cap) this.shockwaves.shift();
+    this.shockwaves.push(sw);
+  }
+
+  private pushBeam(beam: BeamEffectEntity): void {
+    const cap = this.ecoMode ? 10 : 16;
+    if (this.beams.length >= cap) this.beams.shift();
+    this.beams.push(beam);
+  }
+
   private spawnBurstParticles(x: number, y: number, color: string, count: number): void {
-    const cap = this.ecoMode ? 110 : 280;
+    const cap = this.ecoMode ? 90 : 220;
     const actualCount = this.ecoMode ? Math.max(2, Math.ceil(count * 0.45)) : count;
-    if (this.particles.length > cap) return;
-    for (let i = 0; i < actualCount; i++) {
+    if (this.particles.length >= cap) return;
+    for (let i = 0; i < actualCount && this.particles.length < cap; i++) {
       const a = this.rng() * Math.PI * 2;
       const spd = 60 + this.rng() * 170;
       this.particles.push({
@@ -4188,6 +4287,8 @@ export class GameEngine {
   }
 
   private emitRing(x: number, y: number, color: string, maxRadius: number): void {
+    const cap = this.ecoMode ? 90 : 220;
+    if (this.particles.length >= cap) return;
     this.particles.push({
       x,
       y,

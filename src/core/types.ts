@@ -463,6 +463,9 @@ export interface FloatingTextEntity {
   crit: boolean;
   life: number;
   maxLife: number;
+  enemyId?: number;
+  numericValue?: number;
+  isNumericDamage?: boolean;
 }
 
 export interface AfterimageEntity {

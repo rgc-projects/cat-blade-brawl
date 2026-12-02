@@ -80,6 +80,7 @@ export interface ProgressSnapshot {
   claimedMilestoneIds: string[];
   bgmVolume: number;
   sfxVolume: number;
+  showDamageNumbers: boolean;
   tutorialSeenCombat: boolean;
   tutorialSeenShop: boolean;
 }
@@ -228,6 +229,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     claimedMilestoneIds: [],
     bgmVolume: 0.75,
     sfxVolume: 0.85,
+    showDamageNumbers: true,
     tutorialSeenCombat: false,
     tutorialSeenShop: false,
   };
@@ -386,6 +388,7 @@ export class ProgressStore {
           typeof parsed.bgmVolume === 'number' ? Math.max(0, Math.min(1, parsed.bgmVolume)) : 0.75,
         sfxVolume:
           typeof parsed.sfxVolume === 'number' ? Math.max(0, Math.min(1, parsed.sfxVolume)) : 0.85,
+        showDamageNumbers: parsed.showDamageNumbers !== false,
         tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
       };
@@ -560,6 +563,15 @@ export class ProgressStore {
 
   public setQualityMode(mode: QualityMode): void {
     this.data.qualityMode = mode;
+    this.save();
+  }
+
+  public getShowDamageNumbers(): boolean {
+    return this.data.showDamageNumbers !== false;
+  }
+
+  public setShowDamageNumbers(flag: boolean): void {
+    this.data.showDamageNumbers = flag;
     this.save();
   }
 

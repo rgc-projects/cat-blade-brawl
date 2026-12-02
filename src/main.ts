@@ -106,6 +106,7 @@ function applyQualityMode(mode: QualityMode): void {
   syncStageViewport();
 }
 applyQualityMode(progressStore.getQualityMode());
+engine.showDamageNumbers = progressStore.getShowDamageNumbers();
 window.addEventListener('resize', () => syncStageViewport());
 window.addEventListener('orientationchange', () => {
   window.setTimeout(() => syncStageViewport(), 80);
@@ -1155,6 +1156,12 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
+            <span>战斗伤害数字飘字（关闭更丝滑）</span>
+            <button id="btn-toggle-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
+              ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
+            </button>
+          </div>
+          <div class="setting-row">
             <span>背景音乐音量（<strong id="val-bgm-pct">${bgmPct}%</strong>）</span>
             <div class="vol-control">
               <input id="slider-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
@@ -1341,7 +1348,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.8</span>
+          <span class="brand-code">CYBER BLADE // V1.9</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1604,6 +1611,15 @@ function renderLobbyOverlay(): void {
     const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
     applyQualityMode(next);
     showToast(next === 'eco' ? '已切换至省电流畅模式 (60fps)' : '已切换至高特效画质');
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-toggle-dmg-num')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getShowDamageNumbers();
+    progressStore.setShowDamageNumbers(next);
+    engine.showDamageNumbers = next;
+    showToast(next ? '已开启战斗伤害飘字' : '已关闭数字飘字（保留元素与技能提示）');
     renderLobbyOverlay();
   });
 

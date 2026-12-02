@@ -72,6 +72,13 @@ export function computeCameraBounds(
   };
 }
 
+interface GlyphSprite {
+  canvas: HTMLCanvasElement;
+  w: number;
+  h: number;
+  adv: number;
+}
+
 export class RigRenderer {
   private ctx: CanvasRenderingContext2D;
   public viewW = VIEW_W;
@@ -80,12 +87,92 @@ export class RigRenderer {
   private ecoMode = false;
   public camX = ARENA_W / 2 - VIEW_W / 2;
   public camY = ARENA_H / 2 - VIEW_H / 2;
+  /** 预渲染离屏数字精灵图集（普通白/暴击金/灼烧橙/受击红）——彻底替代运行时 strokeText 消除卡顿 */
+  private digitAtlases = new Map<string, Map<string, GlyphSprite>>();
+  /** 状态文案离屏位图缓存（⚡超载!/闪避! 等，LRU 最多 64 项） */
+  private textBitmapCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
     if (!c) throw new Error('Failed to get 2D canvas context');
     this.ctx = c;
     this.syncViewport(canvas.clientWidth || VIEW_W, canvas.clientHeight || VIEW_H, false);
+    this.initDigitAtlases();
+  }
+
+  private initDigitAtlases(): void {
+    if (typeof document === 'undefined') return;
+    const presets: Array<{ key: string; fontSize: number; color: string }> = [
+      { key: '14:#f8fafc', fontSize: 14, color: '#f8fafc' },
+      { key: '19:#fde047', fontSize: 19, color: '#fde047' },
+      { key: '14:#fb923c', fontSize: 14, color: '#fb923c' },
+      { key: '19:#fb7185', fontSize: 19, color: '#fb7185' },
+    ];
+    const chars = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '!', '-', '+'];
+    for (const preset of presets) {
+      const map = new Map<string, GlyphSprite>();
+      for (const ch of chars) {
+        const off = document.createElement('canvas');
+        const octx = off.getContext('2d');
+        if (!octx) continue;
+        const font = `800 ${preset.fontSize}px system-ui, "Microsoft YaHei", sans-serif`;
+        octx.font = font;
+        const adv = Math.ceil(octx.measureText(ch).width);
+        const pad = 4;
+        const w = adv + pad * 2;
+        const h = preset.fontSize + pad * 2 + 2;
+        off.width = w;
+        off.height = h;
+        octx.font = font;
+        octx.textAlign = 'center';
+        octx.textBaseline = 'middle';
+        octx.lineJoin = 'round';
+        octx.strokeStyle = '#090d1a';
+        octx.lineWidth = 3.2;
+        octx.strokeText(ch, w / 2, h / 2);
+        octx.fillStyle = preset.color;
+        octx.fillText(ch, w / 2, h / 2);
+        map.set(ch, { canvas: off, w, h, adv: Math.max(6, adv - 0.5) });
+      }
+      this.digitAtlases.set(preset.key, map);
+    }
+  }
+
+  private getOrBakeTextBitmap(
+    text: string,
+    fontSize: number,
+    color: string,
+  ): { canvas: HTMLCanvasElement; w: number; h: number } | null {
+    if (typeof document === 'undefined') return null;
+    const key = `${fontSize}:${color}:${text}`;
+    const hit = this.textBitmapCache.get(key);
+    if (hit) return hit;
+    const off = document.createElement('canvas');
+    const octx = off.getContext('2d');
+    if (!octx) return null;
+    const font = `800 ${fontSize}px system-ui, "Microsoft YaHei", sans-serif`;
+    octx.font = font;
+    const pad = 5;
+    const w = Math.ceil(octx.measureText(text).width) + pad * 2;
+    const h = fontSize + pad * 2 + 2;
+    off.width = w;
+    off.height = h;
+    octx.font = font;
+    octx.textAlign = 'center';
+    octx.textBaseline = 'middle';
+    octx.lineJoin = 'round';
+    octx.strokeStyle = '#090d1a';
+    octx.lineWidth = 3.4;
+    octx.strokeText(text, w / 2, h / 2);
+    octx.fillStyle = color;
+    octx.fillText(text, w / 2, h / 2);
+    if (this.textBitmapCache.size >= 64) {
+      const oldest = this.textBitmapCache.keys().next().value;
+      if (oldest !== undefined) this.textBitmapCache.delete(oldest);
+    }
+    const entry = { canvas: off, w, h };
+    this.textBitmapCache.set(key, entry);
+    return entry;
   }
 
   public syncViewport(cssW: number, cssH: number, ecoMode?: boolean): LogicalViewport {
@@ -2232,10 +2319,14 @@ export class RigRenderer {
   }
 
   private drawDustAndRings(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 120;
+    const maxX = this.camX + this.viewW + 120;
+    const minY = this.camY - 120;
+    const maxY = this.camY + this.viewH + 120;
     for (const pt of engine.particles) {
       if (pt.shape !== 'dust' && pt.shape !== 'ring') continue;
+      if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
       const p = 1 - pt.life / pt.maxLife;
-      ctx.save();
       ctx.globalAlpha = Math.max(0, 1 - p);
       if (pt.shape === 'dust') {
         ctx.fillStyle = pt.color;
@@ -2249,36 +2340,77 @@ export class RigRenderer {
         ctx.arc(pt.x, pt.y, Math.max(4, pt.size * p), 0, Math.PI * 2);
         ctx.stroke();
       }
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
   private drawSparks(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const minX = this.camX - 40;
+    const maxX = this.camX + this.viewW + 40;
+    const minY = this.camY - 40;
+    const maxY = this.camY + this.viewH + 40;
     for (const pt of engine.particles) {
       if (pt.shape !== 'spark' && pt.shape !== 'circle') continue;
-      ctx.save();
+      if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
       ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
       ctx.fillStyle = pt.color;
       ctx.beginPath();
       ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
       ctx.fill();
-      ctx.restore();
     }
+    ctx.globalAlpha = 1;
   }
 
   private drawFloatingTexts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    if (engine.floatingTexts.length === 0) return;
+    const minX = this.camX - 80;
+    const maxX = this.camX + this.viewW + 80;
+    const minY = this.camY - 60;
+    const maxY = this.camY + this.viewH + 60;
+
     for (const ft of engine.floatingTexts) {
-      ctx.save();
-      ctx.globalAlpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
-      ctx.font = `800 ${ft.crit ? 19 : 14}px system-ui, "Microsoft YaHei", sans-serif`;
-      ctx.textAlign = 'center';
-      ctx.strokeStyle = '#090d1a';
-      ctx.lineWidth = 3.5;
-      ctx.strokeText(ft.text, ft.x, ft.y);
-      ctx.fillStyle = ft.color;
-      ctx.fillText(ft.text, ft.x, ft.y);
-      ctx.restore();
+      if (ft.x < minX || ft.x > maxX || ft.y < minY || ft.y > maxY) continue;
+      const fontSize = ft.crit ? 19 : 14;
+      const alpha = Math.min(1, (ft.life / ft.maxLife) * 1.4);
+      ctx.globalAlpha = alpha;
+
+      // 优先走预渲染离屏数字位图图集（零 strokeText，整数像素对齐极速贴图）
+      const atlas = this.digitAtlases.get(`${fontSize}:${ft.color}`);
+      if (atlas) {
+        let allMatched = true;
+        let totalAdv = 0;
+        for (let i = 0; i < ft.text.length; i++) {
+          const g = atlas.get(ft.text[i]);
+          if (!g) {
+            allMatched = false;
+            break;
+          }
+          totalAdv += g.adv;
+        }
+        if (allMatched && totalAdv > 0) {
+          let cursorX = Math.round(ft.x - totalAdv * 0.5);
+          const baseY = Math.round(ft.y);
+          for (let i = 0; i < ft.text.length; i++) {
+            const g = atlas.get(ft.text[i])!;
+            ctx.drawImage(g.canvas, Math.round(cursorX + g.adv * 0.5 - g.w * 0.5), Math.round(baseY - g.h * 0.5));
+            cursorX += g.adv;
+          }
+          continue;
+        }
+      }
+
+      // 非纯数字状态文案走 LRU 离屏位图缓存（首帧烘焙一次，后续同样零 strokeText）
+      const bmp = this.getOrBakeTextBitmap(ft.text, fontSize, ft.color);
+      if (bmp) {
+        ctx.drawImage(bmp.canvas, Math.round(ft.x - bmp.w * 0.5), Math.round(ft.y - bmp.h * 0.5));
+      } else {
+        ctx.font = `800 ${fontSize}px system-ui, "Microsoft YaHei", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, Math.round(ft.x), Math.round(ft.y));
+      }
     }
+    ctx.globalAlpha = 1;
   }
 }
 

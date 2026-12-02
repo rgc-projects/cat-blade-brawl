@@ -1055,4 +1055,42 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(samuraiBoss.damage).toBeGreaterThan(origDmg);
     expect(enrageEng.phase).toBe('combat');
   });
+
+  it('keeps V1.9 Tier-4 laser_prism buttery smooth: zero crit hitstop, bounded VFX pools, same-shot dedup & showDamageNumbers toggle', () => {
+    const eng = new GameEngine(() => 0.12);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'void' });
+    eng.weapons = [];
+    for (let i = 0; i < 6; i++) eng.addOrMergeWeapon(i < 2 ? 'laser_prism' : 'arc_coil', 4, false);
+    eng.stats.burnOnCrit = true;
+    eng.stats.critBonus = 0.45;
+    eng.startWave(8);
+    for (let i = 0; i < 60; i++) {
+      const ang = -0.25 + (i % 15) * 0.035;
+      const dist = 100 + Math.floor(i / 15) * 65;
+      const e = eng.spawnEnemyAt('golem', eng.playerX + Math.cos(ang) * dist, eng.playerY + Math.sin(ang) * dist);
+      e.burnTimer = 3;
+    }
+    for (const w of eng.weapons) w.cooldownTimer = 0;
+    const input = { moveX: 0, moveY: 0, aimWorldX: eng.playerX + 300, aimWorldY: eng.playerY, manualAim: true };
+    let hitstopFrames = 0;
+    for (let f = 0; f < 30; f++) {
+      if (eng.hitstopTimer > 0) hitstopFrames++;
+      eng.step(1 / 60, input);
+      expect(eng.floatingTexts.length).toBeLessThanOrEqual(48);
+      expect(eng.lightningBolts.length).toBeLessThanOrEqual(22);
+      expect(eng.shockwaves.length).toBeLessThanOrEqual(14);
+      expect(eng.beams.length).toBeLessThanOrEqual(16);
+      expect(eng.particles.length).toBeLessThanOrEqual(220);
+    }
+    expect(hitstopFrames).toBe(0);
+
+    // 关闭伤害数字飘字后，纯数字飘字不再产生，但状态文本依然保留
+    eng.floatingTexts = [];
+    eng.showDamageNumbers = false;
+    const dummy = eng.spawnEnemyAt('golem', eng.playerX + 120, eng.playerY, false);
+    for (const w of eng.weapons) w.cooldownTimer = 0;
+    eng.step(1 / 60, input);
+    expect(dummy.hp).toBeLessThan(dummy.maxHp);
+    expect(eng.floatingTexts.every((ft) => !ft.isNumericDamage)).toBe(true);
+  });
 });
