@@ -6,6 +6,16 @@ import { ChapterId, EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccess
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
+/** 高清画质全端统一像素预算（约真 1080P = 210 万像素）：按各设备屏幕比例自动换算最优 DPR，零拉伸且绝不击穿浏览器 2D 管线带宽 */
+export const HIGH_QUALITY_MAX_PIXELS = 2_100_000;
+
+export function computeBudgetDpr(viewW: number, viewH: number, rawDpr: number, ecoMode: boolean): number {
+  if (ecoMode) return 1;
+  const safeRaw = Math.max(1, rawDpr || 1);
+  const budgetDpr = Math.sqrt(HIGH_QUALITY_MAX_PIXELS / Math.max(1, viewW * viewH));
+  const clamped = Math.max(1, Math.min(2, safeRaw, budgetDpr));
+  return Math.round(clamped * 1000) / 1000;
+}
 
 export interface LogicalViewport {
   viewW: number;
@@ -98,6 +108,8 @@ export class RigRenderer {
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
   private laserBeamSprites = new Map<string, HTMLCanvasElement>();
   private laserOrbSprites = new Map<string, HTMLCanvasElement>();
+  /** 预烘焙等离子/超载冲击波环贴图（1 次 drawImage 替代 3 次圆弧绘制） */
+  private plasmaRingSprites = new Map<string, HTMLCanvasElement>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -178,13 +190,57 @@ export class RigRenderer {
       this.shotgunPelletSprite = sp;
     }
 
-    // 3. 重建动态激光贴图缓存并预热默认聚能激光柱色板，零首帧卡顿
+    // 3. 重建动态激光/冲击波贴图缓存并预热默认色板，零首帧卡顿
     this.laserBeamSprites.clear();
     this.laserOrbSprites.clear();
+    this.plasmaRingSprites.clear();
     this.getLaserBeamSprite('#38bdf8', '#38bdf8', '#ffffff');
     this.getLaserBeamSprite('#c084fc', '#38bdf8', '#ffffff');
     this.getLaserOrbSprite('#38bdf8', '#ffffff');
     this.getLaserOrbSprite('#c084fc', '#ffffff');
+    this.getPlasmaRingSprite('#fb923c', '#fef08a');
+    this.getPlasmaRingSprite('#fbbf24', '#ffffff');
+  }
+
+  private getPlasmaRingSprite(color: string, accentColor: string): HTMLCanvasElement | null {
+    if (typeof document === 'undefined') return null;
+    const key = `${color}|${accentColor}`;
+    const hit = this.plasmaRingSprites.get(key);
+    if (hit) return hit;
+
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 128;
+    const gctx = c.getContext('2d');
+    if (!gctx) return null;
+
+    gctx.translate(64, 64);
+    gctx.globalAlpha = 0.2;
+    gctx.fillStyle = color;
+    gctx.beginPath();
+    gctx.arc(0, 0, 56, 0, Math.PI * 2);
+    gctx.fill();
+
+    gctx.globalAlpha = 0.92;
+    gctx.strokeStyle = color;
+    gctx.lineWidth = 6.5;
+    gctx.beginPath();
+    gctx.arc(0, 0, 56, 0, Math.PI * 2);
+    gctx.stroke();
+
+    gctx.globalAlpha = 0.96;
+    gctx.strokeStyle = accentColor;
+    gctx.lineWidth = 2.6;
+    gctx.beginPath();
+    gctx.arc(0, 0, 44, 0, Math.PI * 2);
+    gctx.stroke();
+
+    if (this.plasmaRingSprites.size >= 16) {
+      const oldest = this.plasmaRingSprites.keys().next().value;
+      if (oldest !== undefined) this.plasmaRingSprites.delete(oldest);
+    }
+    this.plasmaRingSprites.set(key, c);
+    return c;
   }
 
   private getLaserBeamSprite(
@@ -436,10 +492,7 @@ export class RigRenderer {
 
   private applyCanvasResolution(): void {
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    // 手机横屏（viewH<=640）视野超宽，原 dpr=2 会导致画布膨胀到 333 万+像素（比竖屏多 42%）；
-    // 限制手机横屏 dpr<=1.65（仍高于 1080P 视网膜清晰度），使横竖屏像素填充率完全均衡！
-    const maxDpr = this.orientation === 'landscape' && this.viewH <= 640 ? 1.65 : 2;
-    const dpr = this.ecoMode ? 1 : Math.min(maxDpr, rawDpr);
+    const dpr = computeBudgetDpr(this.viewW, this.viewH, rawDpr, this.ecoMode);
     this.dpr = dpr;
     const targetW = Math.round(this.viewW * dpr);
     const targetH = Math.round(this.viewH * dpr);
@@ -2264,25 +2317,32 @@ export class RigRenderer {
         ctx.arc(0, 0, r * 0.92, -1.2, 1.2);
         ctx.stroke();
       } else {
-        // 等离子/电磁双层冲击波环
-        ctx.globalAlpha = alpha * 0.2;
-        ctx.fillStyle = sw.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.fill();
+        // 等离子/电磁双层冲击波环（优先走预烘焙 128×128 贴图单次 drawImage，零圆弧路径开销）
+        const plasmaSprite = this.getPlasmaRingSprite(sw.color, sw.accentColor);
+        if (plasmaSprite) {
+          ctx.globalAlpha = alpha;
+          const size = r * 2.28;
+          ctx.drawImage(plasmaSprite, -size * 0.5, -size * 0.5, size, size);
+        } else {
+          ctx.globalAlpha = alpha * 0.2;
+          ctx.fillStyle = sw.color;
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.globalAlpha = alpha;
-        ctx.strokeStyle = sw.color;
-        ctx.lineWidth = 6 * (1 - p * 0.5);
-        ctx.beginPath();
-        ctx.arc(0, 0, r, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.globalAlpha = alpha;
+          ctx.strokeStyle = sw.color;
+          ctx.lineWidth = 6 * (1 - p * 0.5);
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.stroke();
 
-        ctx.strokeStyle = sw.accentColor;
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.strokeStyle = sw.accentColor;
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
@@ -2444,44 +2504,93 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染连锁闪电与落雷锯齿电弧 */
+  /** 渲染连锁闪电与落雷锯齿电弧（V1.17 按色合批 + 锐利斜切折角：44 次圆角路径描边压至 2~3 次极速批处理！） */
   private drawLightningBolts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
-    for (const bolt of engine.lightningBolts) {
-      if (bolt.points.length < 2) continue;
-      const alpha = Math.max(0, bolt.life / bolt.maxLife);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    if (engine.lightningBolts.length === 0) return;
+    const minX = this.camX - 180;
+    const maxX = this.camX + this.viewW + 180;
+    const minY = this.camY - 180;
+    const maxY = this.camY + this.viewH + 180;
+    const t90 = engine.elapsedSec * 90;
 
-      const buildPath = () => {
-        ctx.beginPath();
-        ctx.moveTo(bolt.points[0].x, bolt.points[0].y);
-        for (let i = 1; i < bolt.points.length; i++) {
-          const prev = bolt.points[i - 1];
-          const curr = bolt.points[i];
-          const mx = (prev.x + curr.x) * 0.5 + (Math.sin(i * 19 + engine.elapsedSec * 90) * 11);
-          const my = (prev.y + curr.y) * 0.5 + (Math.cos(i * 23 + engine.elapsedSec * 90) * 11);
-          ctx.lineTo(mx, my);
-          ctx.lineTo(curr.x, curr.y);
+    // 预计算可见闪电的锯齿折点并按颜色分桶，避免同帧对每条闪电重复调用 save/restore 与 round 拐点三角化
+    const byColor = new Map<string, Array<{ coords: number[]; width: number }>>();
+    const allCores: number[][] = [];
+    let maxCoreW = 2.4;
+    let avgAlphaSum = 0;
+    let visibleCount = 0;
+
+    for (let bi = 0; bi < engine.lightningBolts.length; bi++) {
+      const bolt = engine.lightningBolts[bi];
+      const pts = bolt.points;
+      if (pts.length < 2) continue;
+      // 粗筛视口：只要起止点或中点落在视口内就绘制
+      let inView = false;
+      for (let i = 0; i < pts.length; i++) {
+        const pt = pts[i];
+        if (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY) {
+          inView = true;
+          break;
         }
-      };
+      }
+      if (!inView) continue;
 
-      // 外层霓虹电光
-      buildPath();
-      ctx.strokeStyle = bolt.color;
-      ctx.lineWidth = bolt.width * 2.4;
-      ctx.globalAlpha = alpha * 0.45;
-      ctx.stroke();
-
-      // 内层锋利白芯
-      buildPath();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = bolt.width;
-      ctx.globalAlpha = alpha;
-      ctx.stroke();
-      ctx.restore();
+      const coords: number[] = [pts[0].x, pts[0].y];
+      for (let i = 1; i < pts.length; i++) {
+        const prev = pts[i - 1];
+        const curr = pts[i];
+        const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + t90) * 11;
+        const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + t90) * 11;
+        coords.push(mx, my, curr.x, curr.y);
+      }
+      const bucket = byColor.get(bolt.color);
+      if (bucket) bucket.push({ coords, width: bolt.width });
+      else byColor.set(bolt.color, [{ coords, width: bolt.width }]);
+      allCores.push(coords);
+      if (bolt.width > maxCoreW) maxCoreW = bolt.width;
+      avgAlphaSum += Math.max(0.25, bolt.life / bolt.maxLife);
+      visibleCount += 1;
     }
+
+    if (visibleCount === 0) return;
+    const batchAlpha = Math.min(1, avgAlphaSum / visibleCount);
+
+    ctx.save();
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'bevel';
+
+    // 1. 按颜色合并绘制所有外层霓虹电光（通常仅 1~2 次 stroke）
+    for (const [color, list] of byColor) {
+      let maxW = 3;
+      ctx.beginPath();
+      for (let j = 0; j < list.length; j++) {
+        const { coords, width } = list[j];
+        if (width > maxW) maxW = width;
+        ctx.moveTo(coords[0], coords[1]);
+        for (let k = 2; k < coords.length; k += 2) {
+          ctx.lineTo(coords[k], coords[k + 1]);
+        }
+      }
+      ctx.strokeStyle = color;
+      ctx.lineWidth = maxW * 2.2;
+      ctx.globalAlpha = batchAlpha * 0.44;
+      ctx.stroke();
+    }
+
+    // 2. 合并绘制全部锋利白芯（仅 1 次 stroke！）
+    ctx.beginPath();
+    for (let j = 0; j < allCores.length; j++) {
+      const coords = allCores[j];
+      ctx.moveTo(coords[0], coords[1]);
+      for (let k = 2; k < coords.length; k += 2) {
+        ctx.lineTo(coords[k], coords[k + 1]);
+      }
+    }
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = Math.min(3.6, maxCoreW * 0.92);
+    ctx.globalAlpha = batchAlpha;
+    ctx.stroke();
+    ctx.restore();
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {

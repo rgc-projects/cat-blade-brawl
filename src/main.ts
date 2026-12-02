@@ -12,6 +12,7 @@ import {
   progressStore,
   QualityMode,
   RunUnlockResult,
+  TargetFps,
   WEAPON_MASTERY_KILL_MILESTONES,
   WEAPON_MASTERY_MAX_LEVEL,
 } from '@platform/ProgressStore';
@@ -459,41 +460,112 @@ function paintWeaponThumbs(root: ParentNode): void {
   });
 }
 
-// ===== 战斗 HUD 渲染 =====
+// ===== 战斗 HUD 渲染（V1.17 全字段脏值缓存，消除高刷下每帧无意义 DOM 与 CSS 变量重算） =====
+const hudCache = {
+  showHud: false,
+  hpStr: '',
+  hpWidth: '',
+  goldStr: '',
+  killsStr: '',
+  showCombo: false,
+  comboCountStr: '',
+  comboBonusStr: '',
+  waveTitleStr: '',
+  waveTimerStr: '',
+  waveTimerColor: '',
+  showBoss: false,
+  bossNameStr: '',
+  bossHpStr: '',
+  bossWidth: '',
+  showSwarm: false,
+  skillGlow: '',
+  skillGlow2: '',
+  hotkeyHidden: false,
+  dashReady: false,
+  dashActiveUlt: false,
+  dashTitleStr: '',
+  cdHidden: true,
+  cdStr: '',
+  dashArraySet: false,
+  dashOffsetStr: '',
+};
+
 function syncHud(): void {
   const showHud = engine.phase === 'combat';
-  hudLayer.classList.toggle('hidden', !showHud);
+  if (hudCache.showHud !== showHud) {
+    hudCache.showHud = showHud;
+    hudLayer.classList.toggle('hidden', !showHud);
+  }
   if (!showHud) return;
 
-  hpText.textContent = `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
-  hpFill.style.width = `${Math.max(0, (engine.playerHp / engine.stats.maxHp) * 100)}%`;
-  goldText.textContent = `${engine.gold}`;
-  killsText.textContent = `${engine.totalKills}`;
+  const hpStr = `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
+  if (hudCache.hpStr !== hpStr) {
+    hudCache.hpStr = hpStr;
+    hpText.textContent = hpStr;
+  }
+  const hpWidth = `${Math.max(0, (engine.playerHp / engine.stats.maxHp) * 100).toFixed(1)}%`;
+  if (hudCache.hpWidth !== hpWidth) {
+    hudCache.hpWidth = hpWidth;
+    hpFill.style.width = hpWidth;
+  }
+  const goldStr = `${engine.gold}`;
+  if (hudCache.goldStr !== goldStr) {
+    hudCache.goldStr = goldStr;
+    goldText.textContent = goldStr;
+  }
+  const killsStr = `${engine.totalKills}`;
+  if (hudCache.killsStr !== killsStr) {
+    hudCache.killsStr = killsStr;
+    killsText.textContent = killsStr;
+  }
 
   const showCombo = engine.comboCount >= 2;
-  comboBox.classList.toggle('hidden', !showCombo);
+  if (hudCache.showCombo !== showCombo) {
+    hudCache.showCombo = showCombo;
+    comboBox.classList.toggle('hidden', !showCombo);
+  }
   if (showCombo) {
-    comboCountEl.textContent = `${engine.comboCount}`;
+    const comboCountStr = `${engine.comboCount}`;
+    if (hudCache.comboCountStr !== comboCountStr) {
+      hudCache.comboCountStr = comboCountStr;
+      comboCountEl.textContent = comboCountStr;
+    }
     const bonus = Math.round(engine.getComboGoldBonusPct() * 100);
-    comboBonusEl.textContent = bonus > 0 ? `金币 +${bonus}%` : '';
+    const comboBonusStr = bonus > 0 ? `金币 +${bonus}%` : '';
+    if (hudCache.comboBonusStr !== comboBonusStr) {
+      hudCache.comboBonusStr = comboBonusStr;
+      comboBonusEl.textContent = comboBonusStr;
+    }
   }
 
   const spec = engine.getCurrentWaveSpec();
   const totalW = engine.getTotalWavesInChapter();
-  waveTitle.textContent = engine.endlessMode
+  const waveTitleStr = engine.endlessMode
     ? `∞ 无尽第 ${spec.wave} 层 · 烈度 Lv.${engine.endlessBossKills + 1}`
     : `${CHAPTERS[engine.chapterId].code} W${String(spec.wave).padStart(2, '0')}/${totalW} · ${spec.title}`;
-  if (spec.bossKind && engine.bossEnraged) {
-    waveTimer.textContent = '狂暴';
-    waveTimer.style.color = '#fb7185';
-  } else {
-    waveTimer.textContent = `${Math.ceil(engine.waveTimeLeft)}`;
-    waveTimer.style.color = '';
+  if (hudCache.waveTitleStr !== waveTitleStr) {
+    hudCache.waveTitleStr = waveTitleStr;
+    waveTitle.textContent = waveTitleStr;
+  }
+  const isEnraged = Boolean(spec.bossKind && engine.bossEnraged);
+  const waveTimerStr = isEnraged ? '狂暴' : `${Math.ceil(engine.waveTimeLeft)}`;
+  const waveTimerColor = isEnraged ? '#fb7185' : '';
+  if (hudCache.waveTimerStr !== waveTimerStr) {
+    hudCache.waveTimerStr = waveTimerStr;
+    waveTimer.textContent = waveTimerStr;
+  }
+  if (hudCache.waveTimerColor !== waveTimerColor) {
+    hudCache.waveTimerColor = waveTimerColor;
+    waveTimer.style.color = waveTimerColor;
   }
 
   // Boss 专属顶部大血条（展示三阶段标识与护盾减伤提示）
   const boss = engine.getActiveBoss();
-  bossBar.classList.toggle('hidden', !boss);
+  const showBoss = Boolean(boss);
+  if (hudCache.showBoss !== showBoss) {
+    hudCache.showBoss = showBoss;
+    bossBar.classList.toggle('hidden', !showBoss);
+  }
   if (boss) {
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
@@ -503,35 +575,75 @@ function syncHud(): void {
           : boss.bossPhase === 2
             ? ' · ★P2 阶段觉醒'
             : ' · P1';
-    bossNameEl.textContent = `${ENEMIES[boss.kind].name}${phaseTag}`;
-    bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
-    bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
+    const bossNameStr = `${ENEMIES[boss.kind].name}${phaseTag}`;
+    if (hudCache.bossNameStr !== bossNameStr) {
+      hudCache.bossNameStr = bossNameStr;
+      bossNameEl.textContent = bossNameStr;
+    }
+    const bossHpStr = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
+    if (hudCache.bossHpStr !== bossHpStr) {
+      hudCache.bossHpStr = bossHpStr;
+      bossHpEl.textContent = bossHpStr;
+    }
+    const bossWidth = `${Math.max(0, (boss.hp / boss.maxHp) * 100).toFixed(1)}%`;
+    if (hudCache.bossWidth !== bossWidth) {
+      hudCache.bossWidth = bossWidth;
+      bossFillEl.style.width = bossWidth;
+    }
   }
 
   // 怪潮来袭预警横幅
-  swarmBannerEl.classList.toggle('hidden', engine.swarmRushBannerTimer <= 0);
+  const showSwarm = engine.swarmRushBannerTimer > 0;
+  if (hudCache.showSwarm !== showSwarm) {
+    hudCache.showSwarm = showSwarm;
+    swarmBannerEl.classList.toggle('hidden', !showSwarm);
+  }
 
   const hero = engine.getActiveHero();
   const skin = engine.getActiveSkin();
-  dashSkillTitle.textContent = hero.skill.name;
   if (dashSkillIcon.dataset.skillKind !== hero.skill.kind) {
     dashSkillIcon.dataset.skillKind = hero.skill.kind;
     dashSkillIcon.innerHTML = getSkillIconSvg(hero.skill.kind, 28);
   }
-  dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
-  dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
-  dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
+  if (hudCache.skillGlow !== skin.palette.skillPrimary) {
+    hudCache.skillGlow = skin.palette.skillPrimary;
+    dashBtn.style.setProperty('--skill-glow', skin.palette.skillPrimary);
+  }
+  if (hudCache.skillGlow2 !== skin.palette.skillSecondary) {
+    hudCache.skillGlow2 = skin.palette.skillSecondary;
+    dashBtn.style.setProperty('--skill-glow-2', skin.palette.skillSecondary);
+  }
+  if (hudCache.hotkeyHidden !== isTouchMode) {
+    hudCache.hotkeyHidden = isTouchMode;
+    dashHotkeyBadge.classList.toggle('hidden', isTouchMode);
+  }
 
   const activeUlt = engine.getActiveUltRemaining();
   const ready = !activeUlt && engine.dashCooldown <= 0;
-  dashBtn.classList.toggle('ready', ready);
-  dashBtn.classList.toggle('active-ult', Boolean(activeUlt));
-  dashSkillTitle.textContent = activeUlt ? '生效中' : hero.skill.name;
-  dashCdNum.classList.toggle('hidden', ready);
-  if (activeUlt) {
-    dashCdNum.textContent = activeUlt.life.toFixed(1);
-  } else if (!ready) {
-    dashCdNum.textContent = engine.dashCooldown.toFixed(1);
+  const activeUltFlag = Boolean(activeUlt);
+  if (hudCache.dashReady !== ready) {
+    hudCache.dashReady = ready;
+    dashBtn.classList.toggle('ready', ready);
+  }
+  if (hudCache.dashActiveUlt !== activeUltFlag) {
+    hudCache.dashActiveUlt = activeUltFlag;
+    dashBtn.classList.toggle('active-ult', activeUltFlag);
+  }
+  const dashTitleStr = activeUlt ? '生效中' : hero.skill.name;
+  if (hudCache.dashTitleStr !== dashTitleStr) {
+    hudCache.dashTitleStr = dashTitleStr;
+    dashSkillTitle.textContent = dashTitleStr;
+  }
+  if (hudCache.cdHidden !== ready) {
+    hudCache.cdHidden = ready;
+    dashCdNum.classList.toggle('hidden', ready);
+  }
+  if (!ready) {
+    const cdStr = activeUlt ? activeUlt.life.toFixed(1) : engine.dashCooldown.toFixed(1);
+    if (hudCache.cdStr !== cdStr) {
+      hudCache.cdStr = cdStr;
+      dashCdNum.textContent = cdStr;
+    }
   }
   const maxCd = engine.getEffectiveSkillCooldown();
   const ratio = activeUlt
@@ -539,8 +651,15 @@ function syncHud(): void {
     : ready
       ? 1
       : Math.max(0, Math.min(1, 1 - engine.dashCooldown / Math.max(0.1, maxCd)));
-  dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
-  dashCdRing.style.strokeDashoffset = `${SKILL_RING_CIRCUMFERENCE * (1 - ratio)}`;
+  if (!hudCache.dashArraySet) {
+    hudCache.dashArraySet = true;
+    dashCdRing.style.strokeDasharray = `${SKILL_RING_CIRCUMFERENCE}`;
+  }
+  const dashOffsetStr = `${(SKILL_RING_CIRCUMFERENCE * (1 - ratio)).toFixed(1)}`;
+  if (hudCache.dashOffsetStr !== dashOffsetStr) {
+    hudCache.dashOffsetStr = dashOffsetStr;
+    dashCdRing.style.strokeDashoffset = dashOffsetStr;
+  }
 }
 
 function renderWeaponsDock(): void {
@@ -1196,10 +1315,21 @@ function renderLobbyOverlay(): void {
             <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
           </div>
           <div class="setting-row">
-            <span>画面表现档位（低端机推荐省电）</span>
+            <span>画面渲染清晰度（低端机推荐省电）</span>
             <button id="btn-toggle-quality" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;">
-              ${snap.qualityMode === 'eco' ? '省电流畅 (60fps)' : '高特效画质'}
+              ${snap.qualityMode === 'eco' ? '省电流畅 (1×)' : '高清画质 (1080P)'}
             </button>
+          </div>
+          <div class="setting-row">
+            <span>帧率上限（最高 120 帧 · 防浏览器过载）</span>
+            <div class="fps-seg-group" role="group" aria-label="帧率上限">
+              ${([60, 90, 120] as const)
+                .map(
+                  (fps) =>
+                    `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-set-fps="${fps}">${fps}帧</button>`,
+                )
+                .join('')}
+            </div>
           </div>
           <div class="setting-row">
             <span>战斗伤害数字飘字（关闭更丝滑）</span>
@@ -1456,7 +1586,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.16</span>
+          <span class="brand-code">CYBER BLADE // V1.17</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1753,8 +1883,21 @@ function renderLobbyOverlay(): void {
     sound.playUiClick();
     const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
     applyQualityMode(next);
-    showToast(next === 'eco' ? '已切换至省电流畅模式 (60fps)' : '已切换至高特效画质');
+    showToast(next === 'eco' ? '已切换至省电流畅 (1× 渲染)' : '已切换至高清画质 (1080P 像素预算)');
     renderLobbyOverlay();
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-set-fps]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.dataset.setFps);
+      const next: TargetFps = val === 60 ? 60 : val === 90 ? 90 : 120;
+      sound.playUiClick();
+      progressStore.setTargetFps(next);
+      targetFps = next;
+      nextFrameAt = performance.now();
+      showToast(`帧率上限已锁定为 ${next} FPS`);
+      renderLobbyOverlay();
+    });
   });
 
   document.getElementById('btn-toggle-dmg-num')?.addEventListener('click', () => {
@@ -2814,14 +2957,28 @@ function renderOverlay(): void {
   });
 }
 
-// ===== 60fps 主循环 =====
+// ===== 自适应主循环（默认最高 120 FPS，支持 60 / 90 / 120 真实锁帧） =====
+let targetFps: TargetFps = progressStore.getTargetFps();
 let showPerfOverlay = progressStore.getShowPerfOverlay();
 let perfFrames = 0;
 let perfLastFlush = performance.now();
 let perfStepAccum = 0;
 let perfRenderAccum = 0;
 let lastTs = performance.now();
+let nextFrameAt = lastTs;
 function loop(now: number): void {
+  // 精准相位帧率控制器（最高 120 FPS）：支持 165Hz/240Hz 显示器平滑锁定 60/90/120 帧，避免非整除刷新率掉到半频
+  const minIntervalMs = 1000 / targetFps;
+  if (now < nextFrameAt - 1.4) {
+    requestAnimationFrame(loop);
+    return;
+  }
+  if (now - nextFrameAt > minIntervalMs * 2) {
+    nextFrameAt = now + minIntervalMs;
+  } else {
+    nextFrameAt += minIntervalMs;
+  }
+
   const dt = Math.min(0.05, (now - lastTs) / 1000);
   lastTs = now;
 

@@ -15,7 +15,13 @@ import {
   PRIVACY_POLICY_TITLE,
   TapPlatformAdapter,
 } from '@platform/TapPlatform';
-import { computeCameraBounds, computeLogicalViewport, RigRenderer } from '@render/RigRenderer';
+import {
+  computeBudgetDpr,
+  computeCameraBounds,
+  computeLogicalViewport,
+  HIGH_QUALITY_MAX_PIXELS,
+  RigRenderer,
+} from '@render/RigRenderer';
 import { SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
@@ -1498,20 +1504,23 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     (globalThis as unknown as { window?: { devicePixelRatio: number } }).window = { devicePixelRatio: 2 };
     try {
       const renderer = new RigRenderer(mockCanvas);
-      expect(mockCanvas.width).toBe(renderer.viewW * 2);
-      expect(mockCanvas.height).toBe(renderer.viewH * 2);
+      const expectedDpr = computeBudgetDpr(renderer.viewW, renderer.viewH, 2, false);
+      expect(expectedDpr).toBeGreaterThan(1.5);
+      expect(mockCanvas.width).toBe(Math.round(renderer.viewW * expectedDpr));
+      expect(mockCanvas.height).toBe(Math.round(renderer.viewH * expectedDpr));
+      expect(mockCanvas.width * mockCanvas.height).toBeLessThanOrEqual(HIGH_QUALITY_MAX_PIXELS + 5000);
 
-      // 模拟移动端 WebView GPU 上下文重置：清空 transform 记录，调用 render() 必须重新锁定 (2,0,0,2,0,0)
+      // 模拟移动端 WebView GPU 上下文重置：清空 transform 记录，调用 render() 必须重新锁定 (expectedDpr,0,0,expectedDpr,0,0)
       transformCalls.length = 0;
       const eng = new GameEngine(() => 0.5);
       eng.startNewRun('star_cat');
       renderer.render(eng, 0.016);
-      expect(transformCalls[0]).toEqual([2, 0, 0, 2, 0, 0]);
+      expect(transformCalls[0]).toEqual([expectedDpr, 0, 0, expectedDpr, 0, 0]);
 
       // 模拟浏览器派发 contextrestored 事件：同样立即重设 DPR 矩阵
       transformCalls.length = 0;
       for (const fn of listeners.get('contextrestored') ?? []) fn();
-      expect(transformCalls[0]).toEqual([2, 0, 0, 2, 0, 0]);
+      expect(transformCalls[0]).toEqual([expectedDpr, 0, 0, expectedDpr, 0, 0]);
     } finally {
       if (prevWindow === undefined) {
         delete (globalThis as unknown as { window?: unknown }).window;
@@ -1519,5 +1528,35 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
         (globalThis as unknown as { window?: unknown }).window = prevWindow;
       }
     }
+  });
+
+  it('enforces V1.17 2.1M unified pixel budget DPR & persistent 60/90/120 targetFps setting', () => {
+    // 1. 桌面横屏 / 手机横屏 / 手机竖屏全部落在 210 万像素预算内，省电模式恒为 1×
+    for (const [w, h] of [
+      [1120, 720],
+      [1342, 620],
+      [520, 1125],
+    ] as const) {
+      const dpr = computeBudgetDpr(w, h, 2, false);
+      expect(dpr).toBeGreaterThan(1.4);
+      expect(dpr).toBeLessThanOrEqual(2);
+      expect(Math.round(w * dpr) * Math.round(h * dpr)).toBeLessThanOrEqual(HIGH_QUALITY_MAX_PIXELS + 5000);
+      expect(computeBudgetDpr(w, h, 3, true)).toBe(1);
+    }
+
+    // 2. ProgressStore targetFps 默认 120，支持 60/90/120 持久化
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-03');
+    expect(store.getTargetFps()).toBe(120);
+    store.setTargetFps(90);
+    expect(new ProgressStore(backend, () => '2026-12-03').getTargetFps()).toBe(90);
+    store.setTargetFps(60);
+    expect(new ProgressStore(backend, () => '2026-12-03').getTargetFps()).toBe(60);
   });
 });

@@ -42,6 +42,7 @@ export interface DailyProgressState {
 }
 
 export type QualityMode = 'high' | 'eco';
+export type TargetFps = 60 | 90 | 120;
 
 export interface CodexDiscoveryState {
   weapons: string[];
@@ -74,6 +75,7 @@ export interface ProgressSnapshot {
   bestEndlessWave: number;
   endlessRecords: EndlessRecord[];
   qualityMode: QualityMode;
+  targetFps: TargetFps;
   codex: CodexDiscoveryState;
   customLoadoutByHero: Partial<Record<HeroId, [string, string]>>;
   weaponMastery: Record<string, WeaponMasteryEntry>;
@@ -221,6 +223,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     bestEndlessWave: 0,
     endlessRecords: [],
     qualityMode: 'high',
+    targetFps: 120,
     codex: {
       weapons: ['katana', 'crossbow'],
       enemies: [],
@@ -333,6 +336,10 @@ export class ProgressStore {
         : [];
 
       const qualityMode: QualityMode = parsed.qualityMode === 'eco' ? 'eco' : 'high';
+      const targetFps: TargetFps =
+        parsed.targetFps === 60 || parsed.targetFps === 90 || parsed.targetFps === 120
+          ? parsed.targetFps
+          : 120;
       const codex: CodexDiscoveryState = {
         weapons: Array.isArray(parsed.codex?.weapons)
           ? Array.from(new Set(['katana', 'crossbow', ...parsed.codex.weapons]))
@@ -382,6 +389,7 @@ export class ProgressStore {
         bestEndlessWave: Math.max(0, Number(parsed.bestEndlessWave) || 0),
         endlessRecords,
         qualityMode,
+        targetFps,
         codex,
         customLoadoutByHero,
         weaponMastery,
@@ -569,6 +577,15 @@ export class ProgressStore {
 
   public setQualityMode(mode: QualityMode): void {
     this.data.qualityMode = mode;
+    this.save();
+  }
+
+  public getTargetFps(): TargetFps {
+    return this.data.targetFps === 60 || this.data.targetFps === 90 ? this.data.targetFps : 120;
+  }
+
+  public setTargetFps(fps: TargetFps): void {
+    this.data.targetFps = fps;
     this.save();
   }
 
