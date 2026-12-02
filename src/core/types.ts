@@ -6,6 +6,7 @@ export type WeaponStyle = 'slash' | 'thrust' | 'ranged';
 export type WeaponTier = 1 | 2 | 3 | 4;
 export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
+export type ElementType = 'fire' | 'ice' | 'thunder';
 export type ProjectileShape = 'orb' | 'bolt' | 'chakram' | 'beam' | 'wave';
 
 export interface SynergyTierInfo {
@@ -162,6 +163,12 @@ export interface WeaponDef {
   chainTargets?: number;
   /** 近战挥砍弧度（rad） */
   swingArc?: number;
+  /** 武器附带元素属性（火/冰/雷，用于触发超载/融化/超导反应） */
+  element?: ElementType;
+  /** 3 阶紫色质变词条说明 */
+  evolutionT3?: string;
+  /** 4 阶金色终极质变词条说明 */
+  evolutionT4?: string;
   description: string;
 }
 
@@ -231,6 +238,8 @@ export type EnemyKind =
   | 'lantern'
   | 'turret'
   | 'splitter'
+  | 'assassin'
+  | 'frost_archer'
   | 'boss'
   | 'boss_samurai'
   | 'boss_fox'
@@ -315,6 +324,17 @@ export interface EnemyEntity {
   isBoss: boolean;
   isElite?: boolean;
   slowTimer?: number;
+  burnTimer?: number;
+  burnDps?: number;
+  burnTickAccum?: number;
+  shockTimer?: number;
+  stunTimer?: number;
+  shatterTimer?: number;
+  bossPhase?: 1 | 2;
+  phaseTransitionTimer?: number;
+  cloakAlpha?: number;
+  blinkTargetX?: number;
+  blinkTargetY?: number;
   killedBySkill?: boolean;
   lastHitWeaponDefId?: string;
 }
@@ -324,6 +344,10 @@ export interface ProjectileEntity {
   fromEnemy: boolean;
   sourceWeaponUid?: number;
   sourceWeaponDefId?: string;
+  tier?: WeaponTier;
+  element?: ElementType;
+  splitsOnHit?: boolean;
+  chillsPlayer?: boolean;
   x: number;
   y: number;
   prevX: number;

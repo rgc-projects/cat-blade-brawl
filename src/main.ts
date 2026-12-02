@@ -1,6 +1,6 @@
 import './styles.css';
 
-import { ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPON_LIST, WEAPONS } from '@core/catalog';
+import { ELEMENT_META, ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPON_LIST, WEAPONS } from '@core/catalog';
 import { BLESSINGS, CHAPTER_LIST, CHAPTERS } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
@@ -464,7 +464,8 @@ function syncHud(): void {
   const boss = engine.getActiveBoss();
   bossBar.classList.toggle('hidden', !boss);
   if (boss) {
-    bossNameEl.textContent = ENEMIES[boss.kind].name;
+    bossNameEl.textContent =
+      boss.bossPhase === 2 ? `${ENEMIES[boss.kind].name} · ★二阶段狂暴` : ENEMIES[boss.kind].name;
     bossHpEl.textContent = `${Math.max(0, Math.ceil(boss.hp))}/${boss.maxHp}`;
     bossFillEl.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
   }
@@ -967,16 +968,20 @@ function renderLobbyOverlay(): void {
             const bonusDmg = (m.level - 1) * 6;
             const bonusCrit = (m.level - 1) * 2;
             const tier: WeaponTier = isMax ? 2 : 1;
+            const elemBadge = w.element
+              ? `<span style="font-size:10px;padding:1px 5px;border-radius:3px;margin-left:5px;color:${ELEMENT_META[w.element].color};background:${ELEMENT_META[w.element].bg};border:1px solid ${ELEMENT_META[w.element].color}44;">${ELEMENT_META[w.element].short}·${ELEMENT_META[w.element].label}</span>`
+              : '';
+            const evoHint = w.evolutionT3 ? ` · 3阶质变：${w.evolutionT3}` : '';
             return `
               <div class="loadout-card ${isEquipped ? 'equipped' : ''} ${unlocked ? '' : 'locked'}">
                 <div class="loadout-card-top">
                   <canvas data-weapon-thumb="${w.id}" data-weapon-tier="${tier}" data-w="74" data-h="46"></canvas>
                   <div class="loadout-card-meta">
-                    <div class="loadout-card-name" style="color:${unlocked ? w.color : '#64748b'}">${w.name}</div>
-                    <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练度 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL}`}</div>
+                    <div class="loadout-card-name" style="color:${unlocked ? w.color : '#64748b'}">${w.name}${elemBadge}</div>
+                    <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL} · 击败 ${m.kills}/${nextKillTarget}`}</div>
                   </div>
                 </div>
-                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}% · 累计击败 ${m.kills}` : `${w.description}（击败 ${m.kills}/${nextKillTarget} 自动升阶）`) : '局内黑市获得过即可带出装备'}</div>
+                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}% · 击败 ${m.kills}${evoHint}` : `${w.description}${evoHint}`) : '局内黑市获得过即可带出装备'}</div>
                 <div class="loadout-card-actions">
                   ${
                     unlocked
@@ -1036,7 +1041,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.1</span>
+          <span class="brand-code">CYBER BLADE // V1.2</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -1380,12 +1385,24 @@ function renderShopOverlay(): void {
         const effDmg = Math.round(def.baseDamage * tm.dmgMult * engine.stats.damageMult);
         const effCd = (def.cooldownSec * tm.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
 
-        const tagsHtml = def.tags
-          .map(
-            (t) =>
-              `<span class="tag-pill" style="color:${SYNERGIES[t].color};border-color:${SYNERGIES[t].color}44">${getSynergyIconSvg(t, 11)} ${SYNERGIES[t].name}</span>`,
-          )
-          .join('');
+        const elemPill = def.element
+          ? `<span class="tag-pill" style="color:${ELEMENT_META[def.element].color};border-color:${ELEMENT_META[def.element].color}55;background:${ELEMENT_META[def.element].bg}">${ELEMENT_META[def.element].short}·${ELEMENT_META[def.element].label}</span>`
+          : '';
+        const tagsHtml =
+          def.tags
+            .map(
+              (t) =>
+                `<span class="tag-pill" style="color:${SYNERGIES[t].color};border-color:${SYNERGIES[t].color}44">${getSynergyIconSvg(t, 11)} ${SYNERGIES[t].name}</span>`,
+            )
+            .join('') + elemPill;
+
+        const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
+        const evoLine =
+          targetTier >= 4 && def.evolutionT4
+            ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
+            : targetTier >= 3 && def.evolutionT3
+              ? `<div style="font-size:10.5px;color:#d8b4fe;font-weight:800;">✦ 三阶质变：${def.evolutionT3}</div>`
+              : '';
 
         const slotsFull = engine.weapons.length >= MAX_WEAPONS && !willMerge;
         const buyLabel = slotsFull
@@ -1408,6 +1425,7 @@ function renderShopOverlay(): void {
                 <span class="shop-card-tier">${tm.label}</span>
               </div>
               <div class="shop-card-tags">${tagsHtml}</div>
+              ${evoLine}
               <div class="shop-card-compact-stat">
                 <span>伤害 <strong>${effDmg}</strong></span>
                 <span>间隔 <strong>${effCd.toFixed(2)}s</strong></span>

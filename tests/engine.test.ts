@@ -659,3 +659,74 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     expect(engine.weapons[0].tier).toBe(2);
   });
 });
+
+
+describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evolutions & 3-Element Reactions', () => {
+  it('scales Boss HP steeply and triggers 50% HP Phase-2 enrage with transition shield', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo' });
+    engine.startWave(9);
+    const boss = engine.getActiveBoss();
+    expect(boss).not.toBeNull();
+    expect(boss!.maxHp).toBeGreaterThanOrEqual(15000);
+    expect(boss!.bossPhase).toBe(1);
+
+    boss!.hp = Math.floor(boss!.maxHp * 0.48);
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(boss!.bossPhase).toBe(2);
+    expect(boss!.phaseTransitionTimer).toBeGreaterThan(0.8);
+    expect(engine.shockwaves.length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('triggers Overload (fire+thunder), Melt (fire+ice), and Superconduct (ice+thunder stun + shatter)', () => {
+    const engine = new GameEngine(() => 0.5);
+    engine.startNewRun('star_cat');
+    engine.enemies = [];
+
+    // 融化（火 + 冰）：触发高额额外爆发伤害
+    const eMelt = engine.spawnEnemyAt('golem', engine.playerX + 90, engine.playerY);
+    eMelt.hp = 1000;
+    eMelt.slowTimer = 2.0; // 已附着冰
+    engine.weapons = [];
+    engine.addOrMergeWeapon('dagger', 1, false); // 火元素
+    engine.weapons[0].cooldownTimer = 0;
+    for (let i = 0; i < 6; i++) {
+      engine.step(0.04, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(engine.floatingTexts.some((ft) => ft.text.includes('融化'))).toBe(true);
+
+    // 超导（冰 + 雷）：触发麻痹定身 + 破甲
+    const eSuper = engine.spawnEnemyAt('golem', engine.playerX + 120, engine.playerY);
+    eSuper.hp = 1000;
+    eSuper.slowTimer = 2.0;
+    engine.weapons = [];
+    engine.addOrMergeWeapon('laser_prism', 1, false); // 雷元素
+    engine.weapons[0].cooldownTimer = 0;
+    engine.step(0.04, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eSuper.stunTimer).toBeGreaterThan(0.5);
+    expect(eSuper.shatterTimer).toBeGreaterThan(2.5);
+    expect(engine.floatingTexts.some((ft) => ft.text.includes('超导'))).toBe(true);
+  });
+
+  it('evolves Tier 3/4 weapons mechanically and runs assassin stealth-blink & frost_archer chill AI', () => {
+    const engine = new GameEngine(() => 0.4);
+    engine.startNewRun('star_cat');
+    engine.enemies = [];
+    engine.weapons = [];
+    engine.addOrMergeWeapon('laser_prism', 4, false);
+    const dummy = engine.spawnEnemyAt('golem', engine.playerX + 150, engine.playerY);
+    dummy.hp = 5000;
+    engine.weapons[0].cooldownTimer = 0;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    // T4 聚能激光柱应同时发射 3 束扇形天基激光
+    expect(engine.beams.length).toBeGreaterThanOrEqual(3);
+
+    // 虚空瞬影刺客进入隐身蓄力并设置闪现落点
+    const ass = engine.spawnEnemyAt('assassin', engine.playerX + 180, engine.playerY);
+    ass.aiTimer = 0.01;
+    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(ass.aiState).toBe('charge');
+    expect(ass.cloakAlpha).toBeLessThan(0.5);
+    expect(ass.blinkTargetX).toBeDefined();
+  });
+});

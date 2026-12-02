@@ -724,6 +724,12 @@ export class RigRenderer {
       case 'splitter':
         this.drawDataSplitter(ctx, e, r, bodyCol, t);
         break;
+      case 'assassin':
+        this.drawShadowAssassin(ctx, e, r, bodyCol, t);
+        break;
+      case 'frost_archer':
+        this.drawFrostArcher(ctx, e, r, bodyCol, t);
+        break;
       case 'boss_fox':
         this.drawNineTailBoss(ctx, e, r, bodyCol, t);
         break;
@@ -737,6 +743,36 @@ export class RigRenderer {
     }
 
     ctx.restore();
+
+    // 虚空瞬影刺客闪现红线预警 + 落点十字靶标
+    if (e.kind === 'assassin' && e.aiState === 'charge' && e.blinkTargetX !== undefined && e.blinkTargetY !== undefined) {
+      const tx = e.blinkTargetX - e.x;
+      const ty = e.blinkTargetY - e.y;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath();
+      ctx.arc(tx, ty, 14, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Boss 二阶段狂暴红金光环 & 转场护盾
+    if (e.isBoss && e.bossPhase === 2) {
+      ctx.save();
+      ctx.strokeStyle = e.phaseTransitionTimer && e.phaseTransitionTimer > 0 ? '#fde047' : 'rgba(244, 63, 94, 0.72)';
+      ctx.lineWidth = e.phaseTransitionTimer && e.phaseTransitionTimer > 0 ? 4.5 : 2.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, r + 10 + Math.sin(t * 10) * 3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // 金冠精英头顶悬浮小金冠
     if (e.isElite) {
@@ -762,8 +798,25 @@ export class RigRenderer {
       const by = -r - (e.isBoss ? 22 : 12);
       ctx.fillStyle = 'rgba(9, 13, 26, 0.85)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
-      ctx.fillStyle = e.isBoss ? '#f43f5e' : pct > 0.5 ? '#34d399' : '#fbbf24';
+      ctx.fillStyle = e.isBoss ? (e.bossPhase === 2 ? '#fb923c' : '#f43f5e') : pct > 0.5 ? '#34d399' : '#fbbf24';
       ctx.fillRect(-bw / 2, by, bw * pct, bh);
+    }
+
+    // 元素附着状态指示点（火/冰/雷/超导破甲）
+    const pips: string[] = [];
+    if (e.burnTimer && e.burnTimer > 0) pips.push('#fb923c');
+    if (e.slowTimer && e.slowTimer > 0) pips.push('#38bdf8');
+    if (e.shockTimer && e.shockTimer > 0) pips.push('#fde047');
+    if (e.shatterTimer && e.shatterTimer > 0) pips.push('#c084fc');
+    if (pips.length > 0) {
+      const py = -r - (e.isBoss ? 30 : 18);
+      const startX = -((pips.length - 1) * 7) / 2;
+      for (let idx = 0; idx < pips.length; idx++) {
+        ctx.fillStyle = pips[idx];
+        ctx.beginPath();
+        ctx.arc(startX + idx * 7, py, 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -1222,6 +1275,58 @@ export class RigRenderer {
     ctx.beginPath();
     ctx.arc(0, 0, 4.2, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  /** 虚空瞬影刺客（隐身蓄力→闪现侧翼突袭） */
+  private drawShadowAssassin(ctx: CanvasRenderingContext2D, e: EnemyEntity, r: number, col: string, t: number): void {
+    ctx.globalAlpha = e.cloakAlpha ?? 1;
+    ctx.translate(0, Math.sin(t * 9 + e.id) * 2.5);
+    // 暗影披风三角轮廓
+    ctx.fillStyle = '#1e1b4b';
+    ctx.beginPath();
+    ctx.moveTo(0, -r - 2);
+    ctx.lineTo(r * 0.95, r * 0.85);
+    ctx.lineTo(0, r * 0.45);
+    ctx.lineTo(-r * 0.95, r * 0.85);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 猩红双目 + 暗影短刃
+    ctx.fillStyle = '#f43f5e';
+    ctx.fillRect(1, -6, 3.5, 2.4);
+    ctx.fillRect(6, -6, 3.5, 2.4);
+    ctx.strokeStyle = '#fda4af';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(6, 2);
+    ctx.lineTo(18, -4);
+    ctx.stroke();
+  }
+
+  /** 霜缚游侠（中距风筝走位 + 寒冰减速双矢） */
+  private drawFrostArcher(ctx: CanvasRenderingContext2D, e: EnemyEntity, r: number, col: string, t: number): void {
+    ctx.translate(0, Math.sin(t * 6 + e.id) * 2);
+    // 冰晶兜帽与躯干
+    ctx.fillStyle = '#0f172a';
+    ctx.beginPath();
+    ctx.arc(0, -4, r * 0.72, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    // 冰蓝亮眼
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(4, -5, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    // 手持寒霜光弓
+    ctx.strokeStyle = e.aiState === 'charge' ? '#ffffff' : '#67e8f9';
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(8, 0, 10, -1.1, 1.1);
+    ctx.stroke();
   }
 
   /** 第二章 Boss：九尾炎魔狐 */
