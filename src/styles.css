@@ -1990,6 +1990,67 @@ body {
   justify-content: center;
 }
 
+.pause-modal {
+  width: min(560px, 94%);
+}
+
+.pause-tabs {
+  display: inline-flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pause-tab-btn {
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+  white-space: nowrap;
+}
+
+.pause-settings-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pause-footer-row {
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 4px;
+}
+
+.pause-confirm-box {
+  background: linear-gradient(145deg, rgba(69, 10, 26, 0.72), rgba(15, 23, 42, 0.94));
+  border: 1.5px solid rgba(244, 63, 94, 0.58);
+  border-radius: 8px;
+  padding: 16px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pause-confirm-title {
+  font-size: 17px;
+  font-weight: 900;
+  color: #fecdd3;
+}
+
+.pause-confirm-desc {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #cbd5e1;
+}
+
+.btn-danger {
+  background: linear-gradient(135deg, #be123c, #e11d48);
+  border: 1px solid rgba(253, 164, 175, 0.55);
+  color: #ffffff;
+  box-shadow: 0 4px 16px rgba(225, 29, 72, 0.35);
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.1);
+}
+
 .health-notice {
   font-size: 11px;
   color: #64748b;

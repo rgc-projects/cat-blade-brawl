@@ -215,6 +215,7 @@ let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
 let questSubTab: QuestSubTab = 'daily';
 let settingsOpen = false;
+let pauseView: 'dps' | 'settings' | 'confirm_quit' = 'dps';
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
 let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
@@ -255,10 +256,14 @@ function syncMusicMode(): void {
   if (engine.phase === 'combat') {
     if (engine.paused) {
       sound.setMusicMode('silent');
-    } else if (engine.getActiveBoss() !== null) {
-      sound.setMusicMode('boss');
     } else {
-      sound.setMusicMode('combat');
+      const boss = engine.getActiveBoss();
+      if (boss !== null) {
+        sound.setBossPhase(boss.bossPhase ?? 1);
+        sound.setMusicMode('boss');
+      } else {
+        sound.setMusicMode('combat');
+      }
     }
   } else {
     sound.setMusicMode('menu');
@@ -283,6 +288,7 @@ window.addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Escape' && !e.repeat && engine.phase === 'combat') {
     e.preventDefault();
+    pauseView = 'dps';
     engine.togglePause();
     joystick.reset();
     syncMusicMode();
@@ -347,6 +353,7 @@ muteBtn.addEventListener('click', () => {
 
 pauseBtn.addEventListener('click', () => {
   if (engine.phase !== 'combat') return;
+  pauseView = 'dps';
   engine.togglePause();
   joystick.reset();
   syncMusicMode();
@@ -567,6 +574,7 @@ function syncHud(): void {
     bossBar.classList.toggle('hidden', !showBoss);
   }
   if (boss) {
+    sound.setBossPhase(boss.bossPhase ?? 1);
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
         ? ' · 🛡护盾塔(60%减伤)'
@@ -1586,7 +1594,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.17</span>
+          <span class="brand-code">CYBER BLADE // V1.18</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2676,8 +2684,16 @@ function renderBlessingOverlay(): void {
   });
 }
 
-// ===== 4. 暂停 DPS 面板 =====
+// ===== 4. 暂停面板（实时 DPS + 局内快捷设置 + 放弃返回大厅二次确认） =====
 function renderPauseOverlay(): void {
+  const snap = progressStore.getSnapshot();
+  const bgmPct = Math.round(sound.getBgmVolume() * 100);
+  const sfxPct = Math.round(sound.getSfxVolume() * 100);
+  const waveNum = engine.waveIndex + 1;
+  const waveLabel = engine.endlessMode
+    ? `∞ 无尽第 ${waveNum} 层`
+    : `第 ${waveNum}/${engine.getTotalWavesInChapter()} 波`;
+
   const dpsList = engine.getDamageBreakdown();
   const activeSyns = engine.getSynergyStates().filter((s) => s.count > 0);
   const synHtml =
@@ -2693,51 +2709,211 @@ function renderPauseOverlay(): void {
           .join('')
       : `<span style="font-size:12px;color:#64748b;">暂未激活羁绊</span>`;
 
-  const dpsRowsHtml = dpsList
-    .map(
-      (d) => `
-      <div class="dps-row">
-        <div class="dps-meta">
-          <span style="color:${d.color}">${d.label}</span>
-          <span style="font-family:var(--font-mono)">${d.damage} (${Math.round(d.share * 100)}%)</span>
-        </div>
-        <div class="dps-track">
-          <div class="dps-fill" style="width:${Math.max(4, Math.round(d.share * 100))}%;background:${d.color}"></div>
+  const dpsRowsHtml =
+    dpsList.length > 0
+      ? dpsList
+          .map(
+            (d) => `
+          <div class="dps-row">
+            <div class="dps-meta">
+              <span style="color:${d.color}">${d.label}</span>
+              <span style="font-family:var(--font-mono)">${d.damage} (${Math.round(d.share * 100)}%)</span>
+            </div>
+            <div class="dps-track">
+              <div class="dps-fill" style="width:${Math.max(4, Math.round(d.share * 100))}%;background:${d.color}"></div>
+            </div>
+          </div>
+        `,
+          )
+          .join('')
+      : `<div style="font-size:12px;color:#64748b;text-align:center;padding:12px 0;">尚无伤害记录，继续作战即可查看实时输出占比</div>`;
+
+  const pauseSettingsHtml = `
+    <div class="pause-settings-list">
+      <div class="setting-row">
+        <span>画面渲染清晰度</span>
+        <button id="btn-pause-quality" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
+          ${snap.qualityMode === 'eco' ? '省电流畅 (1×)' : '高清画质 (1080P)'}
+        </button>
+      </div>
+      <div class="setting-row">
+        <span>帧率上限（最高 120 帧）</span>
+        <div class="fps-seg-group" role="group" aria-label="帧率上限">
+          ${([60, 90, 120] as const)
+            .map(
+              (fps) =>
+                `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-pause-fps="${fps}">${fps}帧</button>`,
+            )
+            .join('')}
         </div>
       </div>
-    `,
-    )
-    .join('');
-
-  overlayRoot.innerHTML = `
-    <div class="modal-card">
-      <div class="modal-header">
-        <div>
-          <div class="brand-title" style="font-size:22px;">战斗暂停</div>
-          <div class="brand-code">${engine.getActiveHero().name} · ${engine.getActiveSkin().name} · 最高连击 ${engine.maxCombo}</div>
+      <div class="setting-row">
+        <span>战斗伤害数字飘字</span>
+        <button id="btn-pause-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+          ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
+        </button>
+      </div>
+      <div class="setting-row">
+        <span>镜头震动与重武器后坐</span>
+        <button id="btn-pause-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+          ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+        </button>
+      </div>
+      <div class="setting-row">
+        <span>实时帧率与实体监控角标</span>
+        <button id="btn-pause-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+          ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
+        </button>
+      </div>
+      <div class="setting-row">
+        <span>背景音乐（<strong id="val-pause-bgm">${bgmPct}%</strong>）</span>
+        <div class="vol-control">
+          <input id="slider-pause-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
+          <button id="btn-pause-bgm" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px;" type="button">
+            ${sound.isBgmEnabled() ? '开启' : '关闭'}
+          </button>
         </div>
-        <div style="display:flex;gap:6px;flex-wrap:wrap;">${synHtml}</div>
       </div>
-
-      <div class="dps-list">
-        <div class="side-section-title" style="margin-bottom:2px;">DAMAGE CONTRIBUTION // 实时伤害贡献</div>
-        ${dpsRowsHtml}
-      </div>
-
-      <div class="btn-row" style="justify-content:flex-end;">
-        <button id="btn-pause-lobby" class="btn btn-ghost">${ICONS.home(14)} 返回大厅</button>
-        <button id="btn-resume" class="btn btn-primary">${ICONS.play(13)} 继续突围 [Esc]</button>
+      <div class="setting-row">
+        <span>游戏音效（<strong id="val-pause-sfx">${sfxPct}%</strong>）</span>
+        <div class="vol-control">
+          <input id="slider-pause-sfx" class="vol-slider" type="range" min="0" max="100" step="5" value="${sfxPct}" />
+          <button id="btn-pause-sfx" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px;" type="button">
+            ${sound.isMuted() ? '静音' : '开启'}
+          </button>
+        </div>
       </div>
     </div>
   `;
 
+  const confirmQuitHtml = `
+    <div class="pause-confirm-box">
+      <div class="pause-confirm-title">确定放弃本局返回大厅？</div>
+      <div class="pause-confirm-desc">
+        当前进度为 <strong style="color:#f8fafc;">${CHAPTERS[engine.chapterId].name} · ${waveLabel}</strong>（已击败 <strong style="color:#fde047;">${engine.totalKills}</strong> 只妖灵）。<br/>
+        放弃后本局战斗将直接结束，无法继续当前波次；已累计击败会自动结算对应星尘与武器熟练度。
+      </div>
+      <div class="btn-row" style="justify-content:flex-end;margin-top:6px;">
+        <button id="btn-cancel-quit" class="btn btn-primary" type="button">取消，继续战斗</button>
+        <button id="btn-confirm-quit" class="btn btn-danger" type="button">${ICONS.home(13)} 确认放弃返回大厅</button>
+      </div>
+    </div>
+  `;
+
+  const bodyHtml =
+    pauseView === 'confirm_quit'
+      ? confirmQuitHtml
+      : pauseView === 'settings'
+        ? pauseSettingsHtml
+        : `
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">${synHtml}</div>
+          <div class="dps-list">
+            <div class="side-section-title" style="margin-bottom:2px;">DAMAGE CONTRIBUTION // 实时伤害贡献</div>
+            ${dpsRowsHtml}
+          </div>
+        `;
+
+  overlayRoot.innerHTML = `
+    <div class="modal-card pause-modal">
+      <div class="modal-header">
+        <div>
+          <div class="brand-title" style="font-size:21px;">战斗暂停</div>
+          <div class="brand-code">${engine.getActiveHero().name} · ${waveLabel} · 最高连击 ${engine.maxCombo}</div>
+        </div>
+        ${
+          pauseView === 'confirm_quit'
+            ? ''
+            : `
+          <div class="pause-tabs">
+            <button id="btn-pause-tab-dps" class="btn ${pauseView === 'dps' ? 'btn-cyan' : 'btn-ghost'} pause-tab-btn" type="button">伤害统计</button>
+            <button id="btn-pause-tab-settings" class="btn ${pauseView === 'settings' ? 'btn-cyan' : 'btn-ghost'} pause-tab-btn" type="button">${ICONS.settings(12)} 设置</button>
+          </div>
+        `
+        }
+      </div>
+
+      ${bodyHtml}
+
+      ${
+        pauseView === 'confirm_quit'
+          ? ''
+          : `
+        <div class="btn-row pause-footer-row">
+          <button id="btn-pause-lobby" class="btn btn-ghost" type="button">${ICONS.home(14)} 放弃返回大厅</button>
+          <button id="btn-resume" class="btn btn-primary" type="button">${ICONS.play(13)} 继续突围 [Esc]</button>
+        </div>
+      `
+      }
+    </div>
+  `;
+
+  document.getElementById('btn-pause-tab-dps')?.addEventListener('click', () => {
+    sound.playUiClick();
+    pauseView = 'dps';
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-tab-settings')?.addEventListener('click', () => {
+    sound.playUiClick();
+    pauseView = 'settings';
+    renderPauseOverlay();
+  });
+
   document.getElementById('btn-resume')?.addEventListener('click', () => {
+    sound.playUiClick();
+    pauseView = 'dps';
     engine.togglePause(false);
     syncMusicMode();
     renderOverlay();
   });
 
   document.getElementById('btn-pause-lobby')?.addEventListener('click', () => {
+    sound.playUiClick();
+    pauseView = 'confirm_quit';
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-cancel-quit')?.addEventListener('click', () => {
+    sound.playUiClick();
+    pauseView = 'dps';
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-confirm-quit')?.addEventListener('click', () => {
+    sound.playUiClick();
+    // 结算本局尚未入账的增量击败与星尘，避免玩家中途放弃白打
+    let settledDust = 0;
+    const deltaKills = Math.max(0, engine.totalKills - recordedKills);
+    if (deltaKills > 0 || engine.waveIndex > 0) {
+      const deltaWeaponKills: Record<string, number> = {};
+      for (const [wid, count] of Object.entries(engine.weaponKillsThisRun)) {
+        const delta = Math.max(0, count - (recordedWeaponKills[wid] ?? 0));
+        if (delta > 0) deltaWeaponKills[wid] = delta;
+      }
+      const res = progressStore.recordRunResult(
+        deltaKills,
+        engine.waveIndex + 1,
+        false,
+        engine.maxCombo,
+        {
+          chapterId: engine.chapterId,
+          endless: engine.endlessMode,
+          heroName: engine.getActiveHero().name,
+          weaponKills: deltaWeaponKills,
+          weaponMaxTier: engine.weaponMaxTierThisRun,
+          incremental: recordedRunCounted,
+          stardustAlreadyAwarded: recordedStardust,
+          totalRunKillsForStardust: engine.totalKills,
+        },
+      );
+      settledDust = res.stardustEarned;
+      recordedRunCounted = true;
+      recordedKills = engine.totalKills;
+      recordedStardust += settledDust;
+      recordedWeaponKills = { ...engine.weaponKillsThisRun };
+    }
+
+    pauseView = 'dps';
     engine.paused = false;
     engine.phase = 'menu';
     lastPhase = 'menu';
@@ -2747,6 +2923,97 @@ function renderPauseOverlay(): void {
     syncMusicMode();
     renderOverlay();
     syncHud();
+    showToast(settledDust > 0 ? `已放弃本局并返回大厅 · 结算 +${settledDust} 星尘` : '已放弃本局并返回大厅');
+  });
+
+  // 局内暂停设置即时生效
+  document.getElementById('btn-pause-quality')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
+    applyQualityMode(next);
+    showToast(next === 'eco' ? '已切换至省电流畅 (1× 渲染)' : '已切换至高清画质 (1080P 像素预算)');
+    renderPauseOverlay();
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pause-fps]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const val = Number(btn.dataset.pauseFps);
+      const next: TargetFps = val === 60 ? 60 : val === 90 ? 90 : 120;
+      sound.playUiClick();
+      progressStore.setTargetFps(next);
+      targetFps = next;
+      nextFrameAt = performance.now();
+      showToast(`帧率上限已锁定为 ${next} FPS`);
+      renderPauseOverlay();
+    });
+  });
+
+  document.getElementById('btn-pause-dmg-num')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getShowDamageNumbers();
+    progressStore.setShowDamageNumbers(next);
+    engine.showDamageNumbers = next;
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-shake')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getScreenShakeEnabled();
+    progressStore.setScreenShakeEnabled(next);
+    engine.screenShakeEnabled = next;
+    if (!next) {
+      engine.shakeTrauma = 0;
+      engine.shakeTime = 0;
+      engine.shakeMagnitude = 0;
+      engine.camKickX = 0;
+      engine.camKickY = 0;
+    }
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-perf')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getShowPerfOverlay();
+    progressStore.setShowPerfOverlay(next);
+    showPerfOverlay = next;
+    perfPillEl.classList.toggle('hidden', !next || engine.phase !== 'combat');
+    renderPauseOverlay();
+  });
+
+  document.getElementById('slider-pause-bgm')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const label = document.getElementById('val-pause-bgm');
+    if (label) label.textContent = `${val}%`;
+    const bgmVol = val / 100;
+    sound.setVolumes(bgmVol, sound.getSfxVolume());
+    progressStore.setAudioVolumes(bgmVol, sound.getSfxVolume());
+  });
+
+  document.getElementById('slider-pause-sfx')?.addEventListener('input', (ev) => {
+    const val = Number((ev.target as HTMLInputElement).value);
+    const label = document.getElementById('val-pause-sfx');
+    if (label) label.textContent = `${val}%`;
+    const sfxVol = val / 100;
+    sound.setVolumes(sound.getBgmVolume(), sfxVol);
+    progressStore.setAudioVolumes(sound.getBgmVolume(), sfxVol);
+  });
+
+  document.getElementById('slider-pause-sfx')?.addEventListener('change', () => {
+    sound.playUiClick();
+  });
+
+  document.getElementById('btn-pause-bgm')?.addEventListener('click', () => {
+    sound.playUiClick();
+    sound.toggleBgm();
+    syncTopHudButtons();
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-sfx')?.addEventListener('click', () => {
+    sound.toggleMute();
+    if (!sound.isMuted()) sound.playUiClick();
+    syncTopHudButtons();
+    renderPauseOverlay();
   });
 }
 
