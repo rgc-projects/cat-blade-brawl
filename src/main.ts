@@ -878,6 +878,63 @@ function renderLobbyOverlay(): void {
             `;
           }).join('');
 
+  // 手机竖屏专属：1) 角色脚下 3 枚紧凑小图标皮肤快捷条  2) 清晰标题「选择英雄」+ 3 英雄预览 + 展开全部按钮
+  const mobInlineSkinsHtml = `
+    <div class="mob-inline-skins">
+      ${skins
+        .map((skin) => {
+          const sUnlocked = progressStore.isSkinUnlocked(skin.id);
+          const sInfo = progressStore.getSkinUnlockInfo(skin.id);
+          const isSel = skin.id === inspectedSkinId;
+          return `
+            <button class="mob-mini-skin ${isSel ? 'selected' : ''} ${sUnlocked ? '' : 'locked'}" type="button" data-select-skin="${skin.id}">
+              <canvas class="mob-mini-skin-ico" data-portrait-hero="${skin.heroId}" data-portrait-skin="${skin.id}" data-portrait-scale="0.56" data-w="36" data-h="32"></canvas>
+              <span class="mob-mini-skin-meta">
+                <span class="mob-mini-skin-name">${skin.name}</span>
+                <span class="mob-mini-skin-state" style="color:${sUnlocked ? (isSel ? '#fde047' : '#34d399') : '#fbbf24'}">${sUnlocked ? (isSel ? '已穿戴' : '涂装') : sInfo.statusText}</span>
+              </span>
+            </button>
+          `;
+        })
+        .join('')}
+    </div>
+  `;
+
+  // 保证当前选中的英雄一定出现在前 3 个预览位里，第 4 格固定为「展开全部」
+  const previewHeroes = (() => {
+    const firstThree = HERO_LIST.slice(0, 3);
+    if (firstThree.some((h) => h.id === inspectedHeroId)) return firstThree;
+    return [HERO_LIST[0], HERO_LIST[1], HEROES[inspectedHeroId]];
+  })();
+  const hiddenHeroCount = Math.max(0, HERO_LIST.length - previewHeroes.length);
+  const mobHeroPoolHtml = `
+    <div class="mob-hero-pool-box">
+      <div class="mob-hero-pool-head">
+        <span class="mob-hero-pool-title">选择英雄</span>
+        <button id="btn-open-hero-drawer-head" class="mob-hero-pool-more" type="button">全部 ${HERO_LIST.length} 位 ›</button>
+      </div>
+      <div class="mob-hero-pool-row">
+        ${previewHeroes
+          .map((hero) => {
+            const unlocked = progressStore.isHeroUnlocked(hero.id);
+            const isSel = hero.id === inspectedHeroId;
+            return `
+              <button class="mob-hero-tile ${isSel ? 'selected' : ''} ${unlocked ? '' : 'locked'}" type="button" data-select-hero="${hero.id}">
+                <canvas class="mob-hero-tile-ico" data-portrait-hero="${hero.id}" data-portrait-skin="${hero.defaultSkinId}" data-portrait-scale="0.72" data-w="48" data-h="44"></canvas>
+                <span class="mob-hero-tile-name">${hero.name}</span>
+                ${!unlocked ? `<span class="roster-lock-dot">${ICONS.lock(9)}</span>` : ''}
+              </button>
+            `;
+          })
+          .join('')}
+        <button id="btn-open-hero-drawer" class="mob-hero-tile mob-hero-expand-tile" type="button">
+          <span class="mob-expand-plus">+${hiddenHeroCount}</span>
+          <span class="mob-hero-tile-name">更多英雄</span>
+        </button>
+      </div>
+    </div>
+  `;
+
   const mainContentHtml =
     lobbyTab === 'heroes'
       ? `
@@ -903,6 +960,8 @@ function renderLobbyOverlay(): void {
               ${renderFlankSlot(1)}
             </div>
 
+            ${mobInlineSkinsHtml}
+
             <div class="skill-spotlight">
               <div class="skill-spot-head">
                 <span>${ICONS.tagThunder(13)} 主动技 · ${activeHero.skill.name}</span>
@@ -911,16 +970,7 @@ function renderLobbyOverlay(): void {
               <div class="skill-spot-desc">${activeHero.skill.description}</div>
             </div>
 
-            <div class="mob-showcase-actions">
-              <button id="btn-open-hero-drawer" class="mob-quick-btn" type="button">
-                <span class="mob-quick-tag">切换英雄</span>
-                <strong class="mob-quick-val">${activeHero.name} (${HERO_LIST.length}) ▾</strong>
-              </button>
-              <button id="btn-open-skin-drawer" class="mob-quick-btn" type="button">
-                <span class="mob-quick-tag">切换涂装</span>
-                <strong class="mob-quick-val" style="color:${activeSkin.palette.skillPrimary}">${activeSkin.name} (${skins.length}) ▾</strong>
-              </button>
-            </div>
+            ${mobHeroPoolHtml}
 
             <div class="skin-rail-wrap">
               <div class="mob-section-label">皮肤涂装</div>
@@ -1271,6 +1321,12 @@ function renderLobbyOverlay(): void {
   document.getElementById('btn-mob-ch-next')?.addEventListener('click', () => stepMobileChapter(1));
 
   document.getElementById('btn-open-hero-drawer')?.addEventListener('click', () => {
+    sound.playUiClick();
+    mobileDrawer = 'heroes';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-hero-drawer-head')?.addEventListener('click', () => {
     sound.playUiClick();
     mobileDrawer = 'heroes';
     renderLobbyOverlay();
