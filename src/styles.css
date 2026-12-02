@@ -687,15 +687,15 @@ body {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 400px 1fr;
-  gap: 18px;
+  grid-template-columns: 428px 1fr;
+  gap: 16px;
 }
 
 .hero-showcase {
   background: linear-gradient(160deg, rgba(16, 25, 50, 0.92), rgba(9, 13, 28, 0.96));
   border: 1px solid rgba(56, 189, 248, 0.34);
   clip-path: var(--cut-md);
-  padding: 16px 18px;
+  padding: 14px 14px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -3349,14 +3349,15 @@ body {
 }
 
 .showcase-canvas {
-  width: 184px;
-  max-width: 100%;
-  height: 204px;
+  width: 100%;
+  max-width: 184px;
+  height: auto !important;
+  aspect-ratio: 188 / 210;
   display: block;
 }
 
 .flank-weapon-slot {
-  flex: 0 0 94px;
+  flex: 0 0 88px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -3675,5 +3676,112 @@ body {
   .skin-swatch-state {
     font-size: 9px !important;
     line-height: 1.1;
+  }
+}
+
+
+/* =========================================================
+   手机横屏专属：角色置顶、双武器槽并排居下、皮肤改色卡胶囊（绝不挤压或遮挡角色）
+   ========================================================= */
+@media (max-height: 560px) and (orientation: landscape) {
+  .lobby-stage {
+    grid-template-columns: 274px 1fr;
+    gap: 10px;
+  }
+
+  .hero-showcase {
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .showcase-pedestal {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto auto;
+    gap: 5px;
+    padding: 5px 6px;
+    min-height: 0;
+    align-items: center;
+  }
+
+  .showcase-hero-stage {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+
+  .showcase-canvas {
+    width: 82px !important;
+    max-width: 82px !important;
+    height: auto !important;
+    aspect-ratio: 188 / 210;
+  }
+
+  .flank-weapon-slot {
+    grid-row: 2;
+    flex: none;
+    width: 100%;
+    padding: 3px 5px;
+    gap: 1px;
+  }
+
+  .flank-slot-canvas {
+    width: 40px;
+    height: 26px;
+  }
+
+  .flank-slot-name {
+    font-size: 9.5px;
+  }
+
+  .flank-slot-lv {
+    font-size: 8px;
+    padding: 0 4px;
+  }
+
+  .flank-slot-swap {
+    display: none;
+  }
+
+  .skill-spotlight {
+    padding: 5px 8px;
+  }
+
+  .skin-swatch {
+    flex-direction: row !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 5px !important;
+    padding: 4px 6px !important;
+    border-radius: 999px !important;
+    clip-path: none !important;
+  }
+
+  .skin-swatch-canvas {
+    display: none !important;
+  }
+
+  .skin-color-dot {
+    display: block;
+    flex: 0 0 12px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    border: 1.5px solid rgba(255, 255, 255, 0.55);
+  }
+
+  .skin-swatch-text {
+    align-items: flex-start;
+    overflow: hidden;
+  }
+
+  .skin-swatch-name {
+    font-size: 9.5px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .skin-swatch-state {
+    font-size: 8.5px !important;
   }
 }
