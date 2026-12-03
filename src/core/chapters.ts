@@ -246,10 +246,10 @@ export const BLESSINGS: BlessingDef[] = [
 ];
 
 /**
- * V1.21 无尽模式「三段式」难度曲线（借鉴《土豆兄弟》/《雨中冒险2》分阶段无尽设计）
- * - Phase 1（1~15 层 · 构筑成型期）：平滑递增，六神装可爽快击杀第 15 层 Boss（告别 117 万血砖墙！）
- * - Phase 2（16~30 层 · 超限突破期）：中速指数爬坡，需依靠武器超限锻造（神话+N）与无尽乘法圣遗物对冲
- * - Phase 3（31+ 层 · 深渊极限冲榜期）：硬核指数墙，检验极限构筑与走位操作，拉开排行榜差距
+ * V1.22 无尽模式「无尽因子」三段式曲线（对标《土豆兄弟》先线性爬坡、中后期加速、深渊自然终结）
+ * - Phase 1（1~15 层 · 构筑检验期）：纯线性无尽因子，第 15 层猫神 ~18 万血，六神装爽快决战
+ * - Phase 2（16~30 层 · 超限突破期）：温和中速加速，考验武器超限与「经济→血量→伤害」循环及相位护盾
+ * - Phase 3（31+ 层 · 深渊冲榜期）：开启二次指数加速，拉开排行榜差距
  */
 export function getEndlessScaling(
   waveIndex: number,
@@ -257,22 +257,16 @@ export function getEndlessScaling(
 ): { hpMult: number; dmgMult: number; phase: 1 | 2 | 3; phaseLabel: string } {
   const w = Math.max(0, waveIndex);
   const b = Math.max(0, bossKills);
-  const p1 = Math.min(w, 14);
-  const p2 = Math.max(0, Math.min(w, 29) - 14);
-  const p3 = Math.max(0, w - 29);
 
-  const hpMult =
-    Math.pow(1.055, p1) *
-    Math.pow(1.1, p2) *
-    Math.pow(1.15, p3) *
-    Math.pow(1.14, Math.min(b, 4)) *
-    Math.pow(1.24, Math.max(0, b - 4));
+  const linearHp = 1 + w * 0.08 + b * 0.18;
+  const midAccel = w > 14 ? Math.pow(1.065, Math.min(w, 29) - 14) : 1;
+  const abyssAccel = w > 29 ? Math.pow(1.13, w - 29) * Math.pow(1.16, Math.max(0, b - 5)) : 1;
+  const hpMult = linearHp * midAccel * abyssAccel;
 
-  const dmgMult =
-    Math.pow(1.032, p1) *
-    Math.pow(1.048, p2) *
-    Math.pow(1.07, p3) *
-    Math.pow(1.08, b);
+  const linearDmg = 1 + w * 0.045 + b * 0.1;
+  const midDmgAccel = w > 14 ? Math.pow(1.04, Math.min(w, 29) - 14) : 1;
+  const abyssDmgAccel = w > 29 ? Math.pow(1.07, w - 29) : 1;
+  const dmgMult = linearDmg * midDmgAccel * abyssDmgAccel;
 
   const phase: 1 | 2 | 3 = w < 15 ? 1 : w < 30 ? 2 : 3;
   const phaseLabel = phase === 1 ? '构筑检验期' : phase === 2 ? '超限突破期' : '深渊冲榜期';
@@ -280,47 +274,47 @@ export function getEndlessScaling(
 }
 
 /**
- * V1.21 无尽专属「首领超限圣遗物」（击败无尽 Boss 必出，全部支持无限叠加与独立乘区成长，解决六神装后无成长空间的痛点）
+ * V1.22 无尽专属 5 大经典「首领圣遗物」（全部对标《土豆兄弟》与《雨中冒险 2》成熟机制，无连乘爆炸、无百分比白嫖扣血）
  */
 export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
   {
-    id: 'endless_void_reaper',
-    name: '虚空斩首',
-    tag: '无尽·破血',
-    color: '#fb7185',
-    description: '攻击首领/精英每 0.25s 额外斩落目标当前生命 1.6%（可叠加），暴击率 +8%',
-    effects: { bossPercentHpDmg: 0.016, critPct: 0.08 },
+    id: 'endless_phase_shield',
+    name: '相位护盾',
+    tag: '无尽·免伤盾',
+    color: '#38bdf8',
+    description: '每波开局获得 1 层相位护盾，完全抵挡 1 次受击伤害（可叠加多层，每波自动充能）',
+    effects: { phaseShieldStacks: 1 },
   },
   {
-    id: 'endless_supernova',
-    name: '超新星核心',
-    tag: '无尽·独立乘区',
+    id: 'endless_gold_bastion',
+    name: '黄金壁垒',
+    tag: '无尽·经济转血',
     color: '#fbbf24',
-    description: '最终总伤害 ×1.25（独立乘算，无限叠加），暴击伤害 +25%',
-    effects: { finalDamageMult: 1.25, critDamageBonus: 0.25 },
+    description: '生命上限 +15；每持有 30 枚未花费金币，动态提供 +1 最大生命（可叠加）',
+    effects: { maxHp: 15, goldToHpRate: 1 },
   },
   {
-    id: 'endless_tyrant',
-    name: '星尘暴君',
-    tag: '无尽·无限成长',
+    id: 'endless_blood_core',
+    name: '血铸星核',
+    tag: '无尽·生命转伤',
+    color: '#fb7185',
+    description: '生命上限 +20；将自身最大生命的 10% 转化为全武器基础伤害加成（可叠加，与黄金壁垒强联动）',
+    effects: { maxHp: 20, hpToDamageRatio: 0.1 },
+  },
+  {
+    id: 'endless_armor_pierce',
+    name: '穿甲重击',
+    tag: '无尽·首领特攻',
     color: '#c084fc',
-    description: '本局每累计击败 100 名妖灵，最终伤害永久 +5%、生命上限 +4（立即按当前击杀生效，可叠加）',
-    effects: { killSnowballPct: 0.05 },
-  },
-  {
-    id: 'endless_resonance',
-    name: '过载共振',
-    tag: '无尽·连击乘区',
-    color: '#22d3ee',
-    description: '每 10 层连击提供 +3% 最终伤害（上限 +45%，可叠加），主动技冷却 -14%',
-    effects: { comboDamageCapPct: 0.45, skillCdPct: 0.14 },
+    description: '对首领与精英造成伤害 +20%（基于自身面板，可叠加），全武器暴击率 +6%',
+    effects: { bossDamagePct: 0.2, critPct: 0.06 },
   },
   {
     id: 'endless_blood_oath',
     name: '无尽狂契',
     tag: '无尽·高危爆发',
     color: '#f43f5e',
-    description: '最终总伤害 ×1.35（独立乘算），全武器攻速 +16%，但受到伤害 +15%',
-    effects: { finalDamageMult: 1.35, attackSpeedPct: 0.16, damageTakenPct: 0.15 },
+    description: '全武器伤害 +25%，全武器攻速 +12%，但受到伤害 +15%',
+    effects: { damagePct: 0.25, attackSpeedPct: 0.12, damageTakenPct: 0.15 },
   },
 ];

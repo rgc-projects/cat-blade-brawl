@@ -184,7 +184,7 @@ export interface EquippedWeapon {
   uid: number;
   defId: string;
   tier: WeaponTier;
-  /** V1.21 满 4 阶后的无限超限锻造等级（0=普通，1+=神话+1/+2...，每级提供独立 ×1.18 伤害 + 攻速/暴击成长） */
+  /** V1.22 满 4 阶后的温和线性超限锻造等级（0=普通，1+=神话+1/+2...，借鉴 Limit Break：每级线性 +10% 武器基伤） */
   overclockLevel: number;
   cooldownTimer: number;
   /** 当前武器世界坐标（环身挂载点） */
@@ -286,12 +286,11 @@ export interface BlessingDef {
     burnOnCrit?: boolean;
     healOnSkill?: number;
     healOnGold?: boolean;
-    /** V1.21 无尽首领乘法圣遗物词条 */
-    finalDamageMult?: number;
-    critDamageBonus?: number;
-    bossPercentHpDmg?: number;
-    killSnowballPct?: number;
-    comboDamageCapPct?: number;
+    /** V1.22 经典无尽首领圣遗物词条（借鉴《土豆兄弟》缓步动物/衬垫/土豆发射器 & 《雨中冒险2》穿甲弹） */
+    phaseShieldStacks?: number;
+    goldToHpRate?: number;
+    hpToDamageRatio?: number;
+    bossDamagePct?: number;
     damageTakenPct?: number;
   };
 }
@@ -370,8 +369,6 @@ export interface EnemyEntity {
   lastHitWeaponDefId?: string;
   /** 单体元素反应内置冷却（ICD，0.55s 防高频多弹道无限连环融化/超载核爆） */
   elementReactionCd?: number;
-  /** V1.21 虚空斩首百分比破血内置冷却（0.25s，保证慢速重武与高频散弹/激光收益公平） */
-  percentShredCd?: number;
 }
 
 export interface RotatingLaserEntity {
@@ -564,11 +561,10 @@ export interface PlayerStats {
   burnOnCrit: boolean;
   healOnSkill: number;
   healOnGold: boolean;
-  /** V1.21 无尽独立乘区与无限成长属性 */
-  finalDamageMult: number;
-  critDamageBonus: number;
-  bossPercentHpDmg: number;
-  killSnowballPct: number;
-  comboDamageCapPct: number;
+  /** V1.22 经典无尽构筑属性（无连乘爆炸，无百分比扣血） */
+  phaseShieldMax: number;
+  goldToHpRate: number;
+  hpToDamageRatio: number;
+  bossDamagePct: number;
   damageTakenMult: number;
 }

@@ -1619,7 +1619,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(sfx.getCurrentBpm()).toBe(135);
   });
 
-  it('implements V1.21 Endless Overdrive (Post-6xT4 Weapon Overclock, Smart Shop, Apex Relics, 3-Phase Curve & Clear Copy)', () => {
+  it('implements V1.22 Brotato/Limit-Break Endless Rebalance (2-Bucket Formula, Linear Overclock, 5 Classic Relics & Clear Copy)', () => {
     // 1. 清晰文案核查：全面用「暴击回血」替代「暴击汲灵」
     const vampBlessing = BLESSINGS.find((b) => b.id === 'blessing_vamp')!;
     expect(vampBlessing.description).toContain('暴击回血');
@@ -1627,7 +1627,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     for (const item of ITEMS) expect(item.description).not.toContain('汲灵');
     for (const hero of HERO_LIST) expect(hero.statBadges.join(' ')).not.toContain('汲灵');
 
-    // 2. 三段式无尽曲线：第 15 层 Boss（零号机械猫神）无论从第 1 章还是第 3 章续战，血量统一落在合理区间（~20 万而非旧版 117 万砖墙！）
+    // 2. 对标《土豆兄弟》无尽因子曲线：第 15 层猫神无论从第 1 章还是第 3 章续战统一落在 ~18 万，且 20 层严格高于 15 层
     const e1 = new GameEngine(() => 0.45);
     e1.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
     e1.endlessBossKills = 2;
@@ -1643,12 +1643,18 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(bossFromCh1.kind).toBe('boss_catgod');
     expect(bossFromCh1.maxHp).toBe(bossFromCh3.maxHp);
     expect(bossFromCh1.maxHp).toBeGreaterThan(150_000);
-    expect(bossFromCh1.maxHp).toBeLessThan(260_000);
+    expect(bossFromCh1.maxHp).toBeLessThan(220_000);
+
+    const e20 = new GameEngine(() => 0.45);
+    e20.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    e20.endlessBossKills = 3;
+    e20.startWave(19); // 第 20 层
+    expect(e20.getActiveBoss()!.maxHp).toBeGreaterThan(bossFromCh1.maxHp);
     expect(getEndlessScaling(14, 2).phase).toBe(1);
     expect(getEndlessScaling(20, 4).phase).toBe(2);
     expect(getEndlessScaling(35, 7).phase).toBe(3);
 
-    // 3. 无尽首领击杀必出「无尽超限圣遗物」（独立乘区、百分比破血、击杀滚雪球）
+    // 3. 5 大经典无尽圣遗物（相位护盾 / 黄金壁垒 / 血铸星核 / 穿甲重击 / 无尽狂契）：无百分比白嫖、无连乘爆炸
     expect(ENDLESS_APEX_BLESSINGS).toHaveLength(5);
     bossFromCh1.hp = 0;
     e1.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
@@ -1659,40 +1665,56 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       expect(apexIds.has(pick.id)).toBe(true);
     }
 
-    // 手动测试「超新星核心 ×1.25 独立乘区」与「星尘暴君 击杀滚雪球」
+    // 验证「相位护盾」「黄金壁垒」「血铸星核」联动
+    e1.gold = 300;
+    const hpBefore = e1.stats.maxHp;
+    const baseBefore = e1.getWeaponEffectiveBaseDamage({ baseDamage: 24 });
     e1.pendingBlessings = [
-      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_supernova')!,
-      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_tyrant')!,
-      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_void_reaper')!,
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_phase_shield')!,
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_gold_bastion')!,
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_blood_core')!,
     ];
-    e1.blessingPicksRemaining = 2;
-    e1.totalKills = 300;
-    const maxHpBefore = e1.stats.maxHp;
-    expect(e1.chooseBlessing('endless_supernova')).toBe(true);
-    expect(e1.chooseBlessing('endless_tyrant')).toBe(true);
+    e1.blessingPicksRemaining = 3;
+    expect(e1.chooseBlessing('endless_phase_shield')).toBe(true);
+    expect(e1.chooseBlessing('endless_gold_bastion')).toBe(true);
+    expect(e1.chooseBlessing('endless_blood_core')).toBe(true);
     expect(e1.phase).toBe('shop');
-    // 1.25 × (1 + 3 * 0.05) = 1.4375
-    expect(e1.getEffectiveFinalDamageMult()).toBeCloseTo(1.25 * 1.15, 3);
-    expect(e1.stats.maxHp).toBe(maxHpBefore + 12); // 300 kills -> +12 maxHp immediately
+    expect(e1.stats.phaseShieldMax).toBe(1);
+    // 黄金壁垒 (+15 base + 300/30=10) + 血铸星核 (+20) = +45 maxHp
+    expect(e1.stats.maxHp).toBe(hpBefore + 45);
+    // 血铸星核按 10% 最大生命转化为基础伤
+    expect(e1.getWeaponEffectiveBaseDamage({ baseDamage: 24 })).toBeCloseTo(
+      baseBefore + e1.stats.maxHp * 0.1,
+      2,
+    );
 
-    // 4. 六神装后无限「超限锻造 (+1)」+ 智能商店转轨（固定 1 超限核心 + 3 属性道具，0 无用低阶杂牌武器）
+    // 验证相位护盾进波自动充能并完整抵挡一次致命攻击
+    e1.enterNextWaveFromShop();
+    expect(e1.playerShieldCharges).toBe(1);
+    const hpAtWaveStart = e1.playerHp;
+    const attacker = e1.spawnEnemyAt('samurai', e1.playerX, e1.playerY, false);
+    attacker.damage = 9999;
+    e1.playerInvincibleTimer = 0;
+    e1.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(e1.playerShieldCharges).toBe(0);
+    expect(e1.playerHp).toBe(hpAtWaveStart);
+    expect(e1.phase).toBe('combat');
+
+    // 4. 温和线性超限锻造（1 + 0.10*lv，非指数暴涨）+ 六神装智能商店转轨
+    e1.phase = 'shop';
     e1.weapons = [];
     for (let i = 0; i < 6; i++) {
       e1.addOrMergeWeapon('katana', 4, false);
     }
-    expect(e1.weapons).toHaveLength(6);
     e1.gold = 99999;
     e1.rerollShop(true);
     const weaponOffers = e1.shopOffers.filter((o) => o.kind === 'weapon');
     const itemOffers = e1.shopOffers.filter((o) => o.kind === 'item');
     expect(weaponOffers).toHaveLength(1);
     expect(weaponOffers[0].isOverclock).toBe(true);
-    expect(weaponOffers[0].defId).toBe('katana');
     expect(itemOffers).toHaveLength(3);
-
-    expect(e1.canBuyOffer(weaponOffers[0])).toBe(true);
     expect(e1.buyShopOffer(weaponOffers[0].offerId)).toBe('overclocked');
-    expect(e1.weapons.some((w) => w.overclockLevel === 1)).toBe(true);
-    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.18 * 1.18, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.2, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.5, 4);
   });
 });

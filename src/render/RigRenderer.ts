@@ -1073,6 +1073,27 @@ export class RigRenderer {
       this.drawEquippedWeapon(ctx, w, skin);
     }
 
+    // V1.22 相位护盾环与环绕护盾晶核（每层显示一颗环绕青色光球）
+    if (engine.playerShieldCharges > 0) {
+      const shieldR = 30;
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.58)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -14, shieldR, 0, Math.PI * 2);
+      ctx.stroke();
+
+      const pips = Math.min(6, engine.playerShieldCharges);
+      for (let pi = 0; pi < pips; pi++) {
+        const ang = t * 2.4 + (pi / pips) * Math.PI * 2;
+        const px = Math.cos(ang) * shieldR;
+        const py = -14 + Math.sin(ang) * shieldR;
+        ctx.fillStyle = '#e0f2fe';
+        ctx.beginPath();
+        ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
   }
 

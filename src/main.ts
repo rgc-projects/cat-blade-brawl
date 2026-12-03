@@ -524,7 +524,10 @@ function syncHud(): void {
   }
   if (!showHud) return;
 
-  const hpStr = `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
+  const hpStr =
+    engine.playerShieldCharges > 0
+      ? `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp} · 🛡×${engine.playerShieldCharges}`
+      : `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
   if (hudCache.hpStr !== hpStr) {
     hudCache.hpStr = hpStr;
     hpText.textContent = hpStr;
@@ -1681,7 +1684,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.21</span>
+          <span class="brand-code">CYBER BLADE // V1.22</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2280,7 +2283,11 @@ function renderShopOverlay(): void {
         const nextOcLv = matchingT4 ? matchingT4.overclockLevel + 1 : 1;
         const ocBonus = willOverclock ? engine.getWeaponOverclockBonuses({ overclockLevel: nextOcLv }) : null;
         const effDmg = Math.round(
-          def.baseDamage * tm.dmgMult * (ocBonus?.dmgMult ?? 1) * mastery.dmgMult * engine.getEffectiveTotalDamageMult(),
+          engine.getWeaponEffectiveBaseDamage(def) *
+            tm.dmgMult *
+            (ocBonus?.dmgMult ?? 1) *
+            mastery.dmgMult *
+            engine.getEffectiveTotalDamageMult(),
         );
         const effCd =
           (def.cooldownSec * tm.cdMult * (ocBonus?.cdMult ?? 1)) /
@@ -2303,7 +2310,7 @@ function renderShopOverlay(): void {
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
         const evoLine = willOverclock
-          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：独立伤 ×1.18 · 攻速 +4% · 暴击 +2.5%</div>`
+          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：武器基伤 +10% · 攻速 +3% · 暴击 +1.5%</div>`
           : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
@@ -2426,7 +2433,11 @@ function renderShopOverlay(): void {
         const masteryLv = progressStore.getWeaponMastery(sel.defId).level;
         const sellPrice = getWeaponSellPrice(sel.defId, sel.tier);
         const effDmg = Math.round(
-          def.baseDamage * tm.dmgMult * oc.dmgMult * mastery.dmgMult * engine.getEffectiveTotalDamageMult(),
+          engine.getWeaponEffectiveBaseDamage(def) *
+            tm.dmgMult *
+            oc.dmgMult *
+            mastery.dmgMult *
+            engine.getEffectiveTotalDamageMult(),
         );
         const effCd =
           (def.cooldownSec * tm.cdMult * oc.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
@@ -2446,7 +2457,7 @@ function renderShopOverlay(): void {
             .join('') + elemPill;
         const evoNote =
           sel.tier >= 4 && def.evolutionT4
-            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${sel.overclockLevel > 0 ? ` · <span style="color:#67e8f9;">⚡ 超限 +${sel.overclockLevel}（独立 ×${oc.dmgMult.toFixed(2)} 伤）</span>` : ''}</div>`
+            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${sel.overclockLevel > 0 ? ` · <span style="color:#67e8f9;">⚡ 超限 +${sel.overclockLevel}（武器基伤 ×${oc.dmgMult.toFixed(2)}）</span>` : ''}</div>`
             : sel.tier >= 3 && def.evolutionT3
               ? `<div class="inspector-evo" style="color:#d8b4fe;">✦ 三阶质变已激活：${def.evolutionT3}${def.evolutionT4 ? `（升神阶：${def.evolutionT4}）` : ''}</div>`
               : `<div class="inspector-desc">${def.description}${def.evolutionT3 ? ` · <span style="color:#c4b5fd;">三阶质变：${def.evolutionT3}</span>` : ''}</div>`;
@@ -2717,7 +2728,7 @@ function renderShopOverlay(): void {
       const res = engine.buyShopOffer(offerId);
       if (res === 'overclocked' && offer) {
         const def = WEAPONS[offer.defId];
-        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」独立伤害 ×1.18！`);
+        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +10%！`);
       }
       renderShopOverlay();
     });
@@ -2811,7 +2822,7 @@ function renderBlessingOverlay(): void {
           }</div>
           <div class="brand-code">${
             isBossBlessing
-              ? `BOSS DEFEATED // 已击败「${engine.lastClearedBossName || '无尽首领'}」· ${endlessPhase?.phaseLabel ?? '无尽冲榜'} · 独立乘区可无限叠加（可选 ${engine.blessingPicksRemaining} 项）`
+              ? `BOSS DEFEATED // 已击败「${engine.lastClearedBossName || '无尽首领'}」· ${endlessPhase?.phaseLabel ?? '无尽冲榜'} · 经典无尽圣遗物（可选 ${engine.blessingPicksRemaining} 项）`
               : `ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项`
           }</div>
         </div>

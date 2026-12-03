@@ -139,6 +139,8 @@ export class GameEngine {
   public playerMoving = false;
   public playerInvincibleTimer = 0;
   public playerHurtFlash = 0;
+  /** V1.22 相位护盾当前剩余层数（每波自动充能至 stats.phaseShieldMax） */
+  public playerShieldCharges = 0;
   public playerBodyLean = 0;
   public playerDashTimer = 0;
   public playerSpeedBoostTimer = 0;
@@ -214,7 +216,7 @@ export class GameEngine {
   private secondEliteSpawnedThisWave = false;
   private frameVfxBolts = 0;
   private frameVfxWaves = 0;
-  private killSnowballHpGranted = 0;
+  private goldBastionHpApplied = 0;
 
   constructor(private readonly rng: () => number = Math.random) {}
 
@@ -236,16 +238,15 @@ export class GameEngine {
       burnOnCrit: false,
       healOnSkill: 0,
       healOnGold: false,
-      finalDamageMult: 1,
-      critDamageBonus: 0,
-      bossPercentHpDmg: 0,
-      killSnowballPct: 0,
-      comboDamageCapPct: 0,
+      phaseShieldMax: 0,
+      goldToHpRate: 0,
+      hpToDamageRatio: 0,
+      bossDamagePct: 0,
       damageTakenMult: 1,
     };
   }
 
-  /** V1.21 满 4 阶武器无限超限锻造乘区（每 +1 级独立 ×1.18 伤害、-4% 攻速间隔、+2.5% 暴击） */
+  /** V1.22 满 4 阶武器温和线性超限锻造（对标《吸血鬼幸存者》Limit Break：每级线性 +10% 基伤、间隔至多提速 30%、暴击封顶 +25%） */
   public getWeaponOverclockBonuses(w: { overclockLevel?: number }): {
     dmgMult: number;
     cdMult: number;
@@ -253,31 +254,31 @@ export class GameEngine {
   } {
     const lv = Math.max(0, w.overclockLevel ?? 0);
     return {
-      dmgMult: Math.pow(1.18, lv),
-      cdMult: Math.pow(0.96, Math.min(12, lv)),
-      critBonus: lv * 0.025,
+      dmgMult: 1 + 0.1 * lv,
+      cdMult: 1 / (1 + 0.03 * Math.min(10, lv)),
+      critBonus: Math.min(0.25, lv * 0.015),
     };
   }
 
-  /** V1.21 独立终伤乘区（超新星/狂契 × 击杀滚雪球 × 连击共振） */
-  public getEffectiveFinalDamageMult(): number {
-    const killTiers = Math.floor(this.totalKills / 100);
-    const killMult = 1 + killTiers * this.stats.killSnowballPct;
-    const comboBonus =
-      this.stats.comboDamageCapPct > 0
-        ? Math.min(this.stats.comboDamageCapPct, Math.floor(this.comboCount / 10) * 0.03)
-        : 0;
-    return this.stats.finalDamageMult * killMult * (1 + comboBonus);
+  /** V1.22 「血铸星核」：将自身最大生命按比例转化为武器基础伤害（按武器基伤归一化，防止散弹/高频激光破格） */
+  public getHpToBaseDamageBonus(baseDamage: number): number {
+    if (this.stats.hpToDamageRatio <= 0) return 0;
+    return this.stats.maxHp * this.stats.hpToDamageRatio * Math.min(1.2, baseDamage / 24);
   }
 
-  /** V1.21 总伤害倍率（加法伤害区 × 独立终伤乘区） */
+  /** V1.22 武器有效基础伤害（原基伤 + 血铸星核生命转化） */
+  public getWeaponEffectiveBaseDamage(def: { baseDamage: number }): number {
+    return def.baseDamage + this.getHpToBaseDamageBonus(def.baseDamage);
+  }
+
+  /** V1.22 干净两桶模型：统一走 stats.damageMult 加法桶，杜绝多独立乘区乱叠爆炸 */
   public getEffectiveTotalDamageMult(): number {
-    return this.stats.damageMult * this.getEffectiveFinalDamageMult();
+    return this.stats.damageMult;
   }
 
-  /** 暴击伤害倍率（基础 2.0× + 无尽圣遗物暴伤加成） */
+  /** 标准 2.0× 暴击倍率 */
   public getEffectiveCritDamageMult(): number {
-    return 2 + this.stats.critDamageBonus;
+    return 2;
   }
 
   /** 当前无尽模式所处阶段信息 */
@@ -285,16 +286,15 @@ export class GameEngine {
     return getEndlessScaling(this.waveIndex, this.endlessBossKills);
   }
 
-  private syncKillSnowballHp(): void {
-    if (this.stats.killSnowballPct <= 0) return;
-    const stacks = Math.max(1, Math.round(this.stats.killSnowballPct / 0.05));
-    const targetBonusHp = Math.floor(this.totalKills / 100) * 4 * stacks;
-    if (targetBonusHp > this.killSnowballHpGranted) {
-      const delta = targetBonusHp - this.killSnowballHpGranted;
-      this.killSnowballHpGranted = targetBonusHp;
-      this.stats.maxHp += delta;
-      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + delta);
-    }
+  /** V1.22 「黄金壁垒」：每持有 30 枚未花费金币动态提供 +1 最大生命（类似《土豆兄弟》衬垫） */
+  public syncGoldBastionHp(): void {
+    const targetBonus =
+      this.stats.goldToHpRate > 0 ? Math.floor(Math.max(0, this.gold) / 30) * this.stats.goldToHpRate : 0;
+    if (targetBonus === this.goldBastionHpApplied) return;
+    const delta = targetBonus - this.goldBastionHpApplied;
+    this.goldBastionHpApplied = targetBonus;
+    this.stats.maxHp = Math.max(40, this.stats.maxHp + delta);
+    this.playerHp = Math.max(1, Math.min(this.stats.maxHp, this.playerHp + Math.max(0, delta)));
   }
 
   public getSynergyStates(): ActiveSynergyState[] {
@@ -496,10 +496,13 @@ export class GameEngine {
     this.blessingReturnPhase = 'combat';
     this.blessingSource = 'elite';
     this.endlessBossKills = 0;
-    this.killSnowballHpGranted = 0;
+    this.goldBastionHpApplied = 0;
+    this.playerShieldCharges = 0;
     this.lastClearedBossName = '';
     this.bossEnraged = false;
     this.eliteEscapedLastWave = false;
+    this.syncGoldBastionHp();
+    this.playerShieldCharges = this.stats.phaseShieldMax;
     this.weapons = [];
     this.shopOffers = [];
     this.weaponKillsThisRun = {};
@@ -522,6 +525,7 @@ export class GameEngine {
     this.swarmRushBannerTimer = 0;
     this.shopFreeRerollsUsed = 0;
     this.shopFreeRerollsTotalUsed = 0;
+    this.syncGoldBastionHp();
     this.shopGoldRerollsUsed = 0;
     this.playerHp = this.stats.maxHp;
 
@@ -582,6 +586,8 @@ export class GameEngine {
     this.secondEliteSpawnedThisWave = false;
     this.bossEnraged = false;
     this.eliteEscapedLastWave = false;
+    this.syncGoldBastionHp();
+    this.playerShieldCharges = this.stats.phaseShieldMax;
 
     this.playerX = ARENA_W / 2;
     this.playerY = ARENA_H / 2;
@@ -719,6 +725,7 @@ export class GameEngine {
     this.endlessBossKills += 1;
     this.lastClearedBossName = CHAPTERS[this.chapterId].bossName;
     this.gold += Math.round((5 + Math.min(8, this.waveIndex)) * 0.55) + Math.round(this.stats.waveBonusGold * 0.65);
+    this.syncGoldBastionHp();
     this.shopGoldRerollsUsed = 0;
     this.shopRerollCost = this.getNextGoldRerollCost();
     this.shopFreeRerollsUsed = 0;
@@ -743,14 +750,16 @@ export class GameEngine {
     if (eff.burnOnCrit) this.stats.burnOnCrit = true;
     if (eff.healOnSkill) this.stats.healOnSkill += eff.healOnSkill;
     if (eff.healOnGold) this.stats.healOnGold = true;
-    if (eff.finalDamageMult) this.stats.finalDamageMult *= eff.finalDamageMult;
-    if (eff.critDamageBonus) this.stats.critDamageBonus += eff.critDamageBonus;
-    if (eff.bossPercentHpDmg) this.stats.bossPercentHpDmg += eff.bossPercentHpDmg;
-    if (eff.killSnowballPct) {
-      this.stats.killSnowballPct += eff.killSnowballPct;
-      this.syncKillSnowballHp();
+    if (eff.phaseShieldStacks) {
+      this.stats.phaseShieldMax += eff.phaseShieldStacks;
+      this.playerShieldCharges += eff.phaseShieldStacks;
     }
-    if (eff.comboDamageCapPct) this.stats.comboDamageCapPct += eff.comboDamageCapPct;
+    if (eff.goldToHpRate) {
+      this.stats.goldToHpRate += eff.goldToHpRate;
+      this.syncGoldBastionHp();
+    }
+    if (eff.hpToDamageRatio) this.stats.hpToDamageRatio += eff.hpToDamageRatio;
+    if (eff.bossDamagePct) this.stats.bossDamagePct += eff.bossDamagePct;
     if (eff.damageTakenPct) this.stats.damageTakenMult *= 1 + eff.damageTakenPct;
   }
 
@@ -837,6 +846,7 @@ export class GameEngine {
     const refund = getWeaponSellPrice(w.defId, w.tier);
     this.weapons.splice(idx, 1);
     this.gold += refund;
+    this.syncGoldBastionHp();
     this.onSound?.('gold');
     return refund;
   }
@@ -866,6 +876,7 @@ export class GameEngine {
     if (!offer || !this.canBuyOffer(offer)) return 'failed';
 
     this.gold -= offer.price;
+    this.syncGoldBastionHp();
     offer.sold = true;
 
     if (offer.kind === 'weapon') {
@@ -959,6 +970,7 @@ export class GameEngine {
       if (this.shopGoldRerollsUsed >= this.maxGoldRerollsPerWave) return false;
       if (this.gold < this.shopRerollCost) return false;
       this.gold -= this.shopRerollCost;
+      this.syncGoldBastionHp();
       this.shopGoldRerollsUsed += 1;
       this.shopRerollCost = this.getNextGoldRerollCost();
     }
@@ -2333,7 +2345,9 @@ export class GameEngine {
         const waveCount = Math.max(katanaWaves, blade6Wave);
         if (waveCount > 0) {
           const oc = this.getWeaponOverclockBonuses(w);
-          const waveDmg = Math.round(def.baseDamage * tierDmgMult * this.getEffectiveTotalDamageMult() * 0.72);
+          const waveDmg = Math.round(
+            this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * this.getEffectiveTotalDamageMult() * 0.72,
+          );
           const spd = 580;
           for (let k = 0; k < waveCount; k++) {
             const offset = waveCount === 2 ? (k === 0 ? -0.14 : 0.14) : 0;
@@ -2425,7 +2439,8 @@ export class GameEngine {
     const effectiveRange = bladeLv >= 4 ? def.range * 1.22 : def.range;
     const mastery = this.getWeaponMasteryBonuses(def.id);
     const oc = this.getWeaponOverclockBonuses(w);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult() * bladeDmgBonus;
+    const rawDmg =
+      this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult() * bladeDmgBonus;
     const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
 
     for (const e of this.enemies) {
@@ -2599,7 +2614,8 @@ export class GameEngine {
 
     const mastery = this.getWeaponMasteryBonuses(def.id);
     const oc = this.getWeaponOverclockBonuses(w);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const rawDmg =
+      this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
     const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
 
     const hitCounts = new Map<number, { enemy: EnemyEntity; hits: number }>();
@@ -2690,7 +2706,8 @@ export class GameEngine {
     const speed = def.projectileSpeed ?? 560;
     const mastery = this.getWeaponMasteryBonuses(def.id);
     const oc = this.getWeaponOverclockBonuses(w);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const rawDmg =
+      this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
     const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
     const extraPierce = this.stats.bonusPierce + (gunLv >= 2 ? 1 : 0) + tierExtraPierce;
 
@@ -2960,9 +2977,6 @@ export class GameEngine {
       if (e.shieldTimer && e.shieldTimer > 0) e.shieldTimer = Math.max(0, e.shieldTimer - dt);
       if (e.elementReactionCd && e.elementReactionCd > 0) {
         e.elementReactionCd = Math.max(0, e.elementReactionCd - dt);
-      }
-      if (e.percentShredCd && e.percentShredCd > 0) {
-        e.percentShredCd = Math.max(0, e.percentShredCd - dt);
       }
       if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) {
         e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
@@ -3904,24 +3918,15 @@ export class GameEngine {
     if (enemy.kind === 'boss_catgod' && this.hasActiveBossPylon()) mult *= 0.4;
     if (enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0) mult *= 0.15;
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
+    // V1.22 无尽「穿甲重击」：基于自身面板对首领与精英额外增伤（无百分比白嫖）
+    if ((enemy.isBoss || enemy.isElite) && this.stats.bossDamagePct > 0) {
+      mult *= 1 + this.stats.bossDamagePct;
+    }
 
     let finalDamage = Math.max(1, Math.round(damage * mult));
-    // V1.21 无尽「虚空斩首」：攻击首领/精英每 0.25s 额外斩落目标当前生命百分比真伤（不受护盾完全卡死，专治高血量 Boss 刮痧）
-    if (
-      (enemy.isBoss || enemy.isElite) &&
-      this.stats.bossPercentHpDmg > 0 &&
-      (enemy.percentShredCd ?? 0) <= 0 &&
-      !(enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0)
-    ) {
-      enemy.percentShredCd = 0.25;
-      const rawShred = Math.round(enemy.hp * this.stats.bossPercentHpDmg);
-      const maxShred = Math.max(25, Math.round(enemy.maxHp * 0.035));
-      finalDamage += Math.max(10, Math.min(rawShred, maxShred));
-    }
-    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5%（含破血圣遗物时 6%）最大生命，精英最多扣 7%
+    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5% 最大生命，精英最多扣 7%
     if (enemy.isBoss) {
-      const capFrac = this.stats.bossPercentHpDmg > 0 ? 0.06 : 0.045;
-      const cap = Math.max(14, Math.round(enemy.maxHp * capFrac));
+      const cap = Math.max(14, Math.round(enemy.maxHp * 0.045));
       finalDamage = Math.min(finalDamage, cap);
     } else if (enemy.isElite) {
       const cap = Math.max(14, Math.round(enemy.maxHp * 0.07));
@@ -4238,7 +4243,6 @@ export class GameEngine {
 
   private handleEnemyKilled(e: EnemyEntity): void {
     this.totalKills += 1;
-    this.syncKillSnowballHp();
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
@@ -4322,6 +4326,27 @@ export class GameEngine {
       return;
     }
 
+    // V1.22 相位护盾（借鉴《土豆兄弟》缓步动物）：完全抵挡 1 次伤害并触发短暂无敌
+    if (this.playerShieldCharges > 0) {
+      this.playerShieldCharges -= 1;
+      this.playerInvincibleTimer = 0.85;
+      this.emitRing(this.playerX, this.playerY, '#38bdf8', 78);
+      this.spawnBurstParticles(this.playerX, this.playerY, '#67e8f9', 10);
+      this.triggerShake(0.14, 4);
+      this.pushFloatingText({
+        x: this.playerX,
+        y: this.playerY - 30,
+        vy: -56,
+        text: '相位抵挡!',
+        color: '#67e8f9',
+        crit: true,
+        life: 0.72,
+        maxLife: 0.72,
+      });
+      this.onSound?.('merge');
+      return;
+    }
+
     const scaledRaw = Math.round(rawDamage * this.stats.damageTakenMult);
     const taken = Math.max(1, scaledRaw - this.stats.armor);
     this.playerHp = Math.max(0, this.playerHp - taken);
@@ -4365,6 +4390,7 @@ export class GameEngine {
       if (d < 22 || (pk.kind === 'chest' && d < 32)) {
         if (pk.kind === 'gold') {
           this.gold += pk.value;
+          this.syncGoldBastionHp();
           if (this.stats.healOnGold) {
             this.playerHp = Math.min(this.stats.maxHp, this.playerHp + 1);
           }
@@ -4426,6 +4452,7 @@ export class GameEngine {
       this.gold += 10 + Math.round(this.waveIndex * 1.5) + this.stats.waveBonusGold;
     }
 
+    this.syncGoldBastionHp();
     this.shopGoldRerollsUsed = 0;
     this.shopRerollCost = this.getNextGoldRerollCost();
     this.shopFreeRerollsUsed = 0;
