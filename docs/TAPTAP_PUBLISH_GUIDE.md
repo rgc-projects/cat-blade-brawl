@@ -1,6 +1,6 @@
-# 《猫刃突围》TapTap 小游戏打包与提审发布指南（V1.0）
+# 《猫刃突围》TapTap 小游戏打包与提审发布指南（V1.24）
 
-本项目采用 **纯 TypeScript 内核 (`src/core/`) × 平台适配层 (`src/platform/`) × 零外部图音包体 (< 55 KB gzip)** 架构，定位为 **纯 IAA（激励视频变现，无内购）轻度动作肉鸽**，免游戏版号即可按 TapTap 小游戏合规流程上架。
+本项目采用 **纯 TypeScript 内核 (`src/core/`) × 平台适配层 (`src/platform/`) × 零外部图音包体（H5 ZIP 约 118 KB，JS+CSS gzip 约 120 KB）** 架构，定位为 **纯 IAA（激励视频变现，无内购）轻度动作肉鸽**，免游戏版号即可按 TapTap 小游戏合规流程上架。
 
 ---
 
@@ -35,20 +35,26 @@
 npm run typecheck
 npm test
 
-# 2. 生成极轻生产包（输出至 dist/，整包 < 60 KB gzip）
+# 2. 生产构建（输出至 dist/，JS+CSS gzip 合计约 120 KB）
 npm run build
+
+# 3. 打包 TapTap H5 上传包（内部会先执行 build）
+npm run pack:h5
+# → releases/cat-blade-brawl-h5.zip（约 118 KB，结构：cat-blade-brawl/index.html + cat-blade-brawl/assets/*）
 ```
 
-### TapTap 小游戏 `game.json` 参考配置
+### TapTap 小游戏 `game.json` 参考配置（仅迁移到原生小游戏框架时需要，H5 ZIP 上传无需此文件）
 ```json
 {
-  "deviceOrientation": "landscape",
+  "deviceOrientation": "portrait",
   "showStatusBar": false,
   "networkTimeout": {
     "request": 10000
   }
 }
 ```
+> 游戏同时适配**手机竖屏（主验证分辨率 `390×844`）**与**横屏/桌面（`1280×800`）**，`main.ts` 会根据视口自动切换 `is-portrait / is-landscape` 布局；`deviceOrientation` 按目标发行方向选择即可。
+>
 > 若后续迁入 Cocos Creator 3.8+ + `tap-minigame-ts`，`src/core/` 目录下所有代码（战斗引擎、12 武器、5 羁绊、6 英雄 × 18 皮肤、3 章节 10 波、Boss AI、天赋与悬赏）均为 **100% 零 DOM 纯 TypeScript**，可直接整目录拷贝复用。
 
 ---
@@ -62,7 +68,7 @@ npm run build
 
 ## 五、提审前自检清单
 - [x] 设置面板内置国家标准**《健康游戏忠告》**文案（[`TapPlatform.ts`](../src/platform/TapPlatform.ts)）
-- [x] 支持**高特效 / 省电流畅（60fps）**画质切换与音/效独立静音
+- [x] 支持**高特效 / 省电流畅**画质切换、**60 / 90 / 120 帧上限**切换与音/效独立静音
 - [x] 移动端左手浮动虚拟摇杆 + 右手大招多指同按 + 刘海屏安全区适配
 - [x] 激励视频加载失败/取消播放时弹出友好 Toast 提示，不卡死游戏流程
 - [x] 零强制插屏广告、零开屏弹窗、零破坏平衡的付费属性
