@@ -502,7 +502,7 @@ export const ITEMS: ItemDef[] = [
     name: '绯月指环',
     icon: '💍',
     price: 25,
-    description: '暴击汲灵 +2，暴击率 +6%',
+    description: '暴击回血 +2，暴击率 +6%',
     effects: { lifesteal: 2, critPct: 0.06 },
   },
   {

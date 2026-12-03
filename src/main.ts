@@ -447,7 +447,7 @@ function formatItemDeltas(item: ItemDef): string {
   }
   if (eff.moveSpeedPct) rows.push({ label: '移动速度', text: `+${Math.round(eff.moveSpeedPct * 100)}%` });
   if (eff.critPct) rows.push({ label: '暴击率', text: `+${Math.round(eff.critPct * 100)}%` });
-  if (eff.lifesteal) rows.push({ label: '暴击汲灵', text: `+${eff.lifesteal}` });
+  if (eff.lifesteal) rows.push({ label: '暴击回血', text: `+${eff.lifesteal}` });
   if (eff.armor) rows.push({ label: '护甲减伤', text: `+${eff.armor}` });
   if (eff.dodgePct) rows.push({ label: '闪避率', text: `+${Math.round(eff.dodgePct * 100)}%` });
   if (eff.skillCdPct) rows.push({ label: '技能冷却', text: `-${Math.round(eff.skillCdPct * 100)}%` });
@@ -713,10 +713,11 @@ function renderWeaponsDock(): void {
       continue;
     }
     const tm = TIER_META[w.tier];
+    const tierBadge = w.overclockLevel > 0 ? `T4+${w.overclockLevel}` : `T${w.tier}`;
     slotsHtml.push(`
-      <div class="w-slot" style="border-color:${tm.color}">
+      <div class="w-slot" style="border-color:${w.overclockLevel > 0 ? '#22d3ee' : tm.color}">
         <canvas class="w-slot-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="46" data-h="36"></canvas>
-        <span class="w-slot-tier-dot" style="color:${tm.color}">T${w.tier}</span>
+        <span class="w-slot-tier-dot" style="color:${w.overclockLevel > 0 ? '#67e8f9' : tm.color}">${tierBadge}</span>
       </div>
     `);
   }
@@ -1680,7 +1681,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.20</span>
+          <span class="brand-code">CYBER BLADE // V1.21</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2270,11 +2271,23 @@ function renderShopOverlay(): void {
         const mastery = engine.getWeaponMasteryBonuses(def.id);
         const willMerge =
           tier < 4 && engine.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
-        const effDmg = Math.round(def.baseDamage * tm.dmgMult * mastery.dmgMult * engine.stats.damageMult);
-        const effCd = (def.cooldownSec * tm.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
+        const matchingT4 = engine.weapons
+          .filter((w) => w.defId === offer.defId && w.tier === 4)
+          .sort((a, b) => a.overclockLevel - b.overclockLevel)[0];
+        const willOverclock = Boolean(
+          !willMerge && matchingT4 && (offer.isOverclock || engine.weapons.length >= MAX_WEAPONS),
+        );
+        const nextOcLv = matchingT4 ? matchingT4.overclockLevel + 1 : 1;
+        const ocBonus = willOverclock ? engine.getWeaponOverclockBonuses({ overclockLevel: nextOcLv }) : null;
+        const effDmg = Math.round(
+          def.baseDamage * tm.dmgMult * (ocBonus?.dmgMult ?? 1) * mastery.dmgMult * engine.getEffectiveTotalDamageMult(),
+        );
+        const effCd =
+          (def.cooldownSec * tm.cdMult * (ocBonus?.cdMult ?? 1)) /
+          engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
         const effCrit = Math.min(
           100,
-          Math.round((def.critChance + mastery.critBonus + engine.getEffectiveCritBonus()) * 100),
+          Math.round((def.critChance + mastery.critBonus + (ocBonus?.critBonus ?? 0) + engine.getEffectiveCritBonus()) * 100),
         );
 
         const elemPill = def.element
@@ -2289,32 +2302,39 @@ function renderShopOverlay(): void {
             .join('') + elemPill;
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
-        const evoLine =
-          targetTier >= 4 && def.evolutionT4
+        const evoLine = willOverclock
+          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：独立伤 ×1.18 · 攻速 +4% · 暴击 +2.5%</div>`
+          : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
               ? `<div style="font-size:10.5px;color:#d8b4fe;font-weight:800;">✦ 三阶质变：${def.evolutionT3}</div>`
               : '';
 
-        const slotsFull = engine.weapons.length >= MAX_WEAPONS && !willMerge;
+        const slotsFull = engine.weapons.length >= MAX_WEAPONS && !willMerge && !willOverclock;
         const buyLabel = slotsFull
           ? '槽位已满 (先出售)'
           : engine.gold < offer.price
             ? `${ICONS.coin(14)} ${offer.price} 金币不足`
-            : `${ICONS.coin(14)} ${offer.price} ${willMerge ? '合成' : '购买'}`;
+            : `${ICONS.coin(14)} ${offer.price} ${willOverclock ? `⚡ 超限 +1` : willMerge ? '合成' : '购买'}`;
 
         return `
-          <div class="shop-card ${willMerge ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}" style="--card-accent:${tm.color}">
+          <div class="shop-card ${willMerge || willOverclock ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}" style="--card-accent:${willOverclock ? '#22d3ee' : tm.color}">
             <div class="shop-card-ribbon"></div>
             ${lockBtn}
             <div class="shop-card-art">
               <canvas class="shop-weapon-canvas" data-weapon-thumb="${def.id}" data-weapon-tier="${tier}" data-w="148" data-h="98"></canvas>
-              ${willMerge ? `<span class="merge-flag">自动合成 → ${TIER_META[(tier + 1) as 2 | 3 | 4].label}</span>` : ''}
+              ${
+                willOverclock
+                  ? `<span class="merge-flag overclock-flag">⚡ 超限锻造 → 神话+${nextOcLv}</span>`
+                  : willMerge
+                    ? `<span class="merge-flag">自动合成 → ${TIER_META[(tier + 1) as 2 | 3 | 4].label}</span>`
+                    : ''
+              }
             </div>
             <div class="shop-card-body">
-              <div class="shop-card-title" style="color:${tm.color}">
+              <div class="shop-card-title" style="color:${willOverclock ? '#67e8f9' : tm.color}">
                 <span>${def.name}</span>
-                <span class="shop-card-tier">${tm.label}</span>
+                <span class="shop-card-tier">${willOverclock ? `神话+${nextOcLv}` : tm.label}</span>
               </div>
               <div class="shop-card-tags">${tagsHtml}</div>
               ${evoLine}
@@ -2330,7 +2350,7 @@ function renderShopOverlay(): void {
               </div>
               <div class="shop-card-desc">${def.description}</div>
             </div>
-            <button class="shop-buy-btn ${willMerge ? 'merge-cta' : ''}" type="button" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
+            <button class="shop-buy-btn ${willOverclock ? 'overclock-cta' : willMerge ? 'merge-cta' : ''}" type="button" data-buy="${offer.offerId}" ${canBuy ? '' : 'disabled'}>
               ${buyLabel}
             </button>
           </div>
@@ -2377,11 +2397,13 @@ function renderShopOverlay(): void {
     }
     const def = WEAPONS[w.defId];
     const tm = TIER_META[w.tier];
+    const tierText = w.overclockLevel > 0 ? `${tm.label}+${w.overclockLevel}` : tm.label;
+    const badgeColor = w.overclockLevel > 0 ? '#67e8f9' : tm.color;
     const sellPrice = getWeaponSellPrice(w.defId, w.tier);
     const isPicked = selectedSellUid === w.uid;
     rackSlots.push(`
-      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : tm.color}" data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tm.label}」详细数值或出售">
-        <span class="rack-tier-badge" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
+      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : badgeColor}" data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tierText}」详细数值或出售">
+        <span class="rack-tier-badge" style="color:${badgeColor};border-color:${badgeColor}66;background:${badgeColor}22">${tierText}</span>
         <canvas class="rack-weapon-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="78" data-h="46"></canvas>
         <div class="rack-weapon-name" style="color:${tm.color}">${def.name}</div>
         ${
@@ -2398,14 +2420,19 @@ function renderShopOverlay(): void {
         const sel = selectedSellWeapon;
         const def = WEAPONS[sel.defId];
         const tm = TIER_META[sel.tier];
+        const oc = engine.getWeaponOverclockBonuses(sel);
+        const tierText = sel.overclockLevel > 0 ? `${tm.label}+${sel.overclockLevel}` : tm.label;
         const mastery = engine.getWeaponMasteryBonuses(sel.defId);
         const masteryLv = progressStore.getWeaponMastery(sel.defId).level;
         const sellPrice = getWeaponSellPrice(sel.defId, sel.tier);
-        const effDmg = Math.round(def.baseDamage * tm.dmgMult * mastery.dmgMult * engine.stats.damageMult);
-        const effCd = (def.cooldownSec * tm.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
+        const effDmg = Math.round(
+          def.baseDamage * tm.dmgMult * oc.dmgMult * mastery.dmgMult * engine.getEffectiveTotalDamageMult(),
+        );
+        const effCd =
+          (def.cooldownSec * tm.cdMult * oc.cdMult) / engine.getEffectiveAttackSpeedMult(def.style === 'ranged');
         const effCrit = Math.min(
           100,
-          Math.round((def.critChance + mastery.critBonus + engine.getEffectiveCritBonus()) * 100),
+          Math.round((def.critChance + mastery.critBonus + oc.critBonus + engine.getEffectiveCritBonus()) * 100),
         );
         const elemPill = def.element
           ? `<span class="tag-pill" style="color:${ELEMENT_META[def.element].color};border-color:${ELEMENT_META[def.element].color}55;background:${ELEMENT_META[def.element].bg}">${ELEMENT_META[def.element].short}·${ELEMENT_META[def.element].label}</span>`
@@ -2419,18 +2446,18 @@ function renderShopOverlay(): void {
             .join('') + elemPill;
         const evoNote =
           sel.tier >= 4 && def.evolutionT4
-            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${def.evolutionT3 ? ` · 三阶：${def.evolutionT3}` : ''}</div>`
+            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${sel.overclockLevel > 0 ? ` · <span style="color:#67e8f9;">⚡ 超限 +${sel.overclockLevel}（独立 ×${oc.dmgMult.toFixed(2)} 伤）</span>` : ''}</div>`
             : sel.tier >= 3 && def.evolutionT3
               ? `<div class="inspector-evo" style="color:#d8b4fe;">✦ 三阶质变已激活：${def.evolutionT3}${def.evolutionT4 ? `（升神阶：${def.evolutionT4}）` : ''}</div>`
               : `<div class="inspector-desc">${def.description}${def.evolutionT3 ? ` · <span style="color:#c4b5fd;">三阶质变：${def.evolutionT3}</span>` : ''}</div>`;
 
         return `
           <div class="inspector-modal-wrap" id="inspector-modal-backdrop">
-            <div class="weapon-inspector-card" style="--insp-accent:${tm.color}">
+            <div class="weapon-inspector-card" style="--insp-accent:${sel.overclockLevel > 0 ? '#22d3ee' : tm.color}">
               <div class="inspector-head">
                 <div class="inspector-title-group">
                   <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
-                  <span class="inspector-tier-pill" style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22">${tm.label}</span>
+                  <span class="inspector-tier-pill" style="color:${sel.overclockLevel > 0 ? '#67e8f9' : tm.color};border-color:${sel.overclockLevel > 0 ? '#22d3ee66' : `${tm.color}66`};background:${sel.overclockLevel > 0 ? '#22d3ee22' : `${tm.color}22`}">${tierText}</span>
                   ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
                   <div class="inspector-tags">${tagsHtml}</div>
                 </div>
@@ -2510,7 +2537,7 @@ function renderShopOverlay(): void {
           <div class="side-section-title" style="margin-top:6px;margin-bottom:2px;">TELEMETRY // 战力属性</div>
           <div class="stats-grid">
             <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
-            <div class="stat-cell"><span>伤害</span><strong>×${engine.stats.damageMult.toFixed(2)}</strong></div>
+            <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
             <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
             <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
             <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor}</strong></div>
@@ -2523,6 +2550,8 @@ function renderShopOverlay(): void {
 
   const isModalInspector =
     document.documentElement.classList.contains('is-portrait') || window.innerWidth <= 720;
+  const endlessPhase = engine.endlessMode ? engine.getEndlessPhaseInfo() : null;
+  const allT4Full = engine.weapons.length >= MAX_WEAPONS && engine.weapons.every((w) => w.tier >= 4);
 
   overlayRoot.innerHTML = `
     <div class="screen-shell shop-shell" style="position:relative;">
@@ -2531,12 +2560,12 @@ function renderShopOverlay(): void {
           <div class="brand-title" style="font-size:22px;">黑市军械库</div>
           <span class="brand-code">${
             engine.endlessMode
-              ? `ENDLESS W${String(engine.waveIndex + 1).padStart(2, '0')} // 烈度 Lv.${engine.endlessBossKills + 1} · 掉金 ${Math.round(engine.getEndlessGoldDropChance() * 100)}%`
+              ? `ENDLESS W${String(engine.waveIndex + 1).padStart(2, '0')} // ${endlessPhase?.phaseLabel ?? ''} · 烈度 Lv.${engine.endlessBossKills + 1}`
               : `WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}`
           }</span>
           <span class="shop-wave-chip">${
             engine.endlessMode
-              ? `∞ 第 ${engine.waveIndex + 1} 层 · 烈度${engine.endlessBossKills + 1}`
+              ? `∞ 第 ${engine.waveIndex + 1} 层 · ${endlessPhase?.phaseLabel ?? ''}`
               : `第 ${engine.waveIndex + 1} 波告捷`
           }</span>
         </div>
@@ -2567,8 +2596,14 @@ function renderShopOverlay(): void {
           <div class="rack-box">
             <div class="rack-header">
               <span>装备武器 (${engine.weapons.length}/${MAX_WEAPONS})</span>
-              <span class="rack-header-tip" style="font-size:11px;color:${engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#94a3b8'};">
-                ${engine.weapons.length >= MAX_WEAPONS ? '槽位已满：点武器查看详情或出售换槽' : '点武器查看详细属性 · 同名同阶自动合成'}
+              <span class="rack-header-tip" style="font-size:11px;color:${allT4Full ? '#67e8f9' : engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#94a3b8'};">
+                ${
+                  allT4Full
+                    ? '⚡ 六神装已满：商店已转轨为「超限核心 + 属性模组」，无限突破上限！'
+                    : engine.weapons.length >= MAX_WEAPONS
+                      ? '槽位已满：同款可自动合成/超限，或点武器出售换槽'
+                      : '点武器查看详细属性 · 同名同阶自动合成'
+                }
               </span>
             </div>
             <div class="rack-slots">${rackSlots.join('')}</div>
@@ -2586,7 +2621,7 @@ function renderShopOverlay(): void {
             <div class="side-section-title">TELEMETRY // 战力属性</div>
             <div class="stats-grid">
               <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
-              <div class="stat-cell"><span>伤害</span><strong>×${engine.stats.damageMult.toFixed(2)}</strong></div>
+              <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
               <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
               <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
               <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor}</strong></div>
@@ -2677,7 +2712,13 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      engine.buyShopOffer(Number(btn.dataset.buy));
+      const offerId = Number(btn.dataset.buy);
+      const offer = engine.shopOffers.find((o) => o.offerId === offerId);
+      const res = engine.buyShopOffer(offerId);
+      if (res === 'overclocked' && offer) {
+        const def = WEAPONS[offer.defId];
+        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」独立伤害 ×1.18！`);
+      }
       renderShopOverlay();
     });
   });
@@ -2760,22 +2801,23 @@ function renderBlessingOverlay(): void {
     .join('');
 
   const isBossBlessing = engine.blessingSource === 'boss';
+  const endlessPhase = engine.endlessMode ? engine.getEndlessPhaseInfo() : null;
   overlayRoot.innerHTML = `
     <div class="modal-card blessing-modal">
       <div class="modal-header">
         <div>
           <div class="brand-title" style="font-size:22px;">${
-            isBossBlessing ? '首领讨伐 · 无尽升阶强化' : '星辰宝箱 · 金色祝福'
+            isBossBlessing ? '无尽首领 · 超限圣遗物' : '星辰宝箱 · 金色祝福'
           }</div>
           <div class="brand-code">${
             isBossBlessing
-              ? `BOSS DEFEATED // 已击败「${engine.lastClearedBossName || '无尽首领'}」· 装备完整保留 · 怪物烈度升至 Lv.${engine.endlessBossKills + 1}（可选 ${engine.blessingPicksRemaining} 项）`
+              ? `BOSS DEFEATED // 已击败「${engine.lastClearedBossName || '无尽首领'}」· ${endlessPhase?.phaseLabel ?? '无尽冲榜'} · 独立乘区可无限叠加（可选 ${engine.blessingPicksRemaining} 项）`
               : `ELITE REWARD // 还可选择 ${engine.blessingPicksRemaining} 项`
           }</div>
         </div>
         ${
           canExtraAd
-            ? `<button id="btn-blessing-ad" class="btn btn-ad">${ICONS.play(12)} 看广告：三选二全拿！</button>`
+            ? `<button id="btn-blessing-ad" class="btn btn-ad">${ICONS.play(12)} 看广告：多选 1 张（三选二）</button>`
             : ''
         }
       </div>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
-import { BLESSINGS, CHAPTER_LIST, getWaveSpecForRun } from '@core/chapters';
+import { BLESSINGS, CHAPTER_LIST, ENDLESS_APEX_BLESSINGS, getEndlessScaling, getWaveSpecForRun } from '@core/chapters';
 import { ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
@@ -1617,5 +1617,82 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(sfx.getCurrentTrackTitle()).toBe('九尾绯祭');
     expect(sfx.getBossPhase()).toBe(3);
     expect(sfx.getCurrentBpm()).toBe(135);
+  });
+
+  it('implements V1.21 Endless Overdrive (Post-6xT4 Weapon Overclock, Smart Shop, Apex Relics, 3-Phase Curve & Clear Copy)', () => {
+    // 1. 清晰文案核查：全面用「暴击回血」替代「暴击汲灵」
+    const vampBlessing = BLESSINGS.find((b) => b.id === 'blessing_vamp')!;
+    expect(vampBlessing.description).toContain('暴击回血');
+    expect(vampBlessing.description).not.toContain('汲灵');
+    for (const item of ITEMS) expect(item.description).not.toContain('汲灵');
+    for (const hero of HERO_LIST) expect(hero.statBadges.join(' ')).not.toContain('汲灵');
+
+    // 2. 三段式无尽曲线：第 15 层 Boss（零号机械猫神）无论从第 1 章还是第 3 章续战，血量统一落在合理区间（~20 万而非旧版 117 万砖墙！）
+    const e1 = new GameEngine(() => 0.45);
+    e1.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    e1.endlessBossKills = 2;
+    e1.startWave(14); // 第 15 层
+    const bossFromCh1 = e1.getActiveBoss()!;
+
+    const e3 = new GameEngine(() => 0.45);
+    e3.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: true });
+    e3.endlessBossKills = 2;
+    e3.startWave(14);
+    const bossFromCh3 = e3.getActiveBoss()!;
+
+    expect(bossFromCh1.kind).toBe('boss_catgod');
+    expect(bossFromCh1.maxHp).toBe(bossFromCh3.maxHp);
+    expect(bossFromCh1.maxHp).toBeGreaterThan(150_000);
+    expect(bossFromCh1.maxHp).toBeLessThan(260_000);
+    expect(getEndlessScaling(14, 2).phase).toBe(1);
+    expect(getEndlessScaling(20, 4).phase).toBe(2);
+    expect(getEndlessScaling(35, 7).phase).toBe(3);
+
+    // 3. 无尽首领击杀必出「无尽超限圣遗物」（独立乘区、百分比破血、击杀滚雪球）
+    expect(ENDLESS_APEX_BLESSINGS).toHaveLength(5);
+    bossFromCh1.hp = 0;
+    e1.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(e1.phase).toBe('blessing');
+    expect(e1.blessingSource).toBe('boss');
+    const apexIds = new Set(ENDLESS_APEX_BLESSINGS.map((b) => b.id));
+    for (const pick of e1.pendingBlessings) {
+      expect(apexIds.has(pick.id)).toBe(true);
+    }
+
+    // 手动测试「超新星核心 ×1.25 独立乘区」与「星尘暴君 击杀滚雪球」
+    e1.pendingBlessings = [
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_supernova')!,
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_tyrant')!,
+      ENDLESS_APEX_BLESSINGS.find((b) => b.id === 'endless_void_reaper')!,
+    ];
+    e1.blessingPicksRemaining = 2;
+    e1.totalKills = 300;
+    const maxHpBefore = e1.stats.maxHp;
+    expect(e1.chooseBlessing('endless_supernova')).toBe(true);
+    expect(e1.chooseBlessing('endless_tyrant')).toBe(true);
+    expect(e1.phase).toBe('shop');
+    // 1.25 × (1 + 3 * 0.05) = 1.4375
+    expect(e1.getEffectiveFinalDamageMult()).toBeCloseTo(1.25 * 1.15, 3);
+    expect(e1.stats.maxHp).toBe(maxHpBefore + 12); // 300 kills -> +12 maxHp immediately
+
+    // 4. 六神装后无限「超限锻造 (+1)」+ 智能商店转轨（固定 1 超限核心 + 3 属性道具，0 无用低阶杂牌武器）
+    e1.weapons = [];
+    for (let i = 0; i < 6; i++) {
+      e1.addOrMergeWeapon('katana', 4, false);
+    }
+    expect(e1.weapons).toHaveLength(6);
+    e1.gold = 99999;
+    e1.rerollShop(true);
+    const weaponOffers = e1.shopOffers.filter((o) => o.kind === 'weapon');
+    const itemOffers = e1.shopOffers.filter((o) => o.kind === 'item');
+    expect(weaponOffers).toHaveLength(1);
+    expect(weaponOffers[0].isOverclock).toBe(true);
+    expect(weaponOffers[0].defId).toBe('katana');
+    expect(itemOffers).toHaveLength(3);
+
+    expect(e1.canBuyOffer(weaponOffers[0])).toBe(true);
+    expect(e1.buyShopOffer(weaponOffers[0].offerId)).toBe('overclocked');
+    expect(e1.weapons.some((w) => w.overclockLevel === 1)).toBe(true);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.18 * 1.18, 4);
   });
 });

@@ -106,7 +106,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
       lifesteal: 2,
       critPct: 0.08,
     },
-    statBadges: ['伤害 +20%', '暴击汲灵 +2', '开局双二阶'],
+    statBadges: ['伤害 +20%', '暴击回血 +2', '开局双二阶'],
     skill: {
       kind: 'shadow_twin_slash',
       icon: '🌌',

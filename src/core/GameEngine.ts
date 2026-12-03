@@ -9,7 +9,14 @@ import {
   WEAPON_LIST,
   WEAPONS,
 } from './catalog';
-import { BLESSINGS, CHAPTERS, ChapterWaveSpec, getWaveSpecForRun } from './chapters';
+import {
+  BLESSINGS,
+  CHAPTERS,
+  ChapterWaveSpec,
+  ENDLESS_APEX_BLESSINGS,
+  getEndlessScaling,
+  getWaveSpecForRun,
+} from './chapters';
 import { HEROES, resolveHeroSkin } from './heroes';
 import { lerpAngle, PhysicsChain } from './ik';
 import { TalentLevels, TALENTS } from './meta';
@@ -207,6 +214,7 @@ export class GameEngine {
   private secondEliteSpawnedThisWave = false;
   private frameVfxBolts = 0;
   private frameVfxWaves = 0;
+  private killSnowballHpGranted = 0;
 
   constructor(private readonly rng: () => number = Math.random) {}
 
@@ -228,7 +236,65 @@ export class GameEngine {
       burnOnCrit: false,
       healOnSkill: 0,
       healOnGold: false,
+      finalDamageMult: 1,
+      critDamageBonus: 0,
+      bossPercentHpDmg: 0,
+      killSnowballPct: 0,
+      comboDamageCapPct: 0,
+      damageTakenMult: 1,
     };
+  }
+
+  /** V1.21 满 4 阶武器无限超限锻造乘区（每 +1 级独立 ×1.18 伤害、-4% 攻速间隔、+2.5% 暴击） */
+  public getWeaponOverclockBonuses(w: { overclockLevel?: number }): {
+    dmgMult: number;
+    cdMult: number;
+    critBonus: number;
+  } {
+    const lv = Math.max(0, w.overclockLevel ?? 0);
+    return {
+      dmgMult: Math.pow(1.18, lv),
+      cdMult: Math.pow(0.96, Math.min(12, lv)),
+      critBonus: lv * 0.025,
+    };
+  }
+
+  /** V1.21 独立终伤乘区（超新星/狂契 × 击杀滚雪球 × 连击共振） */
+  public getEffectiveFinalDamageMult(): number {
+    const killTiers = Math.floor(this.totalKills / 100);
+    const killMult = 1 + killTiers * this.stats.killSnowballPct;
+    const comboBonus =
+      this.stats.comboDamageCapPct > 0
+        ? Math.min(this.stats.comboDamageCapPct, Math.floor(this.comboCount / 10) * 0.03)
+        : 0;
+    return this.stats.finalDamageMult * killMult * (1 + comboBonus);
+  }
+
+  /** V1.21 总伤害倍率（加法伤害区 × 独立终伤乘区） */
+  public getEffectiveTotalDamageMult(): number {
+    return this.stats.damageMult * this.getEffectiveFinalDamageMult();
+  }
+
+  /** 暴击伤害倍率（基础 2.0× + 无尽圣遗物暴伤加成） */
+  public getEffectiveCritDamageMult(): number {
+    return 2 + this.stats.critDamageBonus;
+  }
+
+  /** 当前无尽模式所处阶段信息 */
+  public getEndlessPhaseInfo(): { hpMult: number; dmgMult: number; phase: 1 | 2 | 3; phaseLabel: string } {
+    return getEndlessScaling(this.waveIndex, this.endlessBossKills);
+  }
+
+  private syncKillSnowballHp(): void {
+    if (this.stats.killSnowballPct <= 0) return;
+    const stacks = Math.max(1, Math.round(this.stats.killSnowballPct / 0.05));
+    const targetBonusHp = Math.floor(this.totalKills / 100) * 4 * stacks;
+    if (targetBonusHp > this.killSnowballHpGranted) {
+      const delta = targetBonusHp - this.killSnowballHpGranted;
+      this.killSnowballHpGranted = targetBonusHp;
+      this.stats.maxHp += delta;
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + delta);
+    }
   }
 
   public getSynergyStates(): ActiveSynergyState[] {
@@ -305,8 +371,9 @@ export class GameEngine {
     for (const w of this.weapons) {
       const def = WEAPONS[w.defId];
       const tm = TIER_META[w.tier];
+      const ocTag = w.overclockLevel > 0 ? `+${w.overclockLevel}` : '';
       entries.push({
-        label: `${def.name}(${tm.label})`,
+        label: `${def.name}(${tm.label}${ocTag})`,
         color: def.color,
         damage: Math.round(w.damageDealt),
       });
@@ -429,6 +496,7 @@ export class GameEngine {
     this.blessingReturnPhase = 'combat';
     this.blessingSource = 'elite';
     this.endlessBossKills = 0;
+    this.killSnowballHpGranted = 0;
     this.lastClearedBossName = '';
     this.bossEnraged = false;
     this.eliteEscapedLastWave = false;
@@ -585,13 +653,25 @@ export class GameEngine {
     return this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
   }
 
-  /** 打开精英宝箱或无尽首领讨伐三选一金色祝福 */
+  /** 打开精英宝箱或无尽首领讨伐三选一金色祝福（无尽首领必出可无限叠加的「无尽超限圣遗物」） */
   public openBlessingSelection(
     source: 'elite' | 'boss' = 'elite',
     returnPhase: 'combat' | 'shop' = 'combat',
   ): void {
-    const available = BLESSINGS.filter((b) => !this.ownedBlessings.includes(b.id));
-    const pool = available.length >= 3 ? [...available] : [...BLESSINGS];
+    let pool: BlessingDef[];
+    if (this.endlessMode && source === 'boss') {
+      pool = [...ENDLESS_APEX_BLESSINGS];
+    } else {
+      const available = BLESSINGS.filter((b) => !this.ownedBlessings.includes(b.id));
+      if (available.length >= 3) {
+        pool = [...available];
+      } else if (this.endlessMode) {
+        // 无尽中后期 9 种基础祝福抽满后，精英宝箱也自动混入可无限叠加的「无尽超限圣遗物」
+        pool = [...available, ...ENDLESS_APEX_BLESSINGS];
+      } else {
+        pool = [...BLESSINGS];
+      }
+    }
     const picks: BlessingDef[] = [];
     for (let i = 0; i < 3 && pool.length > 0; i++) {
       const idx = Math.floor(this.rng() * pool.length);
@@ -647,7 +727,7 @@ export class GameEngine {
     return true;
   }
 
-  /** 看广告「三选二全拿」（每局最多 2 次） */
+  /** 看广告「多选 1 张（三选二）」（每局最多 2 次） */
   public grantExtraBlessingPickWithAd(): boolean {
     if (this.phase !== 'blessing' || this.blessingExtraAdsUsed >= 2) return false;
     if (this.pendingBlessings.length <= this.blessingPicksRemaining) return false;
@@ -663,17 +743,26 @@ export class GameEngine {
     if (eff.burnOnCrit) this.stats.burnOnCrit = true;
     if (eff.healOnSkill) this.stats.healOnSkill += eff.healOnSkill;
     if (eff.healOnGold) this.stats.healOnGold = true;
+    if (eff.finalDamageMult) this.stats.finalDamageMult *= eff.finalDamageMult;
+    if (eff.critDamageBonus) this.stats.critDamageBonus += eff.critDamageBonus;
+    if (eff.bossPercentHpDmg) this.stats.bossPercentHpDmg += eff.bossPercentHpDmg;
+    if (eff.killSnowballPct) {
+      this.stats.killSnowballPct += eff.killSnowballPct;
+      this.syncKillSnowballHp();
+    }
+    if (eff.comboDamageCapPct) this.stats.comboDamageCapPct += eff.comboDamageCapPct;
+    if (eff.damageTakenPct) this.stats.damageTakenMult *= 1 + eff.damageTakenPct;
   }
 
   /**
-   * 装备新武器或自动与同名同阶武器合成为更高阶（支持满 6 槽时原地合成）
+   * 装备新武器、与同名同阶武器合成为更高阶，或对满 4 阶武器执行「超限锻造 (+1)」
    */
   public addOrMergeWeapon(
     defId: string,
     tier: WeaponTier = 1,
     allowMerge = true,
-  ): 'equipped' | 'merged' | 'full' {
-    // 优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
+  ): 'equipped' | 'merged' | 'overclocked' | 'full' {
+    // 1. 优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
     if (allowMerge && tier < 4) {
       const match = this.weapons.find((w) => w.defId === defId && w.tier === tier);
       if (match) {
@@ -687,6 +776,7 @@ export class GameEngine {
           if (second) {
             match.tier = (match.tier + 1) as WeaponTier;
             match.damageDealt += second.damageDealt;
+            match.overclockLevel += second.overclockLevel;
             this.weapons = this.weapons.filter((w) => w.uid !== second.uid);
           }
         }
@@ -696,12 +786,25 @@ export class GameEngine {
       }
     }
 
+    // 2. V1.21 满 6 槽后（或直接购入 4 阶超限核心时），同名 4 阶武器自动触发无限「超限锻造 (+1)」！
+    if (allowMerge && (this.weapons.length >= MAX_WEAPONS || tier === 4)) {
+      const t4Matches = this.weapons
+        .filter((w) => w.defId === defId && w.tier === 4)
+        .sort((a, b) => a.overclockLevel - b.overclockLevel);
+      if (t4Matches.length > 0) {
+        t4Matches[0].overclockLevel += 1;
+        this.onSound?.('merge');
+        return 'overclocked';
+      }
+    }
+
     if (this.weapons.length >= MAX_WEAPONS) return 'full';
 
     this.weapons.push({
       uid: this.nextId++,
       defId,
       tier,
+      overclockLevel: 0,
       cooldownTimer: 0.2,
       mountX: this.playerX,
       mountY: this.playerY,
@@ -752,10 +855,12 @@ export class GameEngine {
     if (offer.kind === 'item') return true;
     const tier = offer.tier ?? 1;
     if (this.weapons.length < MAX_WEAPONS) return true;
-    return tier < 4 && this.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
+    if (tier < 4 && this.weapons.some((w) => w.defId === offer.defId && w.tier === tier)) return true;
+    // V1.21 满 6 槽后，只要已拥有同名 4 阶武器，购买同款即触发无限「超限锻造 (+1)」
+    return this.weapons.some((w) => w.defId === offer.defId && w.tier === 4);
   }
 
-  public buyShopOffer(offerId: number): 'bought' | 'merged' | 'failed' {
+  public buyShopOffer(offerId: number): 'bought' | 'merged' | 'overclocked' | 'failed' {
     if (this.phase !== 'shop') return 'failed';
     const offer = this.shopOffers.find((o) => o.offerId === offerId);
     if (!offer || !this.canBuyOffer(offer)) return 'failed';
@@ -766,7 +871,9 @@ export class GameEngine {
     if (offer.kind === 'weapon') {
       const res = this.addOrMergeWeapon(offer.defId, offer.tier ?? 1);
       if (res === 'equipped') this.onSound?.('buy');
-      return res === 'merged' ? 'merged' : 'bought';
+      if (res === 'merged') return 'merged';
+      if (res === 'overclocked') return 'overclocked';
+      return 'bought';
     }
 
     const item = ITEMS.find((it) => it.id === offer.defId);
@@ -798,27 +905,27 @@ export class GameEngine {
   }
 
   /**
-   * 借鉴《土豆兄弟》无尽经济衰减：无尽模式中常规小怪金币掉率随层数逐步衰减（32% → 最低 14%），提高长线留存挑战
+   * V1.21 优化无尽经济衰减：适度收紧（36% → 最低 20%），既防无限通胀又确保后期买得起超限锻造与属性道具
    */
   public getEndlessGoldDropChance(): number {
     if (!this.endlessMode) return 0.5;
-    return Math.max(0.14, 0.32 - this.waveIndex * 0.015);
+    return Math.max(0.2, 0.36 - this.waveIndex * 0.01);
   }
 
-  /** 无尽模式单枚金币收益系数（85% 起步，随层数衰减至最低 55%） */
+  /** 无尽模式单枚金币收益系数（90% 起步，随层数衰减至最低 65%） */
   public getEndlessGoldValueMult(): number {
     if (!this.endlessMode) return 1;
-    return Math.max(0.55, 0.85 - Math.max(0, this.waveIndex - 2) * 0.025);
+    return Math.max(0.65, 0.9 - Math.max(0, this.waveIndex - 2) * 0.015);
   }
 
   /**
-   * 借鉴《土豆兄弟》波次通胀公式：普通章节温和通胀确保构筑成型，无尽模式叠加指数通胀，而锁定商品可保价跨波次！
+   * V1.21 波次通胀公式：普通章节温和通胀；无尽模式推迟指数起跳点至第 9 层并放缓斜率（1.052），避免六神装后买不起超限核心
    */
   public getInflatedShopPrice(basePrice: number): number {
     const wave = this.waveIndex + 1;
     if (this.endlessMode) {
-      const baseInflated = basePrice * (1 + (wave - 1) * 0.19) + (wave - 1) * 3;
-      const endlessFactor = Math.pow(1.09, Math.max(0, wave - 4));
+      const baseInflated = basePrice * (1 + (wave - 1) * 0.14) + (wave - 1) * 2;
+      const endlessFactor = Math.pow(1.052, Math.max(0, wave - 8));
       return Math.max(basePrice, Math.round(baseInflated * endlessFactor));
     }
     const baseInflated = basePrice * (1 + (wave - 1) * 0.1) + (wave - 1) * 1;
@@ -873,13 +980,49 @@ export class GameEngine {
     const mergeableOwned = this.weapons
       .filter((w) => w.tier < 4)
       .sort((a, b) => b.tier - a.tier);
+    const allTier4Full = slotsFull && mergeableOwned.length === 0;
     let guaranteedMergePlaced = kept.some(
       (o) =>
         o.kind === 'weapon' &&
         mergeableOwned.some((w) => w.defId === o.defId && w.tier === (o.tier ?? 1)),
     );
+    let overclockPlaced = kept.some((o) => o.kind === 'weapon' && o.isOverclock);
 
     for (let i = 0; i < needed; i++) {
+      // V1.21 六神装智能商店转轨：6 把武器全满 4 阶后，不再刷无用的低阶杂牌武器占格子！
+      // 固定保底 1 张「当前已装神阶武器的超限核心（+1）」，其余 3 槽全部刷属性/模组道具！
+      if (allTier4Full) {
+        if (!overclockPlaced) {
+          const sortedT4 = [...this.weapons].sort((a, b) => a.overclockLevel - b.overclockLevel);
+          const pickPool = sortedT4.slice(0, Math.min(3, sortedT4.length));
+          const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? sortedT4[0];
+          const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
+          const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
+          offers.push({
+            offerId: this.nextId++,
+            kind: 'weapon',
+            defId: def.id,
+            tier: 4,
+            isOverclock: true,
+            price: this.getInflatedShopPrice(ocPriceBase),
+            sold: false,
+            locked: false,
+          });
+          overclockPlaced = true;
+          continue;
+        }
+        const item = ITEMS[Math.floor(this.rng() * ITEMS.length)];
+        offers.push({
+          offerId: this.nextId++,
+          kind: 'item',
+          defId: item.id,
+          price: this.getInflatedShopPrice(item.price),
+          sold: false,
+          locked: false,
+        });
+        continue;
+      }
+
       // 满 6 槽保底机制：只要身上还有未满 4 阶的武器（含第 6 槽 3 阶），必保底至少 1 张可原地合成的同款同阶武器！
       const weaponCount = offers.filter((o) => o.kind === 'weapon').length;
       const forceMergeSlot = slotsFull && mergeableOwned.length > 0 && !guaranteedMergePlaced;
@@ -1064,7 +1207,7 @@ export class GameEngine {
       });
       this.spawnBurstParticles(cx, cy, secondaryCol, 22);
 
-      const pulseDmg = Math.round((24 + this.waveIndex * 6) * this.stats.damageMult * skillScale);
+      const pulseDmg = Math.round((24 + this.waveIndex * 6) * this.getEffectiveTotalDamageMult() * skillScale);
       for (const e of this.enemies) {
         if (e.hp <= 0) continue;
         if (Math.hypot(e.x - cx, e.y - cy) <= radius + e.radius) {
@@ -1099,7 +1242,7 @@ export class GameEngine {
       this.playerDashTimer = 0.22;
       this.playerOverdriveTimer = 3.6;
 
-      const boltDmg = Math.round((22 + this.waveIndex * 5.8) * this.stats.damageMult * skillScale);
+      const boltDmg = Math.round((22 + this.waveIndex * 5.8) * this.getEffectiveTotalDamageMult() * skillScale);
       this.ultZones.push({
         id: this.nextId++,
         kind: 'bullet_storm',
@@ -1140,7 +1283,7 @@ export class GameEngine {
       this.playerDashTimer = 0.26;
       this.playerSpeedBoostTimer = 4.0;
 
-      const tickDmg = Math.round((28 + this.waveIndex * 7.2) * this.stats.damageMult * skillScale);
+      const tickDmg = Math.round((28 + this.waveIndex * 7.2) * this.getEffectiveTotalDamageMult() * skillScale);
       this.ultZones.push({
         id: this.nextId++,
         kind: 'flame_vortex',
@@ -1195,7 +1338,7 @@ export class GameEngine {
       });
       this.spawnBurstParticles(cx, cy, '#fef08a', 24);
 
-      const boltDmg = Math.round((34 + this.waveIndex * 8.5) * this.stats.damageMult * skillScale);
+      const boltDmg = Math.round((34 + this.waveIndex * 8.5) * this.getEffectiveTotalDamageMult() * skillScale);
       this.ultZones.push({
         id: this.nextId++,
         kind: 'thunder_storm',
@@ -1278,7 +1421,7 @@ export class GameEngine {
         maxLife: 3.2,
         tickTimer: 0.55,
         tickInterval: 0.65,
-        damage: Math.round((36 + this.waveIndex * 8.2) * this.stats.damageMult * skillScale),
+        damage: Math.round((36 + this.waveIndex * 8.2) * this.getEffectiveTotalDamageMult() * skillScale),
         followPlayer: false,
         rotation: angle,
         pulsesDone: 0,
@@ -1342,7 +1485,7 @@ export class GameEngine {
     });
     this.spawnBurstParticles(endX, endY, secondaryCol, 16);
 
-    const dmg = Math.round(((isShadowTwin ? 44 : 38) + this.waveIndex * 9) * this.stats.damageMult * skillScale);
+    const dmg = Math.round(((isShadowTwin ? 44 : 38) + this.waveIndex * 9) * this.getEffectiveTotalDamageMult() * skillScale);
     let hitAny = false;
     const hitSet = new Set<number>();
     const sampleFracs = isShadowTwin ? [0, 0.33, 0.66, 1.0] : [0.25, 0.62, 1.0];
@@ -1887,21 +2030,23 @@ export class GameEngine {
   public spawnEnemyAt(kind: EnemyKind, x: number, y: number, isElite = false): EnemyEntity {
     const def = ENEMIES[kind];
     const ch = CHAPTERS[this.chapterId];
-    const endlessHpExtra = this.endlessMode
-      ? Math.pow(1.13, this.waveIndex) * Math.pow(1.32, this.endlessBossKills)
-      : 1;
-    const endlessDmgExtra = this.endlessMode
-      ? Math.pow(1.045, this.waveIndex) * Math.pow(1.14, this.endlessBossKills)
-      : 1;
+    // V1.21 无尽模式使用统一三段式基准倍率（不再被第 3 章 1.65× 血量系数二次暴击，确保从任意章节续战无尽都公平平滑！）
+    const endlessCurve = this.endlessMode
+      ? getEndlessScaling(this.waveIndex, this.endlessBossKills)
+      : null;
+    const baseChapterHpMult = this.endlessMode ? 1.0 : ch.hpMult;
+    const baseChapterDmgMult = this.endlessMode ? 1.15 : ch.dmgMult;
+    const endlessHpExtra = endlessCurve ? endlessCurve.hpMult : 1;
+    const endlessDmgExtra = endlessCurve ? endlessCurve.dmgMult : 1;
     // 非线性波次血量曲线：保留怪海割草爽感，精英 12× 避免被秒，Boss 精准落在 30~48 秒高潮决战！
     const earlyRamp = this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1;
     const waveHpCurve = def.isBoss
       ? 1 + this.waveIndex * 0.3
       : (1 + this.waveIndex * 0.22 + Math.pow(Math.max(0, this.waveIndex - 2), 1.38) * 0.1) * earlyRamp;
-    const hpScale = waveHpCurve * ch.hpMult * endlessHpExtra * (isElite ? 12 : 1);
+    const hpScale = waveHpCurve * baseChapterHpMult * endlessHpExtra * (isElite ? 12 : 1);
     const dmgScale =
       (1 + this.waveIndex * 0.11) *
-      ch.dmgMult *
+      baseChapterDmgMult *
       endlessDmgExtra *
       (this.waveIndex === 0 ? 0.8 : 1) *
       (isElite ? 1.45 : 1);
@@ -2066,6 +2211,9 @@ export class GameEngine {
       const w = this.weapons[i];
       const def = WEAPONS[w.defId];
       const tierMeta = TIER_META[w.tier];
+      const oc = this.getWeaponOverclockBonuses(w);
+      const effectiveTierDmgMult = tierMeta.dmgMult * oc.dmgMult;
+      const effectiveTierCdMult = tierMeta.cdMult * oc.cdMult;
       const slot = this.getWeaponSlotOffset(i, count);
 
       // 挂载点带轻微悬浮呼吸
@@ -2101,7 +2249,7 @@ export class GameEngine {
       }
 
       if (def.id === 'laser_prism' && (w.laserActiveTimer ?? 0) > 0) {
-        this.stepContinuousLaser(w, def, tierMeta.dmgMult, tierMeta.cdMult, desiredAngle, dt);
+        this.stepContinuousLaser(w, def, effectiveTierDmgMult, effectiveTierCdMult, desiredAngle, dt);
         continue;
       }
 
@@ -2120,13 +2268,13 @@ export class GameEngine {
 
       if (canAttack && target) {
         const atkSpeedMult = this.getEffectiveAttackSpeedMult(def.style === 'ranged');
-        const effectiveCd = (def.cooldownSec * tierMeta.cdMult) / atkSpeedMult;
+        const effectiveCd = (def.cooldownSec * effectiveTierCdMult) / atkSpeedMult;
         w.cooldownTimer = Math.max(0.14, effectiveCd);
         w.attackTargetAngle = Math.atan2(target.y - w.mountY, target.x - w.mountX);
         w.aimAngle = w.attackTargetAngle;
 
         if (def.style === 'ranged') {
-          this.fireRangedWeapon(w, def, tierMeta.dmgMult, i);
+          this.fireRangedWeapon(w, def, effectiveTierDmgMult, i);
         } else {
           // 启动 3 阶段近战挥砍/突刺状态机
           w.animState = 'anticipation';
@@ -2138,7 +2286,7 @@ export class GameEngine {
 
       // 推进近战 3 阶段动画状态机
       if (w.animState !== 'idle') {
-        this.stepMeleeStateMachine(w, def, tierMeta.dmgMult, dt);
+        this.stepMeleeStateMachine(w, def, effectiveTierDmgMult, dt);
       }
     }
   }
@@ -2184,7 +2332,8 @@ export class GameEngine {
         const blade6Wave = !isThrust && this.getSynergyLevel('blade') >= 6 ? 1 : 0;
         const waveCount = Math.max(katanaWaves, blade6Wave);
         if (waveCount > 0) {
-          const waveDmg = Math.round(def.baseDamage * tierDmgMult * this.stats.damageMult * 0.72);
+          const oc = this.getWeaponOverclockBonuses(w);
+          const waveDmg = Math.round(def.baseDamage * tierDmgMult * this.getEffectiveTotalDamageMult() * 0.72);
           const spd = 580;
           for (let k = 0; k < waveCount; k++) {
             const offset = waveCount === 2 ? (k === 0 ? -0.14 : 0.14) : 0;
@@ -2210,7 +2359,7 @@ export class GameEngine {
               hitIds: new Set(),
               lifeSec: 0.65,
               knockback: 140,
-              critChance: def.critChance + this.getEffectiveCritBonus(),
+              critChance: def.critChance + oc.critBonus + this.getEffectiveCritBonus(),
               shape: 'wave',
             });
           }
@@ -2275,8 +2424,9 @@ export class GameEngine {
     const bladeDmgBonus = bladeLv >= 2 ? 1.15 : 1;
     const effectiveRange = bladeLv >= 4 ? def.range * 1.22 : def.range;
     const mastery = this.getWeaponMasteryBonuses(def.id);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult * bladeDmgBonus;
-    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
+    const oc = this.getWeaponOverclockBonuses(w);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult() * bladeDmgBonus;
+    const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
 
     for (const e of this.enemies) {
       if (e.hp <= 0 || w.hitIdsThisSwing.has(e.id)) continue;
@@ -2295,7 +2445,7 @@ export class GameEngine {
       if (Math.abs(diff) <= hitCone || dist < e.radius + 22) {
         w.hitIdsThisSwing.add(e.id);
         const isCrit = this.rng() < critChance;
-        const dmg = Math.round(rawDmg * (isCrit ? 2 : 1));
+        const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1));
         this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid, true, def.element);
 
         // 雷霆长枪 T3/T4 质变：突刺命中召唤天降落雷！
@@ -2448,8 +2598,9 @@ export class GameEngine {
     const muzzleY = w.mountY + Math.sin(baseAngle) * (def.visualLength + 4);
 
     const mastery = this.getWeaponMasteryBonuses(def.id);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult;
-    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
+    const oc = this.getWeaponOverclockBonuses(w);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
 
     const hitCounts = new Map<number, { enemy: EnemyEntity; hits: number }>();
     for (let b = 0; b < beamCount; b++) {
@@ -2479,7 +2630,7 @@ export class GameEngine {
       if (e.hp <= 0) continue;
       const isCrit = this.rng() < critChance;
       const overlapMult = 1 + (hits - 1) * 0.25;
-      const dmg = Math.max(1, Math.round(rawDmg * overlapMult * (isCrit ? 2 : 1)));
+      const dmg = Math.max(1, Math.round(rawDmg * overlapMult * (isCrit ? this.getEffectiveCritDamageMult() : 1)));
       // 持续高频跳伤按 55% 权重触发雷链/元素附着，保持电浆灼烧爽感同时防止每 0.2s 爆池
       const allowProc = this.rng() < 0.55;
       this.damageEnemy(
@@ -2538,8 +2689,9 @@ export class GameEngine {
     const spread = baseSpread + (salvoMult > 1 ? 0.14 : 0);
     const speed = def.projectileSpeed ?? 560;
     const mastery = this.getWeaponMasteryBonuses(def.id);
-    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.stats.damageMult;
-    const critChance = def.critChance + mastery.critBonus + this.getEffectiveCritBonus();
+    const oc = this.getWeaponOverclockBonuses(w);
+    const rawDmg = def.baseDamage * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
     const extraPierce = this.stats.bonusPierce + (gunLv >= 2 ? 1 : 0) + tierExtraPierce;
 
     const muzzleX = w.mountX + Math.cos(w.attackTargetAngle) * (def.visualLength + 4);
@@ -2684,7 +2836,7 @@ export class GameEngine {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius + 3) {
           p.hitIds.add(e.id);
           const isCrit = this.rng() < p.critChance;
-          const dmg = Math.round(p.damage * (isCrit ? 2 : 1));
+          const dmg = Math.round(p.damage * (isCrit ? this.getEffectiveCritDamageMult() : 1));
           this.damageEnemy(
             e,
             dmg,
@@ -2808,6 +2960,9 @@ export class GameEngine {
       if (e.shieldTimer && e.shieldTimer > 0) e.shieldTimer = Math.max(0, e.shieldTimer - dt);
       if (e.elementReactionCd && e.elementReactionCd > 0) {
         e.elementReactionCd = Math.max(0, e.elementReactionCd - dt);
+      }
+      if (e.percentShredCd && e.percentShredCd > 0) {
+        e.percentShredCd = Math.max(0, e.percentShredCd - dt);
       }
       if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) {
         e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
@@ -3751,9 +3906,22 @@ export class GameEngine {
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
 
     let finalDamage = Math.max(1, Math.round(damage * mult));
-    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5% 最大生命，精英最多扣 7%
+    // V1.21 无尽「虚空斩首」：攻击首领/精英每 0.25s 额外斩落目标当前生命百分比真伤（不受护盾完全卡死，专治高血量 Boss 刮痧）
+    if (
+      (enemy.isBoss || enemy.isElite) &&
+      this.stats.bossPercentHpDmg > 0 &&
+      (enemy.percentShredCd ?? 0) <= 0 &&
+      !(enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0)
+    ) {
+      enemy.percentShredCd = 0.25;
+      const rawShred = Math.round(enemy.hp * this.stats.bossPercentHpDmg);
+      const maxShred = Math.max(25, Math.round(enemy.maxHp * 0.035));
+      finalDamage += Math.max(10, Math.min(rawShred, maxShred));
+    }
+    // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5%（含破血圣遗物时 6%）最大生命，精英最多扣 7%
     if (enemy.isBoss) {
-      const cap = Math.max(14, Math.round(enemy.maxHp * 0.045));
+      const capFrac = this.stats.bossPercentHpDmg > 0 ? 0.06 : 0.045;
+      const cap = Math.max(14, Math.round(enemy.maxHp * capFrac));
       finalDamage = Math.min(finalDamage, cap);
     } else if (enemy.isElite) {
       const cap = Math.max(14, Math.round(enemy.maxHp * 0.07));
@@ -4070,6 +4238,7 @@ export class GameEngine {
 
   private handleEnemyKilled(e: EnemyEntity): void {
     this.totalKills += 1;
+    this.syncKillSnowballHp();
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
@@ -4153,7 +4322,8 @@ export class GameEngine {
       return;
     }
 
-    const taken = Math.max(1, rawDamage - this.stats.armor);
+    const scaledRaw = Math.round(rawDamage * this.stats.damageTakenMult);
+    const taken = Math.max(1, scaledRaw - this.stats.armor);
     this.playerHp = Math.max(0, this.playerHp - taken);
     this.playerInvincibleTimer = 0.72;
     this.playerHurtFlash = 0.22;
@@ -4245,10 +4415,13 @@ export class GameEngine {
       return;
     }
 
-    // 无尽模式经济压缩：波次过关保底金币缩水，避免挂机通胀
+    // 无尽模式经济：波次保底适度温和，击败无尽 Boss 额外发放丰厚赏金用于超限锻造
     if (this.endlessMode) {
+      const bossBounty = spec.bossKind ? 35 + this.endlessBossKills * 15 : 0;
       this.gold +=
-        Math.round((5 + Math.min(8, this.waveIndex)) * 0.55) + Math.round(this.stats.waveBonusGold * 0.65);
+        Math.round((7 + Math.min(10, this.waveIndex)) * 0.65) +
+        Math.round(this.stats.waveBonusGold * 0.7) +
+        bossBounty;
     } else {
       this.gold += 10 + Math.round(this.waveIndex * 1.5) + this.stats.waveBonusGold;
     }
