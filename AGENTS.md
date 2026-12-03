@@ -1,22 +1,50 @@
-# AGENTS.md — 《猫刃突围》AI 协作与程序化骨骼工程规范
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.24）
 
-## 1. 项目定位
+## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
-- **设计理念**：借鉴《土豆兄弟 Brotato》《挺进地牢》《元气骑士》的程序化骨骼与武器表现架构，**完全零外部生图依赖**，用纯代码打造极度灵动的 2-Bone IK 脚步循环、4 节物理惯性围巾、环身 6 把可视化手持武器（3 阶段挥砍刀光 Smear & 弹簧阻尼射击后坐力）以及全骨骼敌人动作。
-- **目标平台**：TapTap 小游戏（纯 IAA 激励视频免版号起步；`src/core/` 与 `src/platform/` 零 DOM 依赖，可直接迁入 Cocos Creator 3.8+）。
+- **设计理念**：纯代码程序化骨骼 × 6 武器肉鸽动作割草游戏，**零外部图片/音频依赖**，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
+- **线上部署**：
+  - GitHub 主分支：`rgc-projects/cat-blade-brawl` (`main`) → Cloudflare Workers 自动部署至 `cat-blade-brawl.gcrdev.top`
+  - TapTap H5 包：运行 `npm run pack:h5` 生成 `releases/cat-blade-brawl-h5.zip`（**未获用户明确确认前，不执行远程上传**）
 
-## 2. 目录与依赖边界
 | 目录 | 职责 | 边界红线 |
 | :--- | :--- | :--- |
-| `src/core/` | 纯 TS 核心内核（IK 求解器、物理围巾链、武器 3 阶段状态机、敌人 AI、商店与合成） | ❌ 严禁引用 `window` / `document` / Canvas / 音频 API |
-| `src/render/` | 纯代码 2D 骨骼渲染器（`RigRenderer.ts`）与 Web Audio 合成器（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值 |
-| `src/platform/` | TapTap 激励视频广告适配层（`AdManager.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` |
-| `tests/` | Vitest 单元测试 | 任何核心逻辑或 IK 算法修改必须补充测试并全部通过 |
+| `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
+| `src/render/` | 纯代码 2D 骨骼与特效渲染器（`RigRenderer.ts`）+ Web Audio 合成音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值 |
+| `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
+| `src/main.ts` & `src/styles.css` | UI 渲染、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环、弹窗与响应式适配 | 保持轻 DOM，战斗期高频更新必须走脏检查缓存 |
+| `tests/` | Vitest 单元测试（`tests/engine.test.ts`） | 任何核心机制、数值公式、渲染 DPR 逻辑修改均需补充断言并全部通过 |
 
-## 3. 动画与手感红线
-- **禁止静态纸片化**：新增任何角色或敌人，必须拥有独立部位动作（2-Bone IK 脚步、双节折翼、四足步态或武器挥砍/蓄力状态机）。
-- **近战挥砍必须三阶段**：`anticipation`（蓄力后拉）→ `strike`（爆发挥砍 + `angleHistory` 多边形 Smear 刀光）→ `recovery`（弹性回正与正反手交替）。
-- **远程开火必须有物理反馈**：必须施加弹簧阻尼后坐力冲量（`recoilVel`）与枪口/杖尖星芒闪光（`muzzleFlashTimer`）。
+---
+
+## 2. 性能与跨端兼容红线（血泪经验）
+1. **Canvas2D 像素预算与帧率控制**：
+   - 画布渲染清晰度统一受 `HIGH_QUALITY_MAX_PIXELS = 2_100_000`（`computeBudgetDpr()`）约束，省电模式固定 `1×`，避免桌面横屏高分屏占满 Canvas2D 带宽。
+   - 主循环使用相位精确的 `60 / 90 / 120 FPS` 帧率锁（默认 `120`，持久化于 `ProgressStore.targetFps`），防止 165Hz+ 显示器无上限空跑导致浏览器合成器过载。
+2. **移动端 WebView 半屏自愈**：
+   - `RigRenderer.render()` **每一帧**必须强制 `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`，并监听 `contextrestored` 事件重设矩阵，防止微信/移动端 WebView GPU 上下文重置后画面退化为半屏。
+3. **高频特效必须离屏预烘焙或合批**：
+   - 激光束、光晕球、冲击波环、散弹尾迹、伤害数字全部使用离屏缓存贴图/位图图集（禁止在高频主循环里使用 `shadowBlur` 或多段 `lineCap='round'` 描边）。
+   - 闪电链必须按样式合批绘制；敌人渲染须先做视口裁剪（viewport culling）。
+4. **UI 与 CSS 避坑**：
+   - 战斗 HUD 禁止使用 `backdrop-filter: blur`。
+   - 移动端 `position: fixed` 弹窗（如武器详情浮层）**绝不能**挂载在带有 `clip-path` 的祖先容器（如 `.rack-box`）内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层，否则会被裁切。
+5. **移动端音频唤醒**：
+   - `SoundEngine.ts` 监听 `pointerdown / touchstart / touchend / click / keydown` 与 `WeixinJSBridgeReady`，确保微信与 iOS/Android 浏览器首次交互即自动恢复 `AudioContext`。
+
+---
+
+## 3. 玩法与数值平衡红线
+1. **伤害公式保持干净「两桶模型」**：
+   - 统一为 `(武器基伤 + 血铸星核生命转化) × 阶数/线性超限 × 全局增伤桶 × 2.0×暴击`，禁止再随意堆叠多个互相连乘的独立乘区，禁止无衰减的 Boss 百分比扣血。
+2. **满 4 阶武器超限与抽池**：
+   - 满 4 阶超限锻造采用温和线性成长（`+8%` 武器基伤/级，攻速上限 `+25%`，暴击上限 `+20%`），6 槽满神阶后商店转轨为「1 超限核心 + 3 属性模组」，超限目标按最低超限等级在全 6 槽**公平随机**抽取（禁止稳定排序切片偏向左侧前 3 槽）。
+3. **无尽圣遗物硬上限与抽池隔离**：
+   - 5 个无尽圣遗物均带 `maxStacks` 硬上限（叠满自动移出抽池）；精英宝箱在拿满 9 个常规祝福后继续回归常规可叠加属性祝福，仅保留 15% 稀有概率混入 1 张未满上限的无尽圣遗物。
+4. **浏览器 QA 规范**：
+   - 自动化验证时**绝不点击** `#btn-reset-save`（避免清空本地测试存档），并在结束时恢复桌面 `1280×800` 大厅状态。
+
+---
 
 ## 4. 常用命令
 ```bash
@@ -25,4 +53,5 @@ npm run typecheck   # TypeScript 严格模式校验
 npm test            # Vitest 单元测试
 npm run dev         # 启动本地预览 (http://localhost:5175)
 npm run build       # 生产构建校验
+npm run pack:h5     # 打包 TapTap H5 ZIP (releases/cat-blade-brawl-h5.zip)
 ```
