@@ -53,23 +53,23 @@ export const MUSIC_CATALOG: MusicCatalogEntry[] = [
   {
     theme: 'bamboo',
     mapName: 'CH.01 夜竹幽林',
-    bossName: '竹林鬼武者',
+    bossName: '竹林影武者',
     styleTag: 'D 五声 / 剑豪对决',
     instruments: '古筝 · 竹笛 · 战鼓太鼓 · 击柝木梆',
     menuTitle: '夜竹霓虹',
     combatTitle: '猫刃疾走',
-    bossTitle: '鬼刃断月（鬼武者专属）',
+    bossTitle: '影刃断月（影武者专属）',
     bossDesc: '116→126 BPM 肃杀武士决斗：重型太鼓战鼓 + 木梆断喝 + 凄厉弓弦长音，P2/P3 刀光爆发',
   },
   {
     theme: 'shrine',
     mapName: 'CH.02 霓虹神殿',
-    bossName: '九尾炎魔狐',
+    bossName: '九尾炎灵狐',
     styleTag: 'E 都节 / 妖狐祭典',
-    instruments: '三味线 · 神殿风铃 · 青铜妖钟 · 幽灵圣咏',
+    instruments: '三味线 · 神殿风铃 · 青铜古钟 · 幽灵圣咏',
     menuTitle: '绯红鸟居',
     combatTitle: '神殿狂祭',
-    bossTitle: '九尾绯祭（炎魔狐专属）',
+    bossTitle: '九尾绯祭（炎灵狐专属）',
     bossDesc: '124→134 BPM 魅惑狂乱妖狐舞曲：3-3-2 切分妖舞三味线 + 神殿青铜大钟 + 幽暗唱诗管风琴',
   },
   {
@@ -172,9 +172,9 @@ const SOUNDTRACKS: Record<BgmTheme, ThemeSoundtrack> = {
         261.63, 392.0, 523.25, 392.0, 220.0, 329.63, 440.0, 523.25,
       ],
     },
-    // Boss 专属《鬼刃断月》：116 BPM 肃杀武士决斗！沉稳厚重太鼓 + 击柝木梆 + 凄厉弓弦长音（绝不急促！）
+    // Boss 专属《影刃断月》：116 BPM 肃杀武士决斗！沉稳厚重太鼓 + 击柝木梆 + 凄厉弓弦长音（绝不急促！）
     boss: {
-      title: '鬼刃断月',
+      title: '影刃断月',
       bpm: 116,
       leadTimbre: 'erhu',
       accentTimbre: 'clapper',

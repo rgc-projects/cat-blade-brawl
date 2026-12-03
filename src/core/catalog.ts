@@ -194,8 +194,8 @@ export const WEAPONS: Record<string, WeaponDef> = {
     price: 24,
     visualLength: 50,
     swingArc: 2.75,
-    evolutionT3: '360°血月炎浪收割',
-    evolutionT4: '双层巨型烈焰血月',
+    evolutionT3: '360°绯月炎浪收割',
+    evolutionT4: '双层巨型烈焰绯月',
     description: '超大范围绯红镰弧横扫，群体灼烧清场利器。',
   },
   arc_coil: {
@@ -383,9 +383,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileSpeed: 960,
     pierce: 5,
     projectileShape: 'beam',
-    evolutionT3: '双束持续棱镜死光',
-    evolutionT4: '三束星穹扫射死光',
-    description: '发射持续 1.25 秒的追踪扫射感电死光，优先锁定首领与精英，三阶双束/神阶三束齐扫！',
+    evolutionT3: '双束持续棱镜激光',
+    evolutionT4: '三束星穹扫射激光',
+    description: '发射持续 1.25 秒的追踪扫射感电激光，优先锁定首领与精英，三阶双束/神阶三束齐扫！',
   },
 };
 
@@ -531,7 +531,7 @@ export const ITEMS: ItemDef[] = [
   },
   {
     id: 'greed_coin',
-    name: '黑市红利券',
+    name: '星穹红利券',
     icon: '🎫',
     price: 16,
     description: '每波通关额外获得 +12 金币',
@@ -588,7 +588,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   samurai: {
     kind: 'samurai',
-    name: '武士骨兵',
+    name: '机甲武士',
     baseHp: 48,
     speed: 100,
     damage: 15,
@@ -643,7 +643,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   lantern: {
     kind: 'lantern',
-    name: '鬼火自爆灯',
+    name: '幽火自爆灯',
     baseHp: 38,
     speed: 138,
     damage: 24,
@@ -698,7 +698,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   boss: {
     kind: 'boss',
-    name: '终焉双刃魔王',
+    name: '终焉双刃机皇',
     baseHp: 9500,
     speed: 98,
     damage: 34,
@@ -710,7 +710,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   boss_samurai: {
     kind: 'boss_samurai',
-    name: '竹林鬼武者',
+    name: '竹林影武者',
     baseHp: 8400,
     speed: 108,
     damage: 34,
@@ -722,7 +722,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   boss_fox: {
     kind: 'boss_fox',
-    name: '九尾炎魔狐',
+    name: '九尾炎灵狐',
     baseHp: 10800,
     speed: 114,
     damage: 38,
@@ -758,10 +758,10 @@ export interface WaveSpec {
 
 export const WAVES: WaveSpec[] = [
   { wave: 1, title: '夜竹初试', durationSec: 26, spawnIntervalSec: 0.95, maxAlive: 18, pool: ['slime', 'bat'] },
-  { wave: 2, title: '骨兵巡林', durationSec: 30, spawnIntervalSec: 0.82, maxAlive: 24, pool: ['slime', 'bat', 'samurai'] },
+  { wave: 2, title: '机甲巡林', durationSec: 30, spawnIntervalSec: 0.82, maxAlive: 24, pool: ['slime', 'bat', 'samurai'] },
   { wave: 3, title: '啸月狼群', durationSec: 32, spawnIntervalSec: 0.74, maxAlive: 28, pool: ['bat', 'samurai', 'wolf'] },
   { wave: 4, title: '紫晶法阵', durationSec: 35, spawnIntervalSec: 0.68, maxAlive: 32, pool: ['slime', 'samurai', 'wolf', 'mage'] },
   { wave: 5, title: '巨傀压境', durationSec: 38, spawnIntervalSec: 0.62, maxAlive: 36, pool: ['bat', 'samurai', 'wolf', 'mage', 'golem'] },
   { wave: 6, title: '百妖狂潮', durationSec: 40, spawnIntervalSec: 0.54, maxAlive: 44, pool: ['slime', 'bat', 'samurai', 'wolf', 'mage', 'golem'] },
-  { wave: 7, title: '终焉魔王', durationSec: 48, spawnIntervalSec: 0.56, maxAlive: 40, pool: ['samurai', 'wolf', 'mage', 'golem'], hasBoss: true },
+  { wave: 7, title: '终焉机皇', durationSec: 48, spawnIntervalSec: 0.56, maxAlive: 40, pool: ['samurai', 'wolf', 'mage', 'golem'], hasBoss: true },
 ];

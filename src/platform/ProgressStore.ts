@@ -279,9 +279,11 @@ export class ProgressStore {
           if (id in HEROES) unlockedHeroes.add(id as HeroId);
         }
       }
+      const migrateSkinId = (sid: string): string => (sid === 'mecha_cat_eva' ? 'mecha_cat_neon' : sid);
       const unlockedSkins = new Set<string>(base.unlockedSkinIds);
       if (Array.isArray(parsed.unlockedSkinIds)) {
-        for (const sid of parsed.unlockedSkinIds) {
+        for (const rawSid of parsed.unlockedSkinIds) {
+          const sid = migrateSkinId(rawSid);
           if (sid in SKIN_BY_ID) unlockedSkins.add(sid);
         }
       }
@@ -290,10 +292,11 @@ export class ProgressStore {
           ? parsed.selectedHeroId
           : 'star_cat';
 
-      const selectedSkinByHero = { ...base.selectedSkinByHero };
+      const selectedSkinByHero: Record<HeroId, string> = { ...base.selectedSkinByHero };
       if (parsed.selectedSkinByHero) {
         for (const hero of HERO_LIST) {
-          const sid = parsed.selectedSkinByHero[hero.id];
+          const rawSid: string | undefined = parsed.selectedSkinByHero[hero.id];
+          const sid = rawSid ? migrateSkinId(rawSid) : undefined;
           if (sid && SKIN_BY_ID[sid]?.heroId === hero.id && unlockedSkins.has(sid)) {
             selectedSkinByHero[hero.id] = sid;
           }
@@ -370,6 +373,15 @@ export class ProgressStore {
         }
       }
 
+      const skinAdProgress: Record<string, number> = {};
+      if (parsed.skinAdProgress && typeof parsed.skinAdProgress === 'object') {
+        for (const [rawSid, count] of Object.entries(parsed.skinAdProgress)) {
+          const sid = migrateSkinId(rawSid);
+          const n = Math.max(0, Math.floor(Number(count) || 0));
+          if (n > 0) skinAdProgress[sid] = Math.max(skinAdProgress[sid] ?? 0, n);
+        }
+      }
+
       return {
         version: 5,
         selectedHeroId,
@@ -377,7 +389,7 @@ export class ProgressStore {
         unlockedHeroIds: Array.from(unlockedHeroes),
         unlockedSkinIds: Array.from(unlockedSkins),
         heroAdProgress: { ...(parsed.heroAdProgress ?? {}) },
-        skinAdProgress: { ...(parsed.skinAdProgress ?? {}) },
+        skinAdProgress,
         totalKills: Math.max(0, Number(parsed.totalKills) || 0),
         bestWave: Math.max(0, Number(parsed.bestWave) || 0),
         totalClears: Math.max(0, Number(parsed.totalClears) || 0),

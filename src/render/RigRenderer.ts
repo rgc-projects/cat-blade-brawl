@@ -615,22 +615,22 @@ export class RigRenderer {
       ctx.restore();
     }
 
-    // 受伤瞬间屏幕边缘红晕反馈
+    // 受伤瞬间屏幕边缘护盾受击柔光反馈（柔和洋红，避免全屏血红闪烁）
     if (engine.playerHurtFlash > 0) {
       ctx.save();
-      const alpha = (engine.playerHurtFlash / 0.22) * 0.35;
+      const alpha = (engine.playerHurtFlash / 0.22) * 0.22;
       const minDim = Math.min(this.viewW, this.viewH);
       const maxDim = Math.max(this.viewW, this.viewH);
       const vig = ctx.createRadialGradient(
         this.viewW / 2,
         this.viewH / 2,
-        minDim * 0.28,
+        minDim * 0.32,
         this.viewW / 2,
         this.viewH / 2,
         maxDim * 0.65,
       );
-      vig.addColorStop(0, 'rgba(244,63,94,0)');
-      vig.addColorStop(1, `rgba(244,63,94,${alpha})`);
+      vig.addColorStop(0, 'rgba(244,114,182,0)');
+      vig.addColorStop(1, `rgba(244,114,182,${alpha})`);
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, this.viewW, this.viewH);
       ctx.restore();
@@ -1288,7 +1288,7 @@ export class RigRenderer {
         this.drawArticulatedBat(ctx, e, r, bodyCol);
         break;
       case 'samurai':
-        this.drawSamuraiSkeleton(ctx, e, r, bodyCol);
+        this.drawSamuraiMecha(ctx, e, r, bodyCol);
         break;
       case 'wolf':
         this.drawQuadrupedWolf(ctx, e, r, bodyCol);
@@ -1586,8 +1586,8 @@ export class RigRenderer {
     ctx.fill();
   }
 
-  /** 双足迈步 + 挥刀武士骨兵 */
-  private drawSamuraiSkeleton(ctx: CanvasRenderingContext2D, e: EnemyEntity, r: number, col: string): void {
+  /** 双足迈步 + 挥刀机甲武士 */
+  private drawSamuraiMecha(ctx: CanvasRenderingContext2D, e: EnemyEntity, r: number, col: string): void {
     const p = e.walkPhase;
     const bob = -Math.abs(Math.sin(p)) * 3.5;
 
@@ -1613,7 +1613,7 @@ export class RigRenderer {
     }
 
     ctx.translate(0, bob);
-    // 躯干与骷髅头
+    // 机甲躯干与头盔面罩
     ctx.fillStyle = '#334155';
     ctx.beginPath();
     ctx.roundRect(-8, -4, 16, 12, 4);
@@ -2349,7 +2349,7 @@ export class RigRenderer {
           ctx.closePath();
           ctx.stroke();
         }
-      } else if (sw.kind === 'blood_moon') {
+      } else if (sw.kind === 'crimson_moon') {
         // 360° 绯月镰刀收割环
         ctx.globalAlpha = alpha * 0.9;
         ctx.strokeStyle = sw.color;
@@ -3493,8 +3493,8 @@ function drawSkinAccessory(
     ctx.beginPath();
     ctx.arc(0, 0, 11, 0, Math.PI * 2);
     ctx.stroke();
-  } else if (accessory === 'blood_moon') {
-    // 猩红血月新月悬饰
+  } else if (accessory === 'crimson_moon') {
+    // 绯红新月悬饰
     ctx.translate(0, -31 + floatY);
     ctx.fillStyle = '#f43f5e';
     ctx.beginPath();

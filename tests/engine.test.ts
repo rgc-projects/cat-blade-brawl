@@ -157,7 +157,7 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
 
     // 雷霆机甲猫：高血高甲 + 电磁震荡（清周围敌弹 + 击退受伤）
     const mecha = new GameEngine(() => 0.5);
-    mecha.startNewRun('mecha_cat', 'mecha_cat_eva');
+    mecha.startNewRun('mecha_cat', 'mecha_cat_neon');
     expect(mecha.stats.maxHp).toBe(130);
     expect(mecha.stats.armor).toBe(3);
     mecha.projectiles.push({
@@ -1643,9 +1643,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(sfx.getCurrentBpm()).toBeLessThan(voidCombatBpm);
     expect(sfx.getCurrentBpm()).toBe(104);
 
-    // 试听间切曲验证：第1章《鬼刃断月》& 第2章《九尾绯祭》
+    // 试听间切曲验证：第1章《影刃断月》& 第2章《九尾绯祭》
     sfx.previewTrack('bamboo', 'boss', 2);
-    expect(sfx.getCurrentTrackTitle()).toBe('鬼刃断月');
+    expect(sfx.getCurrentTrackTitle()).toBe('影刃断月');
     expect(sfx.getBossPhase()).toBe(2);
     expect(sfx.getCurrentBpm()).toBe(121);
 
@@ -2201,5 +2201,67 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     }
     expect(sawWithSwap).toBe(true);
     expect(saw3Items).toBe(true);
+  });
+
+  it('validates TapTap pre-launch compliance cleanup (IP skin migration, clean copy & AdManager placeholder guard)', async () => {
+    // 1. EVA IP 皮肤已下架替换为原创「紫电先锋」，且老玩家存档中的 mecha_cat_eva 无缝迁移到 mecha_cat_neon
+    expect(HERO_SKINS.some((s) => s.id === 'mecha_cat_eva' || s.name.includes('初号'))).toBe(false);
+    const neonSkin = HERO_SKINS.find((s) => s.id === 'mecha_cat_neon');
+    expect(neonSkin?.name).toBe('紫电先锋');
+
+    const mem = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+    };
+    mem.set(
+      'cat_blade_brawl_progress_v1',
+      JSON.stringify({
+        version: 5,
+        selectedHeroId: 'mecha_cat',
+        unlockedHeroIds: ['star_cat', 'mecha_cat'],
+        unlockedSkinIds: ['star_cat_default', 'mecha_cat_default', 'mecha_cat_eva'],
+        selectedSkinByHero: { mecha_cat: 'mecha_cat_eva' },
+        skinAdProgress: { mecha_cat_eva: 1 },
+      }),
+    );
+    const migrated = new ProgressStore(backend, () => '2026-12-03');
+    expect(migrated.getSnapshot().unlockedSkinIds).toContain('mecha_cat_neon');
+    expect(migrated.getSnapshot().unlockedSkinIds).not.toContain('mecha_cat_eva');
+    expect(migrated.getSelectedSkinId('mecha_cat')).toBe('mecha_cat_neon');
+    expect(migrated.getSnapshot().skinAdProgress['mecha_cat_neon']).toBe(1);
+
+    // 2. 敏感文案审查：章节/音乐目录/武器/道具均不包含高敏词
+    const allCopy = [
+      ...CHAPTER_LIST.map((c) => `${c.name} ${c.bossName} ${c.subtitle}`),
+      ...MUSIC_CATALOG.map((m) => `${m.bossName} ${m.bossTitle}`),
+      ...WEAPON_LIST.map((w) => `${w.name} ${w.description} ${w.evolutionT3 ?? ''} ${w.evolutionT4 ?? ''}`),
+      ...ITEMS.map((it) => `${it.name} ${it.description}`),
+      ...ENDLESS_APEX_BLESSINGS.map((b) => `${b.name} ${b.description}`),
+    ].join(' ');
+    for (const banned of ['武士骨兵', '骷髅', '黑市', '死光', '血月', '血铸', '竹林鬼武者', '九尾炎魔狐', '初号紫机']) {
+      expect(allCopy).not.toContain(banned);
+    }
+
+    // 3. AdManager 占位符安全拦截：TapTap 真机容器若仍为 REPLACE_WITH_* 占位串，不调用非法 ID 且安全返回 false
+    const ad = new AdManager();
+    expect(ad.isAdUnitConfigured('shop_refresh')).toBe(false);
+    const g = globalThis as unknown as { tap?: { createRewardedVideoAd?: (opts: { adUnitId: string }) => unknown } };
+    const prevTap = g.tap;
+    let createCalls = 0;
+    try {
+      g.tap = {
+        createRewardedVideoAd: () => {
+          createCalls++;
+          throw new Error('should not be called for placeholder adUnitId');
+        },
+      };
+      const ok = await ad.showRewardedVideo('shop_refresh');
+      expect(ok).toBe(false);
+      expect(createCalls).toBe(0);
+    } finally {
+      if (prevTap === undefined) delete g.tap;
+      else g.tap = prevTap;
+    }
   });
 });

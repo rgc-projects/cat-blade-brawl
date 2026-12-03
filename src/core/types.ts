@@ -58,7 +58,7 @@ export type SkinAccessory =
   | 'shrine_bell'
   | 'volt_horns'
   | 'astral_halo'
-  | 'blood_moon'
+  | 'crimson_moon'
   | 'frost_lotus'
   | 'cyber_visor_ear';
 
@@ -445,7 +445,7 @@ export interface ShockwaveRingEntity {
   accentColor: string;
   life: number;
   maxLife: number;
-  kind: 'ring' | 'plasma' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'blood_moon';
+  kind: 'ring' | 'plasma' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'crimson_moon';
   rotation: number;
 }
 

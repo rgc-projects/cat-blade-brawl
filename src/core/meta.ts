@@ -62,7 +62,7 @@ export const TALENTS: Record<TalentId, TalentDef> = {
     costStep: 16,
     perLevelValue: 3,
     unitLabel: '初始金币',
-    description: '永久提升开局黑市启动金币（每级 +3 金）',
+    description: '永久提升开局军械库启动金币（每级 +3 金）',
   },
   focus: {
     id: 'focus',

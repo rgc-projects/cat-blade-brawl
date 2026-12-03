@@ -1132,7 +1132,7 @@ function renderLobbyOverlay(): void {
                 <span>${seen ? w.name : '???'}</span>
                 <span style="font-size:10px;">伤害 ${w.baseDamage}</span>
               </div>
-              <div class="codex-desc">${seen ? w.description : '在黑市购买或装备后解锁收录'}</div>
+              <div class="codex-desc">${seen ? w.description : '在星穹军械库购买或装备后解锁收录'}</div>
             </div>
           `;
         }).join('')
@@ -1533,7 +1533,7 @@ function renderLobbyOverlay(): void {
                     <div class="loadout-card-lv ${isMax ? 'max' : ''}">${isMax ? '★ Lv.5 传家宝（开局2阶）' : `熟练 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL} · ${m.kills}/${nextKillTarget}`}</div>
                   </div>
                 </div>
-                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}%${evoHint}` : `${w.description}${evoHint}`) : '局内黑市获得过即可带出装备'}</div>
+                <div class="loadout-card-desc">${unlocked ? (bonusDmg > 0 ? `加成：伤害+${bonusDmg}% · 暴击+${bonusCrit}%${evoHint}` : `${w.description}${evoHint}`) : '局内军械库获得过即可带出装备'}</div>
                 <div class="loadout-card-actions">
                   ${
                     unlocked
@@ -2547,7 +2547,7 @@ function renderShopOverlay(): void {
   const shopFtueHtml = showShopFtue
     ? `
       <div class="ftue-shop-strip">
-        <span>黑市贴士：购买同名同阶武器可自动合成高阶，金币不够可点卡片右上角 🔒 锁定留到下波！</span>
+        <span>军械库贴士：购买同名同阶武器可自动合成高阶，金币不够可点卡片右上角 🔒 锁定留到下波！</span>
         <button id="btn-dismiss-shop-ftue" class="ftue-close" type="button">知道了</button>
       </div>
     `
@@ -2618,7 +2618,7 @@ function renderShopOverlay(): void {
     <div class="screen-shell shop-shell" style="position:relative;">
       <div class="topbar shop-topbar">
         <div class="brand-block">
-          <div class="brand-title" style="font-size:22px;">黑市军械库</div>
+          <div class="brand-title" style="font-size:22px;">星穹军械库</div>
           <span class="brand-code">${
             engine.endlessMode
               ? `ENDLESS W${String(engine.waveIndex + 1).padStart(2, '0')} // ${endlessPhase?.phaseLabel ?? ''} · 烈度 Lv.${engine.endlessBossKills + 1}`
