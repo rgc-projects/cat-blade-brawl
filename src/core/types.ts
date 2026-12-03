@@ -578,3 +578,56 @@ export interface PlayerStats {
   bossDamagePct: number;
   damageTakenMult: number;
 }
+
+export type RunResumePhase = 'shop' | 'blessing' | 'combat_wave_start';
+
+export interface RunCheckpointWeapon {
+  defId: string;
+  tier: WeaponTier;
+  overclockLevel: number;
+  damageDealt: number;
+}
+
+/**
+ * 局内离散安全节点断点快照（借鉴《土豆兄弟》波次/商店节点架构，100% 零 DOM 纯 JSON，防 SL 固化货架）
+ */
+export interface RunCheckpoint {
+  version: 1;
+  savedAt: number;
+  resumePhase: RunResumePhase;
+  chapterId: ChapterId;
+  endlessMode: boolean;
+  waveIndex: number;
+  activeHeroId: HeroId;
+  activeSkinId: string;
+  gold: number;
+  playerHp: number;
+  playerShieldCharges: number;
+  totalKills: number;
+  maxCombo: number;
+  skillDamageDealt: number;
+  revivedThisRun: boolean;
+  endlessBossKills: number;
+  lastClearedBossName: string;
+  elapsedSec: number;
+  goldBastionHpApplied: number;
+  stats: PlayerStats;
+  ownedItems: string[];
+  ownedBlessings: string[];
+  weapons: RunCheckpointWeapon[];
+  weaponKillsThisRun: Record<string, number>;
+  weaponMaxTierThisRun: Record<string, WeaponTier>;
+  weaponMasteryLevels: Record<string, number>;
+  // 军械库防 SL 固化货架与广告/金币频控计数
+  shopOffers: ShopOffer[];
+  shopRerollCost: number;
+  shopFreeRerollsUsed: number;
+  shopFreeRerollsTotalUsed: number;
+  shopGoldRerollsUsed: number;
+  // 祝福选择防 SL 固化选项
+  pendingBlessingIds: string[];
+  blessingPicksRemaining: number;
+  blessingExtraAdsUsed: number;
+  blessingReturnPhase: 'combat' | 'shop';
+  blessingSource: 'elite' | 'boss';
+}

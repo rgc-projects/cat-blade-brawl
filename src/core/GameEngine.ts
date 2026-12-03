@@ -43,6 +43,8 @@ import {
   PickupEntity,
   PlayerStats,
   ProjectileEntity,
+  RunCheckpoint,
+  RunResumePhase,
   RotatingLaserEntity,
   ShockwaveRingEntity,
   ShopOffer,
@@ -5517,5 +5519,264 @@ export class GameEngine {
     this.shakeTime = this.shakeTrauma / 2.8;
     this.shakeMagnitude = this.shakeTrauma * this.shakeTrauma * 11;
     this.shakeGateTimer = 0.12;
+  }
+
+  /**
+   * 导出当前局内断点快照（仅在离散安全节点调用：进军械库/买卖刷新锁定后/祝福弹层/新波开始时）
+   * 固化当前货架与祝福选项，兼顾崩溃/切后台续战与防 SL 刷商店
+   */
+  public exportRunCheckpoint(savedAt: number = Date.now()): RunCheckpoint | null {
+    if (this.phase === 'menu' || this.phase === 'victory' || this.phase === 'defeat') {
+      return null;
+    }
+    const resumePhase: RunResumePhase =
+      this.phase === 'shop'
+        ? 'shop'
+        : this.phase === 'blessing'
+          ? 'blessing'
+          : 'combat_wave_start';
+
+    return {
+      version: 1,
+      savedAt,
+      resumePhase,
+      chapterId: this.chapterId,
+      endlessMode: this.endlessMode,
+      waveIndex: this.waveIndex,
+      activeHeroId: this.activeHeroId,
+      activeSkinId: this.activeSkinId,
+      gold: this.gold,
+      playerHp: Math.max(1, Math.round(this.playerHp)),
+      playerShieldCharges: this.playerShieldCharges,
+      totalKills: this.totalKills,
+      maxCombo: this.maxCombo,
+      skillDamageDealt: Math.round(this.skillDamageDealt),
+      revivedThisRun: this.revivedThisRun,
+      endlessBossKills: this.endlessBossKills,
+      lastClearedBossName: this.lastClearedBossName,
+      elapsedSec: Math.round(this.elapsedSec * 10) / 10,
+      goldBastionHpApplied: this.goldBastionHpApplied,
+      stats: { ...this.stats },
+      ownedItems: [...this.ownedItems],
+      ownedBlessings: [...this.ownedBlessings],
+      weapons: this.weapons.map((w) => ({
+        defId: w.defId,
+        tier: w.tier,
+        overclockLevel: w.overclockLevel,
+        damageDealt: Math.round(w.damageDealt),
+      })),
+      weaponKillsThisRun: { ...this.weaponKillsThisRun },
+      weaponMaxTierThisRun: { ...this.weaponMaxTierThisRun },
+      weaponMasteryLevels: { ...this.weaponMasteryLevels },
+      shopOffers: this.shopOffers.map((o) => ({ ...o })),
+      shopRerollCost: this.shopRerollCost,
+      shopFreeRerollsUsed: this.shopFreeRerollsUsed,
+      shopFreeRerollsTotalUsed: this.shopFreeRerollsTotalUsed,
+      shopGoldRerollsUsed: this.shopGoldRerollsUsed,
+      pendingBlessingIds: this.pendingBlessings.map((b) => b.id),
+      blessingPicksRemaining: this.blessingPicksRemaining,
+      blessingExtraAdsUsed: this.blessingExtraAdsUsed,
+      blessingReturnPhase: this.blessingReturnPhase,
+      blessingSource: this.blessingSource,
+    };
+  }
+
+  /**
+   * 从离散断点快照无损恢复一局游戏
+   * - shop：原样恢复军械库与 4 张货架（含锁定与刷新频控计数）
+   * - blessing：原样恢复 3 张祝福选项（若原返回态为 combat 则先干净初始化当前波次）
+   * - combat_wave_start：干净开启当前波次并精确恢复战前血量（绝不重复触发过波回血）
+   */
+  public restoreRunCheckpoint(cp: RunCheckpoint): boolean {
+    if (!cp || cp.version !== 1) return false;
+    if (!(cp.chapterId in CHAPTERS) || !(cp.activeHeroId in HEROES)) return false;
+
+    const hero = HEROES[cp.activeHeroId];
+    const migratedSkinId = cp.activeSkinId === 'mecha_cat_eva' ? 'mecha_cat_neon' : cp.activeSkinId;
+    const skin = resolveHeroSkin(hero.id, migratedSkinId);
+
+    this.activeHeroId = hero.id;
+    this.activeSkinId = skin.id;
+    this.chapterId = cp.chapterId;
+    this.endlessMode = Boolean(cp.endlessMode);
+    this.dashMaxCooldown = hero.skill.cooldownSec;
+    this.waveIndex = Math.max(0, Math.floor(Number(cp.waveIndex) || 0));
+    if (!this.endlessMode) {
+      this.waveIndex = Math.min(this.waveIndex, CHAPTERS[this.chapterId].waves.length - 1);
+    }
+
+    this.stats = { ...this.createDefaultStats(), ...(cp.stats ?? {}) };
+    this.goldBastionHpApplied = Math.max(0, Number(cp.goldBastionHpApplied) || 0);
+    this.gold = Math.max(0, Math.floor(Number(cp.gold) || 0));
+    this.totalKills = Math.max(0, Math.floor(Number(cp.totalKills) || 0));
+    this.maxCombo = Math.max(0, Math.floor(Number(cp.maxCombo) || 0));
+    this.comboCount = 0;
+    this.comboTimer = 0;
+    this.skillDamageDealt = Math.max(0, Number(cp.skillDamageDealt) || 0);
+    this.revivedThisRun = Boolean(cp.revivedThisRun);
+    this.endlessBossKills = Math.max(0, Math.floor(Number(cp.endlessBossKills) || 0));
+    this.lastClearedBossName = typeof cp.lastClearedBossName === 'string' ? cp.lastClearedBossName : '';
+    this.elapsedSec = Math.max(0, Number(cp.elapsedSec) || 0);
+    this.paused = false;
+    this.bossEnraged = false;
+    this.eliteEscapedLastWave = false;
+    this.playerSpeedBoostTimer = 0;
+    this.playerSlowTimer = 0;
+    this.playerOverdriveTimer = 0;
+    this.ultCutInTimer = 0;
+    this.swarmRushTriggered = false;
+    this.swarmRushBannerTimer = 0;
+
+    this.ownedItems = Array.isArray(cp.ownedItems)
+      ? cp.ownedItems.filter((id) => typeof id === 'string')
+      : [];
+    this.ownedBlessings = Array.isArray(cp.ownedBlessings)
+      ? cp.ownedBlessings.filter((id) => typeof id === 'string')
+      : [];
+
+    this.weaponKillsThisRun = {};
+    if (cp.weaponKillsThisRun && typeof cp.weaponKillsThisRun === 'object') {
+      for (const [wid, cnt] of Object.entries(cp.weaponKillsThisRun)) {
+        if (wid in WEAPONS) this.weaponKillsThisRun[wid] = Math.max(0, Math.floor(Number(cnt) || 0));
+      }
+    }
+    this.weaponMaxTierThisRun = {};
+    if (cp.weaponMaxTierThisRun && typeof cp.weaponMaxTierThisRun === 'object') {
+      for (const [wid, t] of Object.entries(cp.weaponMaxTierThisRun)) {
+        if (wid in WEAPONS) {
+          this.weaponMaxTierThisRun[wid] = Math.max(1, Math.min(4, Math.floor(Number(t) || 1))) as WeaponTier;
+        }
+      }
+    }
+    this.weaponMasteryLevels = {};
+    if (cp.weaponMasteryLevels && typeof cp.weaponMasteryLevels === 'object') {
+      for (const [wid, lv] of Object.entries(cp.weaponMasteryLevels)) {
+        if (wid in WEAPONS) this.weaponMasteryLevels[wid] = Math.max(1, Math.floor(Number(lv) || 1));
+      }
+    }
+
+    // 重建武器槽（保留阶位、超限级与累计伤害）
+    this.weapons = [];
+    if (Array.isArray(cp.weapons)) {
+      for (const cw of cp.weapons.slice(0, MAX_WEAPONS)) {
+        if (!cw || !(cw.defId in WEAPONS)) continue;
+        const tier = Math.max(1, Math.min(4, Math.floor(Number(cw.tier) || 1))) as WeaponTier;
+        const oc = tier === 4 ? Math.max(0, Math.floor(Number(cw.overclockLevel) || 0)) : 0;
+        const status = this.addOrMergeWeapon(cw.defId, tier, false, false);
+        if (status === 'equipped') {
+          const added = this.weapons[this.weapons.length - 1];
+          added.overclockLevel = oc;
+          added.damageDealt = Math.max(0, Number(cw.damageDealt) || 0);
+        }
+      }
+    }
+    if (this.weapons.length === 0) {
+      for (const sw of hero.starterWeapons) {
+        this.addOrMergeWeapon(sw.defId, sw.tier, false, false);
+      }
+    }
+
+    // 恢复商店固化货架（推进 nextId 防止 offerId 冲突）
+    let maxOfferId = this.nextId;
+    const itemIdSet = new Set(ITEMS.map((it) => it.id));
+    this.shopOffers = Array.isArray(cp.shopOffers)
+      ? cp.shopOffers
+          .filter((o) => {
+            if (!o || (o.kind !== 'weapon' && o.kind !== 'item')) return false;
+            return o.kind === 'weapon' ? o.defId in WEAPONS : itemIdSet.has(o.defId);
+          })
+          .map((o) => {
+            const oid = Math.max(1, Math.floor(Number(o.offerId) || this.nextId++));
+            if (oid >= maxOfferId) maxOfferId = oid + 1;
+            return {
+              offerId: oid,
+              kind: o.kind,
+              defId: o.defId,
+              tier: o.tier ? (Math.max(1, Math.min(4, Math.floor(o.tier))) as WeaponTier) : undefined,
+              isOverclock: Boolean(o.isOverclock),
+              price: Math.max(1, Math.floor(Number(o.price) || 1)),
+              sold: Boolean(o.sold),
+              locked: Boolean(o.locked),
+            };
+          })
+      : [];
+    this.nextId = Math.max(this.nextId, maxOfferId + 1);
+    this.shopGoldRerollsUsed = Math.max(0, Math.floor(Number(cp.shopGoldRerollsUsed) || 0));
+    this.shopRerollCost = Math.max(1, Math.floor(Number(cp.shopRerollCost) || this.getNextGoldRerollCost()));
+    this.shopFreeRerollsUsed = Math.max(0, Math.floor(Number(cp.shopFreeRerollsUsed) || 0));
+    this.shopFreeRerollsTotalUsed = Math.max(0, Math.floor(Number(cp.shopFreeRerollsTotalUsed) || 0));
+
+    // 恢复祝福弹层
+    const allBlessingsById = new Map<string, BlessingDef>();
+    for (const b of BLESSINGS) allBlessingsById.set(b.id, b);
+    for (const b of ENDLESS_APEX_BLESSINGS) allBlessingsById.set(b.id, b);
+    this.pendingBlessings = Array.isArray(cp.pendingBlessingIds)
+      ? cp.pendingBlessingIds
+          .map((id) => allBlessingsById.get(id))
+          .filter((b): b is BlessingDef => Boolean(b))
+      : [];
+    this.blessingPicksRemaining = Math.max(0, Math.floor(Number(cp.blessingPicksRemaining) || 0));
+    this.blessingExtraAdsUsed = Math.max(0, Math.min(2, Math.floor(Number(cp.blessingExtraAdsUsed) || 0)));
+    this.blessingReturnPhase = cp.blessingReturnPhase === 'shop' ? 'shop' : 'combat';
+    this.blessingSource = cp.blessingSource === 'boss' ? 'boss' : 'elite';
+
+    const targetHp = Math.max(1, Math.min(this.stats.maxHp, Math.round(Number(cp.playerHp) || this.stats.maxHp)));
+    const targetShields = Math.max(
+      0,
+      Math.min(this.stats.phaseShieldMax, Math.floor(Number(cp.playerShieldCharges) || 0)),
+    );
+
+    const clearArenaEntities = () => {
+      this.enemies = [];
+      this.projectiles = [];
+      this.pickups = [];
+      this.particles = [];
+      this.floatingTexts = [];
+      this.afterimages = [];
+      this.slashBursts = [];
+      this.lightningBolts = [];
+      this.beams = [];
+      this.shockwaves = [];
+      this.rotatingLasers = [];
+      this.hazards = [];
+      this.ultZones = [];
+      this.playerX = ARENA_W / 2;
+      this.playerY = ARENA_H / 2;
+      this.playerVx = 0;
+      this.playerVy = 0;
+      this.scarf.reset(this.playerX, this.playerY - 4, this.playerFacingX);
+      this.positionWeaponsForPreview();
+    };
+
+    if (cp.resumePhase === 'shop') {
+      clearArenaEntities();
+      this.playerHp = targetHp;
+      this.playerShieldCharges = targetShields;
+      if (this.shopOffers.length === 0) {
+        this.generateShopOffers(true);
+      }
+      this.phase = 'shop';
+      return true;
+    }
+
+    if (cp.resumePhase === 'blessing' && this.pendingBlessings.length > 0 && this.blessingPicksRemaining > 0) {
+      if (this.blessingReturnPhase === 'shop') {
+        clearArenaEntities();
+        this.playerHp = targetHp;
+        this.playerShieldCharges = targetShields;
+      } else {
+        this.startWave(this.waveIndex);
+        this.playerHp = targetHp;
+        this.playerShieldCharges = targetShields;
+      }
+      this.phase = 'blessing';
+      return true;
+    }
+
+    // combat_wave_start（或祝福列表为空时安全回退）
+    this.startWave(this.waveIndex);
+    this.playerHp = targetHp;
+    this.playerShieldCharges = targetShields;
+    return true;
   }
 }

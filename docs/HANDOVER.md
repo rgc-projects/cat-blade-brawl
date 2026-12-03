@@ -13,7 +13,7 @@
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
 | **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（约 `124.44 KB`，`npm run pack:h5` 一键生成） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **53/53 全部通过**；TapTap 提审 IP/敏感词合规清理与 `AdManager` 占位符拦截完成；桌面 `1280×800` & 手机竖屏 `390×844` 均经浏览器实机验证 0 报错 |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **54/54 全部通过**；TapTap 提审 IP/敏感词合规清理、`AdManager` 占位符拦截、局内断点续战 + A/B 防损档 + 存档码导入导出均已实测通过 |
 
 ---
 
@@ -114,6 +114,10 @@ cat-blade-brawl/
   - **移除潜在 IP 风险皮肤**：`mecha_cat_eva`（初号紫机）重构为原创赛博皮肤 `mecha_cat_neon`（紫电先锋，青蓝能量纹 + 机甲紫），`ProgressStore.ts` 自动静默迁移老存档的解锁、穿戴与广告进度。
   - **敏感文案与视觉过审净化**：全量替换「武士骨兵 / 黑市 / 死光 / 血月 / 血铸 / 血樱 / 鬼武者 / 炎魔狐 / 魔王」等高敏词为「机甲武士 / 星穹军械库 / 激光 / 绯月 / 星核铸体 / 绯樱幻刃 / 竹林影武者 / 九尾炎灵狐 / 终焉双刃机皇」，并同步原声试听间曲名（《影刃断月》）；受击屏闪由刺眼暗红柔和调整为半透明霓虹品红能量光晕（峰值 `0.22`）。
   - **`AdManager` 占位符安全拦截**：新增 `isAdUnitConfigured()` 与 `REPLACE_WITH_*` 真机占位符拦截，未填入正式/测试 `adUnitId` 时在 TapTap 容器内安全返回 `false` 而不抛 SDK 异常。
+- **《土豆兄弟》式局内断点续战 + 本地 A/B 防损档 + 跨设备存档码（零后端单机三防线）**：
+  - **离散安全节点断点快照（`GameEngine.exportRunCheckpoint` / `restoreRunCheckpoint`）**：仅在进入星穹军械库、买卖/刷新/锁定、祝福选择、进入下一波、续战无尽及广告复活等低频节点落盘（战斗帧零 IO），固化当前 4 张商品卡与锁定/频控状态防 SL 刷商店；胜利/战败/主动放弃立刻清档防强退逃死；大厅展示「继续突围」与「结算放弃」双操作并完整保留增量结算台账，零重复计次。
+  - **本地主备双槽（A/B 备份）**：每次保存先保留上一份健康 JSON 到 `_bak` 槽，主档写盘中断损坏时启动自动无感恢复并自愈。
+  - **带 FNV-1a 校验和的跨设备存档码（`CBB1:<hex>:<base64>`）**：设置面板支持一键导出复制与校验导入，零后端、零联网、不影响无个人信息声明，彻底解决换手机/清缓存丢档痛点。
 
 ---
 

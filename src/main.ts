@@ -223,6 +223,9 @@ let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
 let confirmResetPending = false;
+let confirmAbandonRunPending = false;
+let saveCodePanelMode: 'none' | 'export' | 'import' = 'none';
+let currentRunIsTrial = false;
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
 let selectedChapterId: ChapterId = progressStore.getSelectedChapterId();
@@ -393,6 +396,90 @@ function pollMoveInput(): void {
   input.moveY = y;
 }
 
+function persistCurrentRunCheckpoint(): void {
+  if (engine.phase === 'menu' || engine.phase === 'victory' || engine.phase === 'defeat') return;
+  if (engine.phase === 'combat' && engine.waveIndex <= 0) return;
+  const cp = engine.exportRunCheckpoint();
+  if (!cp) return;
+  progressStore.saveRunCheckpoint(cp, {
+    runCounted: recordedRunCounted,
+    recordedKills,
+    recordedStardust,
+    recordedWeaponKills: { ...recordedWeaponKills },
+    doubledStardust: doubledStardustThisRun,
+    isTrial: currentRunIsTrial,
+  });
+}
+
+function resumeSavedRun(): boolean {
+  const saved = progressStore.loadRunCheckpoint();
+  if (!saved) return false;
+  if (!engine.restoreRunCheckpoint(saved.checkpoint)) {
+    progressStore.clearRunCheckpoint();
+    return false;
+  }
+  inspectedHeroId = engine.activeHeroId;
+  inspectedSkinId = engine.activeSkinId;
+  selectedChapterId = engine.chapterId;
+  selectedEndless = engine.endlessMode;
+  runRecorded = false;
+  recordedRunCounted = saved.settlement.runCounted;
+  recordedKills = saved.settlement.recordedKills;
+  recordedStardust = saved.settlement.recordedStardust;
+  recordedWeaponKills = { ...saved.settlement.recordedWeaponKills };
+  doubledStardustThisRun = saved.settlement.doubledStardust;
+  currentRunIsTrial = saved.settlement.isTrial;
+  lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
+  confirmAbandonRunPending = false;
+  loadoutPickerSlot = null;
+  mobileDrawer = null;
+  jukeboxPreview = null;
+  joystick.reset();
+  lastPhase = engine.phase;
+  syncMusicMode();
+  renderOverlay();
+  syncHud();
+  triggerBossWarningIfPresent();
+  const waveNum = engine.waveIndex + 1;
+  const modeLabel = engine.endlessMode ? `∞ 无尽第 ${waveNum} 层` : `${CHAPTERS[engine.chapterId].name} · 第 ${waveNum} 波`;
+  showToast(`已恢复上次突围进度（${modeLabel}）`);
+  return true;
+}
+
+function abandonSavedRunAndSettle(): void {
+  const saved = progressStore.loadRunCheckpoint();
+  if (!saved) {
+    confirmAbandonRunPending = false;
+    return;
+  }
+  const cp = saved.checkpoint;
+  const s = saved.settlement;
+  let settledDust = 0;
+  const deltaKills = Math.max(0, cp.totalKills - s.recordedKills);
+  if (deltaKills > 0 || cp.waveIndex > 0) {
+    const deltaWeaponKills: Record<string, number> = {};
+    for (const [wid, count] of Object.entries(cp.weaponKillsThisRun)) {
+      const delta = Math.max(0, count - (s.recordedWeaponKills[wid] ?? 0));
+      if (delta > 0) deltaWeaponKills[wid] = delta;
+    }
+    const heroName = HEROES[cp.activeHeroId]?.name ?? '星刃猫侠';
+    const res = progressStore.recordRunResult(deltaKills, cp.waveIndex + 1, false, cp.maxCombo, {
+      chapterId: cp.chapterId,
+      endless: cp.endlessMode,
+      heroName,
+      weaponKills: deltaWeaponKills,
+      weaponMaxTier: cp.weaponMaxTierThisRun,
+      incremental: s.runCounted,
+      stardustAlreadyAwarded: s.recordedStardust,
+      totalRunKillsForStardust: cp.totalKills,
+    });
+    settledDust = res.stardustEarned;
+  }
+  progressStore.clearRunCheckpoint();
+  confirmAbandonRunPending = false;
+  showToast(settledDust > 0 ? `已放弃上次进度，结算获得 +${settledDust} 星尘` : '已清除上次未完成进度');
+}
+
 function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   const finalHero =
     isTrial || progressStore.isHeroUnlocked(heroId) ? heroId : progressStore.getSelectedHeroId();
@@ -404,6 +491,9 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
     progressStore.selectHero(finalHero);
     progressStore.selectSkin(finalHero, finalSkin);
   }
+  progressStore.clearRunCheckpoint();
+  confirmAbandonRunPending = false;
+  currentRunIsTrial = isTrial;
   inspectedHeroId = finalHero;
   inspectedSkinId = finalSkin;
   runRecorded = false;
@@ -960,6 +1050,41 @@ function renderLobbyOverlay(): void {
     `;
   }
 
+  const savedRun = progressStore.loadRunCheckpoint();
+  const resumeBannerHtml = savedRun
+    ? (() => {
+        const cp = savedRun.checkpoint;
+        const rHero = HEROES[cp.activeHeroId]?.name ?? '星刃猫侠';
+        const rWave = cp.waveIndex + 1;
+        const rCh = CHAPTERS[cp.chapterId];
+        const rMode = cp.endlessMode
+          ? `∞ 无尽第 ${rWave} 层`
+          : `${rCh?.name ?? '主线'} · 第 ${rWave}/${rCh?.waves.length ?? 12} 波`;
+        const rStage =
+          cp.resumePhase === 'shop'
+            ? '星穹军械库'
+            : cp.resumePhase === 'blessing'
+              ? '金色祝福选择'
+              : '波次开战前';
+        return `
+          <div class="resume-run-banner">
+            <div class="resume-run-meta">
+              <span class="resume-run-tag">断点续战</span>
+              <span class="resume-run-info"><strong>${rHero}</strong> · ${rMode} · ${rStage}</span>
+            </div>
+            <div class="resume-run-actions">
+              <button id="btn-resume-saved-run" class="btn btn-cyan" type="button" style="padding:6px 12px;font-size:12px;">
+                ${ICONS.play(11)} 继续突围
+              </button>
+              <button id="btn-abandon-saved-run" class="btn ${confirmAbandonRunPending ? 'btn-primary' : 'btn-ghost'}" type="button" style="padding:6px 10px;font-size:11.5px;">
+                ${confirmAbandonRunPending ? '确认结算放弃' : '放弃'}
+              </button>
+            </div>
+          </div>
+        `;
+      })()
+    : '';
+
   const renderFlankSlot = (slotIdx: 0 | 1): string => {
     const wid = heroLoadout[slotIdx];
     const def = WEAPONS[wid];
@@ -1285,6 +1410,7 @@ function renderLobbyOverlay(): void {
             <div class="roster-grid">${rosterCardsHtml}</div>
             ${chapterStripHtml}
             ${mobChapterBannerHtml}
+            ${resumeBannerHtml}
             <div class="launch-dock">
               <div class="launch-hint">
                 <strong style="color:#e2e8f0;">${selectedEndless ? '∞ 无尽突围模式' : `${CHAPTERS[selectedChapterId].name} · ${CHAPTERS[selectedChapterId].subtitle}`}</strong><span class="launch-ctrl-tip"><br/>${!heroUnlocked ? `解锁条件：${heroInfo.statusText}（${Math.round(heroInfo.ratio * 100)}%）` : isTouchMode ? '单指滑动走位 · 点击右下键释放主动技' : 'WASD / 方向键走位 · 空格释放主动技'}</span>
@@ -1492,7 +1618,39 @@ function renderLobbyOverlay(): void {
             </div>
           </div>
           <div class="setting-row">
-            <span>本地进度存档（${tapPlatform.isMiniGameEnv() ? 'TapTap 小游戏' : 'Web 本地'}）</span>
+            <span>存档备份与迁移（换机存档码）</span>
+            <div style="display:flex;gap:6px;">
+              <button id="btn-export-save-code" class="btn ${saveCodePanelMode === 'export' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;">导出存档码</button>
+              <button id="btn-import-save-code-open" class="btn ${saveCodePanelMode === 'import' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;">导入存档码</button>
+            </div>
+          </div>
+          ${
+            saveCodePanelMode === 'export'
+              ? `
+            <div class="save-code-panel">
+              <div class="save-code-hint">复制下方存档码并妥善保存（如备忘录），换手机或清缓存后可随时导入恢复全部局外进度：</div>
+              <textarea id="save-code-export-box" class="save-code-textarea" readonly rows="3">${progressStore.exportSaveCode()}</textarea>
+              <div class="save-code-actions">
+                <button id="btn-copy-save-code" class="btn btn-cyan" type="button" style="padding:6px 12px;font-size:12px;">一键复制存档码</button>
+                <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">收起</button>
+              </div>
+            </div>
+          `
+              : saveCodePanelMode === 'import'
+                ? `
+            <div class="save-code-panel">
+              <div class="save-code-hint">粘贴以 <code>CBB1:</code> 开头的完整存档码，校验通过后将覆盖当前本地存档：</div>
+              <textarea id="save-code-import-box" class="save-code-textarea" rows="3" placeholder="在此粘贴 CBB1:... 存档码"></textarea>
+              <div class="save-code-actions">
+                <button id="btn-apply-save-code" class="btn btn-primary" type="button" style="padding:6px 12px;font-size:12px;">校验并导入</button>
+                <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">取消</button>
+              </div>
+            </div>
+          `
+                : ''
+          }
+          <div class="setting-row">
+            <span>本地进度存档（${tapPlatform.isMiniGameEnv() ? 'TapTap 小游戏' : 'Web 本地'} · 双槽防损）</span>
             <button id="btn-reset-save" class="btn ${confirmResetPending ? 'btn-primary' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
               ${confirmResetPending ? '再次点击确认清空' : '重置存档'}
             </button>
@@ -1994,6 +2152,7 @@ function renderLobbyOverlay(): void {
   document.getElementById('btn-close-settings')?.addEventListener('click', () => {
     sound.playUiClick();
     settingsOpen = false;
+    saveCodePanelMode = 'none';
     confirmResetPending = false;
     renderLobbyOverlay();
   });
@@ -2090,6 +2249,77 @@ function renderLobbyOverlay(): void {
     renderLobbyOverlay();
   });
 
+  document.getElementById('btn-export-save-code')?.addEventListener('click', () => {
+    sound.playUiClick();
+    saveCodePanelMode = saveCodePanelMode === 'export' ? 'none' : 'export';
+    confirmResetPending = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-import-save-code-open')?.addEventListener('click', () => {
+    sound.playUiClick();
+    saveCodePanelMode = saveCodePanelMode === 'import' ? 'none' : 'import';
+    confirmResetPending = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-save-code')?.addEventListener('click', () => {
+    sound.playUiClick();
+    saveCodePanelMode = 'none';
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-copy-save-code')?.addEventListener('click', async () => {
+    sound.playUiClick();
+    const box = document.getElementById('save-code-export-box') as HTMLTextAreaElement | null;
+    const code = box?.value ?? progressStore.exportSaveCode();
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(code);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied && box) {
+      box.focus();
+      box.select();
+      try {
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      }
+    }
+    showToast(copied ? '✅ 存档码已复制到剪贴板！请妥善保存' : '已全选存档码，请手动长按复制');
+  });
+
+  document.getElementById('btn-apply-save-code')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const box = document.getElementById('save-code-import-box') as HTMLTextAreaElement | null;
+    const res = progressStore.importSaveCode(box?.value ?? '');
+    if (!res.ok) {
+      showToast(res.error ?? '存档码无效', true);
+      return;
+    }
+    applyQualityMode(progressStore.getQualityMode());
+    targetFps = progressStore.getTargetFps();
+    showPerfOverlay = progressStore.getShowPerfOverlay();
+    engine.showDamageNumbers = progressStore.getShowDamageNumbers();
+    engine.screenShakeEnabled = progressStore.getScreenShakeEnabled();
+    sound.setVolumes(progressStore.getBgmVolume(), progressStore.getSfxVolume());
+    inspectedHeroId = progressStore.getSelectedHeroId();
+    inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
+    selectedChapterId = progressStore.getSelectedChapterId();
+    selectedEndless = false;
+    saveCodePanelMode = 'none';
+    confirmResetPending = false;
+    confirmAbandonRunPending = false;
+    settingsOpen = false;
+    showToast('✅ 存档码导入成功，进度已恢复！');
+    renderLobbyOverlay();
+  });
+
   document.getElementById('btn-reset-save')?.addEventListener('click', () => {
     sound.playUiClick();
     if (!confirmResetPending) {
@@ -2104,9 +2334,30 @@ function renderLobbyOverlay(): void {
     selectedChapterId = 'bamboo';
     selectedEndless = false;
     settingsOpen = false;
+    saveCodePanelMode = 'none';
     legalModal = null;
     confirmResetPending = false;
+    confirmAbandonRunPending = false;
     showToast('已重置本地存档，回到初始星刃猫侠！');
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-resume-saved-run')?.addEventListener('click', () => {
+    sound.playUiClick();
+    if (!resumeSavedRun()) {
+      showToast('断点存档已失效，已自动清理', true);
+      renderLobbyOverlay();
+    }
+  });
+
+  document.getElementById('btn-abandon-saved-run')?.addEventListener('click', () => {
+    sound.playUiClick();
+    if (!confirmAbandonRunPending) {
+      confirmAbandonRunPending = true;
+      renderLobbyOverlay();
+      return;
+    }
+    abandonSavedRunAndSettle();
     renderLobbyOverlay();
   });
 
@@ -2797,6 +3048,7 @@ function renderShopOverlay(): void {
         const def = WEAPONS[offer.defId];
         showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +8%！`);
       }
+      persistCurrentRunCheckpoint();
       renderShopOverlay();
     });
   });
@@ -2805,6 +3057,7 @@ function renderShopOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       engine.toggleLockOffer(Number(btn.dataset.lock));
+      persistCurrentRunCheckpoint();
       renderShopOverlay();
     });
   });
@@ -2819,6 +3072,7 @@ function renderShopOverlay(): void {
       if (refund > 0 && targetW) {
         showToast(`已出售 ${WEAPONS[targetW.defId].name}·${TIER_META[targetW.tier].label}，返还 +${refund} 金币`);
       }
+      persistCurrentRunCheckpoint();
       renderShopOverlay();
     });
   });
@@ -2827,6 +3081,7 @@ function renderShopOverlay(): void {
     btn.addEventListener('click', () => {
       if (engine.rerollShop(false)) {
         sound.playUiClick();
+        persistCurrentRunCheckpoint();
         renderShopOverlay();
       }
     });
@@ -2842,6 +3097,7 @@ function renderShopOverlay(): void {
       }
       if (engine.rerollShop(true)) {
         sound.playUiClick();
+        persistCurrentRunCheckpoint();
         renderShopOverlay();
       }
     });
@@ -2853,6 +3109,7 @@ function renderShopOverlay(): void {
       shopStatsOpen = false;
       selectedSellUid = null;
       engine.enterNextWaveFromShop();
+      persistCurrentRunCheckpoint();
       lastPhase = engine.phase;
       syncMusicMode();
       renderOverlay();
@@ -2913,6 +3170,7 @@ function renderBlessingOverlay(): void {
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-blessing]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (engine.chooseBlessing(btn.dataset.pickBlessing!)) {
+        persistCurrentRunCheckpoint();
         lastPhase = engine.phase;
         syncMusicMode();
         renderOverlay();
@@ -2924,6 +3182,7 @@ function renderBlessingOverlay(): void {
   document.getElementById('btn-blessing-ad')?.addEventListener('click', async () => {
     const ok = await adManager.showRewardedVideo('blessing_extra');
     if (ok && engine.grantExtraBlessingPickWithAd()) {
+      persistCurrentRunCheckpoint();
       renderBlessingOverlay();
     }
   });
@@ -3159,6 +3418,7 @@ function renderPauseOverlay(): void {
     }
 
     pauseView = 'dps';
+    progressStore.clearRunCheckpoint();
     engine.paused = false;
     engine.phase = 'menu';
     lastPhase = 'menu';
@@ -3289,16 +3549,19 @@ function renderOverlay(): void {
       engine.eliteEscapedLastWave = false;
       showToast('金冠精英已超时撤离 · 错失星辰宝箱', true);
     }
+    persistCurrentRunCheckpoint();
     renderShopOverlay();
     return;
   }
 
   if (engine.phase === 'blessing') {
+    persistCurrentRunCheckpoint();
     renderBlessingOverlay();
     return;
   }
 
-  // victory or defeat（增量结算防复活/续战无尽双倍刷击杀与星尘）
+  // victory or defeat（增量结算防复活/续战无尽双倍刷击杀与星尘，并立即清除断点防强退逃死）
+  progressStore.clearRunCheckpoint();
   const isWin = engine.phase === 'victory';
   if (!runRecorded) {
     runRecorded = true;
@@ -3509,6 +3772,7 @@ function renderOverlay(): void {
     runRecorded = false;
     doubledStardustThisRun = false;
     if (engine.continueIntoEndless()) {
+      persistCurrentRunCheckpoint();
       lastPhase = engine.phase;
       showToast('★ 已保留全部装备与强化，无缝进入 ∞ 无尽突围！');
       syncMusicMode();
@@ -3532,6 +3796,7 @@ function renderOverlay(): void {
     if (ok && engine.reviveWithAd()) {
       runRecorded = false;
       doubledStardustThisRun = false;
+      persistCurrentRunCheckpoint();
       lastPhase = engine.phase;
       syncMusicMode();
       renderOverlay();

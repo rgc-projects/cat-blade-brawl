@@ -2264,4 +2264,118 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       else g.tap = prevTap;
     }
   });
+
+  it('supports Brotato-style discrete mid-run checkpoint resume (anti-SL shop/blessing, no double-heal), A/B backup recovery & checksum save codes', () => {
+    // 1. 局内商店断点导出与恢复（防 SL 固化 4 张货架 + 锁定态 + 超限级 + 广告频控计数）
+    const eng = new GameEngine(() => 0.42);
+    eng.startNewRun('mecha_cat', 'mecha_cat_neon', { vitality: 2 }, { chapterId: 'shrine', endless: true });
+    eng.weapons = [];
+    eng.addOrMergeWeapon('katana', 4, false);
+    eng.weapons[0].overclockLevel = 2;
+    eng.weapons[0].damageDealt = 12345;
+    eng.addOrMergeWeapon('laser_prism', 3, false);
+    eng.gold = 321;
+    eng.totalKills = 456;
+    eng.waveIndex = 14;
+    eng.playerHp = 77;
+    eng.revivedThisRun = true;
+    eng.endlessBossKills = 2;
+    eng.phase = 'shop';
+    eng.shopFreeRerollsUsed = 0;
+    eng.shopFreeRerollsTotalUsed = 0;
+    eng.rerollShop(true);
+    eng.shopFreeRerollsUsed = 1;
+    eng.shopFreeRerollsTotalUsed = 3;
+    eng.shopGoldRerollsUsed = 1;
+    const lockedId = eng.shopOffers[0].offerId;
+    eng.toggleLockOffer(lockedId);
+
+    const shopCp = eng.exportRunCheckpoint(1796292000000);
+    expect(shopCp).not.toBeNull();
+    expect(shopCp!.resumePhase).toBe('shop');
+
+    const restoredShop = new GameEngine(() => 0.99);
+    expect(restoredShop.restoreRunCheckpoint(shopCp!)).toBe(true);
+    expect(restoredShop.phase).toBe('shop');
+    expect(restoredShop.chapterId).toBe('shrine');
+    expect(restoredShop.endlessMode).toBe(true);
+    expect(restoredShop.waveIndex).toBe(14);
+    expect(restoredShop.gold).toBe(321);
+    expect(restoredShop.totalKills).toBe(456);
+    expect(restoredShop.playerHp).toBe(77);
+    expect(restoredShop.revivedThisRun).toBe(true);
+    expect(restoredShop.weapons).toHaveLength(2);
+    expect(restoredShop.weapons[0].overclockLevel).toBe(2);
+    expect(restoredShop.weapons[0].damageDealt).toBe(12345);
+    expect(restoredShop.shopFreeRerollsUsed).toBe(1);
+    expect(restoredShop.shopFreeRerollsTotalUsed).toBe(3);
+    // 防 SL：强退重进后 4 张货架与锁定态完全一致
+    expect(restoredShop.shopOffers.map((o) => `${o.kind}:${o.defId}:${o.price}:${o.locked}`)).toEqual(
+      eng.shopOffers.map((o) => `${o.kind}:${o.defId}:${o.price}:${o.locked}`),
+    );
+
+    // 2. 战斗波次起点恢复：精确保持战前血量，绝不重复触发过波回血
+    restoredShop.enterNextWaveFromShop();
+    restoredShop.playerHp = 62;
+    const waveCp = restoredShop.exportRunCheckpoint();
+    expect(waveCp!.resumePhase).toBe('combat_wave_start');
+    const restoredCombat = new GameEngine(() => 0.5);
+    expect(restoredCombat.restoreRunCheckpoint(waveCp!)).toBe(true);
+    expect(restoredCombat.phase).toBe('combat');
+    expect(restoredCombat.waveIndex).toBe(15);
+    expect(restoredCombat.playerHp).toBe(62);
+    expect(restoredCombat.enemies.length).toBeGreaterThan(0);
+
+    // 3. 结算态不导出断点快照（防死亡强退逃死）
+    restoredCombat.phase = 'defeat';
+    expect(restoredCombat.exportRunCheckpoint()).toBeNull();
+
+    // 4. ProgressStore A/B 双槽防损档：主存档截断损坏后自动从备份槽无感恢复并自愈
+    const mem = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+    };
+    const storeA = new ProgressStore(backend, () => '2026-12-03');
+    storeA.grantBonusStardust(260);
+    storeA.recordRunResult(120, 8, false, 45, { chapterId: 'bamboo', endless: false });
+    storeA.saveRunCheckpoint(shopCp!, {
+      runCounted: true,
+      recordedKills: 100,
+      recordedStardust: 25,
+      recordedWeaponKills: { katana: 60 },
+      doubledStardust: false,
+      isTrial: false,
+    });
+    expect(storeA.hasRunCheckpoint()).toBe(true);
+    expect(storeA.loadRunCheckpoint()!.settlement.recordedKills).toBe(100);
+
+    // 模拟主存档写入中断损坏
+    mem.set('cat_blade_brawl_progress_v1', '{corrupted_json');
+    const recovered = new ProgressStore(backend, () => '2026-12-03');
+    expect(recovered.getSnapshot().stardust).toBeGreaterThanOrEqual(260);
+    expect(mem.get('cat_blade_brawl_progress_v1')!.startsWith('{')).toBe(true);
+
+    // 5. 存档码导出 / 跨设备导入 + FNV-1a 校验和防篡改
+    const code = recovered.exportSaveCode();
+    expect(code.startsWith('CBB1:')).toBe(true);
+
+    const newDeviceMem = new Map<string, string>();
+    const newDeviceStore = new ProgressStore(
+      {
+        getItem: (k) => newDeviceMem.get(k) ?? null,
+        setItem: (k, v) => newDeviceMem.set(k, v),
+      },
+      () => '2026-12-03',
+    );
+    expect(newDeviceStore.importSaveCode('INVALID_CODE').ok).toBe(false);
+    expect(newDeviceStore.importSaveCode(code.slice(0, -4) + 'AAAA').ok).toBe(false);
+    expect(newDeviceStore.importSaveCode(code).ok).toBe(true);
+    expect(newDeviceStore.getSnapshot().stardust).toBe(recovered.getSnapshot().stardust);
+    expect(newDeviceStore.getSnapshot().totalKills).toBe(recovered.getSnapshot().totalKills);
+
+    // resetAllProgress 同步清理断点档
+    recovered.resetAllProgress();
+    expect(recovered.hasRunCheckpoint()).toBe(false);
+  });
 });

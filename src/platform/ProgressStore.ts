@@ -15,7 +15,7 @@ import {
   TalentLevels,
   TALENTS,
 } from '@core/meta';
-import { ChapterId, HeroId, UnlockRule } from '@core/types';
+import { ChapterId, HeroId, RunCheckpoint, UnlockRule } from '@core/types';
 
 export interface EndlessRecord {
   heroName: string;
@@ -124,6 +124,70 @@ export interface MilestoneProgressItem {
 
 export const DAILY_HERO_TRIAL_LIMIT = 2;
 const STORAGE_KEY = 'cat_blade_brawl_progress_v1';
+const STORAGE_BACKUP_KEY = 'cat_blade_brawl_progress_v1_bak';
+const RUN_CHECKPOINT_KEY = 'cat_blade_brawl_run_v1';
+const SAVE_CODE_PREFIX = 'CBB1:';
+
+export interface RunSettlementLedger {
+  runCounted: boolean;
+  recordedKills: number;
+  recordedStardust: number;
+  recordedWeaponKills: Record<string, number>;
+  doubledStardust: boolean;
+  isTrial: boolean;
+}
+
+export interface SavedRunEnvelope {
+  version: 1;
+  checkpoint: RunCheckpoint;
+  settlement: RunSettlementLedger;
+}
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+
+const B64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function encodeUtf8Base64(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let out = '';
+  for (let i = 0; i < bytes.length; i += 3) {
+    const b0 = bytes[i];
+    const has1 = i + 1 < bytes.length;
+    const has2 = i + 2 < bytes.length;
+    const b1 = has1 ? bytes[i + 1] : 0;
+    const b2 = has2 ? bytes[i + 2] : 0;
+    out += B64_CHARS[b0 >> 2];
+    out += B64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+    out += has1 ? B64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+    out += has2 ? B64_CHARS[b2 & 63] : '=';
+  }
+  return out;
+}
+
+function decodeUtf8Base64(b64: string): string {
+  const clean = b64.replace(/=+$/, '');
+  const out: number[] = [];
+  let buf = 0;
+  let bits = 0;
+  for (let i = 0; i < clean.length; i++) {
+    const idx = B64_CHARS.indexOf(clean[i]);
+    if (idx < 0) throw new Error('Invalid base64 char');
+    buf = (buf << 6) | idx;
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out.push((buf >> bits) & 0xff);
+    }
+  }
+  return new TextDecoder().decode(new Uint8Array(out));
+}
 
 interface MiniGameStorageRuntime {
   getStorageSync?(key: string): unknown;
@@ -269,10 +333,31 @@ export class ProgressStore {
   private load(): ProgressSnapshot {
     const today = this.dateProvider();
     const base = createInitialSnapshot(today);
-    const raw = this.backend.getItem(STORAGE_KEY);
-    if (!raw) return base;
+    const primaryRaw = this.backend.getItem(STORAGE_KEY);
+    if (primaryRaw) {
+      const parsed = this.parseSnapshotRaw(primaryRaw, base, today);
+      if (parsed) return parsed;
+    }
+    // 主存档缺失或写盘中断损坏时，自动从 A/B 备份槽无感恢复并自愈主存档
+    const backupRaw = this.backend.getItem(STORAGE_BACKUP_KEY);
+    if (backupRaw) {
+      const recovered = this.parseSnapshotRaw(backupRaw, base, today);
+      if (recovered) {
+        this.backend.setItem(STORAGE_KEY, JSON.stringify(recovered));
+        return recovered;
+      }
+    }
+    return base;
+  }
+
+  private parseSnapshotRaw(
+    raw: string,
+    base: ProgressSnapshot,
+    today: string,
+  ): ProgressSnapshot | null {
     try {
       const parsed = JSON.parse(raw) as Partial<ProgressSnapshot>;
+      if (!parsed || typeof parsed !== 'object') return null;
       const unlockedHeroes = new Set<HeroId>(['star_cat']);
       if (Array.isArray(parsed.unlockedHeroIds)) {
         for (const id of parsed.unlockedHeroIds) {
@@ -419,12 +504,131 @@ export class ProgressStore {
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
       };
     } catch {
-      return base;
+      return null;
     }
   }
 
   private save(): void {
-    this.backend.setItem(STORAGE_KEY, JSON.stringify(this.data));
+    const serialized = JSON.stringify(this.data);
+    // A/B 双槽防损档：先将当前健康的旧主档保留到备份槽，再写入新主档；首次写入同步落双份
+    const prevRaw = this.backend.getItem(STORAGE_KEY);
+    if (prevRaw && prevRaw.startsWith('{') && prevRaw.endsWith('}')) {
+      this.backend.setItem(STORAGE_BACKUP_KEY, prevRaw);
+    } else {
+      this.backend.setItem(STORAGE_BACKUP_KEY, serialized);
+    }
+    this.backend.setItem(STORAGE_KEY, serialized);
+  }
+
+  // ===== 局内离散节点断点续战存档 =====
+
+  public saveRunCheckpoint(checkpoint: RunCheckpoint, settlement: RunSettlementLedger): void {
+    const envelope: SavedRunEnvelope = {
+      version: 1,
+      checkpoint,
+      settlement: {
+        runCounted: Boolean(settlement.runCounted),
+        recordedKills: Math.max(0, Math.floor(Number(settlement.recordedKills) || 0)),
+        recordedStardust: Math.max(0, Math.floor(Number(settlement.recordedStardust) || 0)),
+        recordedWeaponKills: { ...(settlement.recordedWeaponKills ?? {}) },
+        doubledStardust: Boolean(settlement.doubledStardust),
+        isTrial: Boolean(settlement.isTrial),
+      },
+    };
+    this.backend.setItem(RUN_CHECKPOINT_KEY, JSON.stringify(envelope));
+  }
+
+  public loadRunCheckpoint(): SavedRunEnvelope | null {
+    const raw = this.backend.getItem(RUN_CHECKPOINT_KEY);
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as Partial<SavedRunEnvelope>;
+      if (
+        !parsed ||
+        parsed.version !== 1 ||
+        !parsed.checkpoint ||
+        parsed.checkpoint.version !== 1 ||
+        !(parsed.checkpoint.chapterId in CHAPTERS) ||
+        !(parsed.checkpoint.activeHeroId in HEROES)
+      ) {
+        return null;
+      }
+      const s = parsed.settlement;
+      return {
+        version: 1,
+        checkpoint: parsed.checkpoint,
+        settlement: {
+          runCounted: Boolean(s?.runCounted),
+          recordedKills: Math.max(0, Math.floor(Number(s?.recordedKills) || 0)),
+          recordedStardust: Math.max(0, Math.floor(Number(s?.recordedStardust) || 0)),
+          recordedWeaponKills:
+            s?.recordedWeaponKills && typeof s.recordedWeaponKills === 'object'
+              ? { ...s.recordedWeaponKills }
+              : {},
+          doubledStardust: Boolean(s?.doubledStardust),
+          isTrial: Boolean(s?.isTrial),
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  public hasRunCheckpoint(): boolean {
+    return this.loadRunCheckpoint() !== null;
+  }
+
+  public clearRunCheckpoint(): void {
+    this.backend.setItem(RUN_CHECKPOINT_KEY, '');
+  }
+
+  // ===== 单机存档码导出 / 导入（带 FNV-1a 校验和，零后端跨设备迁移） =====
+
+  public exportSaveCode(): string {
+    this.ensureToday();
+    const json = JSON.stringify(this.data);
+    const b64 = encodeUtf8Base64(json);
+    const checksum = fnv1aHex(b64);
+    return `${SAVE_CODE_PREFIX}${checksum}:${b64}`;
+  }
+
+  public importSaveCode(rawCode: string): { ok: boolean; error?: string } {
+    const trimmed = (rawCode ?? '').trim().replace(/\s+/g, '');
+    if (!trimmed) {
+      return { ok: false, error: '请先粘贴存档码' };
+    }
+    if (!trimmed.startsWith(SAVE_CODE_PREFIX)) {
+      return { ok: false, error: '存档码格式不正确（应以 CBB1: 开头）' };
+    }
+    const rest = trimmed.slice(SAVE_CODE_PREFIX.length);
+    const colonIdx = rest.indexOf(':');
+    if (colonIdx !== 8) {
+      return { ok: false, error: '存档码校验段损坏，请重新完整复制' };
+    }
+    const checksum = rest.slice(0, 8).toLowerCase();
+    const b64 = rest.slice(9);
+    if (!b64 || fnv1aHex(b64) !== checksum) {
+      return { ok: false, error: '存档码校验未通过（可能复制不完整或被修改）' };
+    }
+    try {
+      const json = decodeUtf8Base64(b64);
+      const today = this.dateProvider();
+      const base = createInitialSnapshot(today);
+      const parsed = this.parseSnapshotRaw(json, base, today);
+      if (!parsed) {
+        return { ok: false, error: '存档数据结构无效' };
+      }
+      this.data = parsed;
+      this.ensureToday();
+      this.syncProgressUnlocks();
+      const serialized = JSON.stringify(this.data);
+      this.backend.setItem(STORAGE_BACKUP_KEY, serialized);
+      this.backend.setItem(STORAGE_KEY, serialized);
+      this.clearRunCheckpoint();
+      return { ok: true };
+    } catch {
+      return { ok: false, error: '存档码解析失败，请确认复制完整' };
+    }
   }
 
   public getSnapshot(): Readonly<ProgressSnapshot> {
@@ -650,7 +854,10 @@ export class ProgressStore {
 
   public resetAllProgress(): void {
     this.data = createInitialSnapshot(this.dateProvider());
-    this.save();
+    const serialized = JSON.stringify(this.data);
+    this.backend.setItem(STORAGE_BACKUP_KEY, serialized);
+    this.backend.setItem(STORAGE_KEY, serialized);
+    this.clearRunCheckpoint();
   }
 
   // ===== 星魂天赋树 =====

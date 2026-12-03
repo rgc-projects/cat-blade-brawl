@@ -27,7 +27,7 @@
 ```bash
 npm install
 npm run typecheck   # TypeScript 严格类型校验
-npm test            # Vitest 单元测试（当前 53/53 通过）
+npm test            # Vitest 单元测试（当前 54/54 通过）
 npm run dev         # 启动本地热更新预览 http://localhost:5175/
 npm run build       # 生产构建（输出到 dist/）
 npm run pack:h5     # 构建并打包 TapTap H5 上传包 releases/cat-blade-brawl-h5.zip
