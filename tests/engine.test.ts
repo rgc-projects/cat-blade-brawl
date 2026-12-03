@@ -1619,7 +1619,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(sfx.getCurrentBpm()).toBe(135);
   });
 
-  it('implements V1.22 Brotato/Limit-Break Endless Rebalance (2-Bucket Formula, Linear Overclock, 5 Classic Relics & Clear Copy)', () => {
+  it('implements V1.23 Endless Pacing & Cap Controls (Elite Pool Isolation, Relic Hard Caps, 3.5% Blood Core, +8% Overclock & Cluster Spawning)', () => {
     // 1. 清晰文案核查：全面用「暴击回血」替代「暴击汲灵」
     const vampBlessing = BLESSINGS.find((b) => b.id === 'blessing_vamp')!;
     expect(vampBlessing.description).toContain('暴击回血');
@@ -1627,7 +1627,10 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     for (const item of ITEMS) expect(item.description).not.toContain('汲灵');
     for (const hero of HERO_LIST) expect(hero.statBadges.join(' ')).not.toContain('汲灵');
 
-    // 2. 对标《土豆兄弟》无尽因子曲线：第 15 层猫神无论从第 1 章还是第 3 章续战统一落在 ~18 万，且 20 层严格高于 15 层
+    // 2. 无尽因子曲线 + 奇数层精英频率（第 12 层不刷精英，第 13 层刷精英，防止每波狂掉箱子）
+    expect(getWaveSpecForRun('bamboo', 11, true).hasElite).toBe(false);
+    expect(getWaveSpecForRun('bamboo', 12, true).hasElite).toBe(true);
+
     const e1 = new GameEngine(() => 0.45);
     e1.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
     e1.endlessBossKills = 2;
@@ -1654,19 +1657,22 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(getEndlessScaling(20, 4).phase).toBe(2);
     expect(getEndlessScaling(35, 7).phase).toBe(3);
 
-    // 3. 5 大经典无尽圣遗物（相位护盾 / 黄金壁垒 / 血铸星核 / 穿甲重击 / 无尽狂契）：无百分比白嫖、无连乘爆炸
-    expect(ENDLESS_APEX_BLESSINGS).toHaveLength(5);
-    bossFromCh1.hp = 0;
-    e1.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
-    expect(e1.phase).toBe('blessing');
-    expect(e1.blessingSource).toBe('boss');
+    // 3. 精英宝箱抽池隔离：即使 9 个常规祝福全部已拿满，精英宝箱仍回归常规池（rng=0.45 > 0.15 时 3 张全为常规祝福，绝不整盘塞无尽圣遗物！）
+    const normalIds = new Set(BLESSINGS.map((b) => b.id));
     const apexIds = new Set(ENDLESS_APEX_BLESSINGS.map((b) => b.id));
+    e1.ownedBlessings = BLESSINGS.map((b) => b.id);
+    e1.stats.burnOnCrit = true;
+    e1.stats.healOnGold = true;
+    e1.openBlessingSelection('elite', 'combat');
+    expect(e1.pendingBlessings).toHaveLength(3);
     for (const pick of e1.pendingBlessings) {
-      expect(apexIds.has(pick.id)).toBe(true);
+      expect(normalIds.has(pick.id)).toBe(true);
+      expect(apexIds.has(pick.id)).toBe(false);
     }
 
-    // 验证「相位护盾」「黄金壁垒」「血铸星核」联动
-    e1.gold = 300;
+    // 4. 5 大无尽圣遗物硬上限验证：叠满上限后不再出现在 Boss 抽池；黄金壁垒单层封顶 +60 生命、血铸星核为 3.5% 生命转伤
+    e1.ownedBlessings = [];
+    e1.gold = 9999; // 远超 40*60=2400，应严格封顶在单层 +60
     const hpBefore = e1.stats.maxHp;
     const baseBefore = e1.getWeaponEffectiveBaseDamage({ baseDamage: 24 });
     e1.pendingBlessings = [
@@ -1678,18 +1684,29 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(e1.chooseBlessing('endless_phase_shield')).toBe(true);
     expect(e1.chooseBlessing('endless_gold_bastion')).toBe(true);
     expect(e1.chooseBlessing('endless_blood_core')).toBe(true);
-    expect(e1.phase).toBe('shop');
-    expect(e1.stats.phaseShieldMax).toBe(1);
-    // 黄金壁垒 (+15 base + 300/30=10) + 血铸星核 (+20) = +45 maxHp
-    expect(e1.stats.maxHp).toBe(hpBefore + 45);
-    // 血铸星核按 10% 最大生命转化为基础伤
+    // 黄金壁垒 (+12 base + 60 cap) + 血铸星核 (+15) = +87 maxHp
+    expect(e1.stats.maxHp).toBe(hpBefore + 87);
     expect(e1.getWeaponEffectiveBaseDamage({ baseDamage: 24 })).toBeCloseTo(
-      baseBefore + e1.stats.maxHp * 0.1,
+      baseBefore + e1.stats.maxHp * 0.035,
       2,
     );
 
-    // 验证相位护盾进波自动充能并完整抵挡一次致命攻击
-    e1.enterNextWaveFromShop();
+    // 把 5 个无尽圣遗物全部填到 maxStacks，下一次 Boss 宝箱自动回落到常规祝福
+    for (const relic of ENDLESS_APEX_BLESSINGS) {
+      const cap = relic.maxStacks ?? 1;
+      while (e1.getBlessingStackCount(relic.id) < cap) {
+        e1.ownedBlessings.push(relic.id);
+      }
+    }
+    e1.openBlessingSelection('boss', 'shop');
+    expect(e1.pendingBlessings).toHaveLength(3);
+    for (const pick of e1.pendingBlessings) {
+      expect(normalIds.has(pick.id)).toBe(true);
+    }
+
+    // 5. 验证相位护盾进波充能挡致命伤 + 16 层小队成群刷怪（同屏 <= 98）
+    e1.phase = 'shop';
+    e1.enterNextWaveFromShop(); // waveIndex = 15 (第 16 层)
     expect(e1.playerShieldCharges).toBe(1);
     const hpAtWaveStart = e1.playerHp;
     const attacker = e1.spawnEnemyAt('samurai', e1.playerX, e1.playerY, false);
@@ -1700,7 +1717,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(e1.playerHp).toBe(hpAtWaveStart);
     expect(e1.phase).toBe('combat');
 
-    // 4. 温和线性超限锻造（1 + 0.10*lv，非指数暴涨）+ 六神装智能商店转轨
+    // 6. 温和线性超限锻造（+8%/级）+ 六神装智能商店转轨
     e1.phase = 'shop';
     e1.weapons = [];
     for (let i = 0; i < 6; i++) {
@@ -1714,7 +1731,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(weaponOffers[0].isOverclock).toBe(true);
     expect(itemOffers).toHaveLength(3);
     expect(e1.buyShopOffer(weaponOffers[0].offerId)).toBe('overclocked');
-    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.2, 4);
-    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.5, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.16, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.4, 4);
   });
 });

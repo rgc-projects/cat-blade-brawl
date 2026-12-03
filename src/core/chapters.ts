@@ -162,7 +162,7 @@ export function getWaveSpecForRun(
     spawnIntervalSec: Math.max(0.13, 0.44 - waveIndex * 0.018),
     maxAlive: Math.min(98, 30 + waveIndex * 4),
     pool: earlyPool,
-    hasElite: !isBossWave && (waveNum >= 3 && (waveNum % 2 === 1 || waveNum >= 12)),
+    hasElite: !isBossWave && waveNum >= 3 && waveNum % 2 === 1,
     bossKind: isBossWave ? ENDLESS_BOSSES[(Math.floor(waveNum / 5) - 1) % ENDLESS_BOSSES.length] : undefined,
   };
 }
@@ -274,7 +274,7 @@ export function getEndlessScaling(
 }
 
 /**
- * V1.22 无尽专属 5 大经典「首领圣遗物」（全部对标《土豆兄弟》与《雨中冒险 2》成熟机制，无连乘爆炸、无百分比白嫖扣血）
+ * V1.23 无尽专属 5 大经典「首领圣遗物」（全部设硬堆叠上限，防无限叠加导致平方爆炸；主要经由无尽 Boss 掉落）
  */
 export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
   {
@@ -282,7 +282,8 @@ export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
     name: '相位护盾',
     tag: '无尽·免伤盾',
     color: '#38bdf8',
-    description: '每波开局获得 1 层相位护盾，完全抵挡 1 次受击伤害（可叠加多层，每波自动充能）',
+    maxStacks: 3,
+    description: '每波开局获得 1 层相位护盾，完全抵挡 1 次受击伤害（每波自动充能，最多叠加 3 层）',
     effects: { phaseShieldStacks: 1 },
   },
   {
@@ -290,31 +291,35 @@ export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
     name: '黄金壁垒',
     tag: '无尽·经济转血',
     color: '#fbbf24',
-    description: '生命上限 +15；每持有 30 枚未花费金币，动态提供 +1 最大生命（可叠加）',
-    effects: { maxHp: 15, goldToHpRate: 1 },
+    maxStacks: 2,
+    description: '生命上限 +12；每持有 40 枚未花费金币动态提供 +1 最大生命（单层上限 +60，最多叠加 2 层）',
+    effects: { maxHp: 12, goldToHpRate: 1 },
   },
   {
     id: 'endless_blood_core',
     name: '血铸星核',
     tag: '无尽·生命转伤',
     color: '#fb7185',
-    description: '生命上限 +20；将自身最大生命的 10% 转化为全武器基础伤害加成（可叠加，与黄金壁垒强联动）',
-    effects: { maxHp: 20, hpToDamageRatio: 0.1 },
+    maxStacks: 2,
+    description: '生命上限 +15；将自身最大生命的 3.5% 转化为全武器基础伤害（最多叠加 2 层，与黄金壁垒联动）',
+    effects: { maxHp: 15, hpToDamageRatio: 0.035 },
   },
   {
     id: 'endless_armor_pierce',
     name: '穿甲重击',
     tag: '无尽·首领特攻',
     color: '#c084fc',
-    description: '对首领与精英造成伤害 +20%（基于自身面板，可叠加），全武器暴击率 +6%',
-    effects: { bossDamagePct: 0.2, critPct: 0.06 },
+    maxStacks: 3,
+    description: '对首领与精英造成伤害 +15%（基于自身面板），全武器暴击率 +5%（最多叠加 3 层）',
+    effects: { bossDamagePct: 0.15, critPct: 0.05 },
   },
   {
     id: 'endless_blood_oath',
     name: '无尽狂契',
     tag: '无尽·高危爆发',
     color: '#f43f5e',
-    description: '全武器伤害 +25%，全武器攻速 +12%，但受到伤害 +15%',
-    effects: { damagePct: 0.25, attackSpeedPct: 0.12, damageTakenPct: 0.15 },
+    maxStacks: 3,
+    description: '全武器伤害 +20%，全武器攻速 +10%，但受到伤害 +15%（最多叠加 3 层）',
+    effects: { damagePct: 0.2, attackSpeedPct: 0.1, damageTakenPct: 0.15 },
   },
 ];

@@ -1684,7 +1684,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.22</span>
+          <span class="brand-code">CYBER BLADE // V1.23</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2310,7 +2310,7 @@ function renderShopOverlay(): void {
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
         const evoLine = willOverclock
-          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：武器基伤 +10% · 攻速 +3% · 暴击 +1.5%</div>`
+          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：武器基伤 +8% · 攻速 +2.5% · 暴击 +1.5%</div>`
           : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
@@ -2728,7 +2728,7 @@ function renderShopOverlay(): void {
       const res = engine.buyShopOffer(offerId);
       if (res === 'overclocked' && offer) {
         const def = WEAPONS[offer.defId];
-        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +10%！`);
+        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +8%！`);
       }
       renderShopOverlay();
     });
@@ -2799,16 +2799,22 @@ function renderBlessingOverlay(): void {
   const canExtraAd =
     engine.blessingExtraAdsUsed < 2 && engine.pendingBlessings.length > engine.blessingPicksRemaining;
   const cardsHtml = engine.pendingBlessings
-    .map(
-      (b) => `
+    .map((b) => {
+      const ownedStacks = engine.getBlessingStackCount(b.id);
+      const stackText = b.maxStacks
+        ? ` · 已叠 ${ownedStacks}/${b.maxStacks}`
+        : ownedStacks > 0
+          ? ` · 已拥 ×${ownedStacks}`
+          : '';
+      return `
       <button class="blessing-card" type="button" data-pick-blessing="${b.id}" style="border-color:${b.color}">
-        <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}</span>
+        <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}${stackText}</span>
         <div class="blessing-name" style="color:${b.color}">${b.name}</div>
         <div class="blessing-desc">${b.description}</div>
         <div style="font-size:11.5px;font-weight:800;color:#fef08a;">点击激活此祝福 →</div>
       </button>
-    `,
-    )
+    `;
+    })
     .join('');
 
   const isBossBlessing = engine.blessingSource === 'boss';

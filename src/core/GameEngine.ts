@@ -246,7 +246,7 @@ export class GameEngine {
     };
   }
 
-  /** V1.22 满 4 阶武器温和线性超限锻造（对标《吸血鬼幸存者》Limit Break：每级线性 +10% 基伤、间隔至多提速 30%、暴击封顶 +25%） */
+  /** V1.23 满 4 阶武器温和线性超限锻造（每级线性 +8% 基伤、间隔至多提速 25%、暴击封顶 +20%） */
   public getWeaponOverclockBonuses(w: { overclockLevel?: number }): {
     dmgMult: number;
     cdMult: number;
@@ -254,9 +254,9 @@ export class GameEngine {
   } {
     const lv = Math.max(0, w.overclockLevel ?? 0);
     return {
-      dmgMult: 1 + 0.1 * lv,
-      cdMult: 1 / (1 + 0.03 * Math.min(10, lv)),
-      critBonus: Math.min(0.25, lv * 0.015),
+      dmgMult: 1 + 0.08 * lv,
+      cdMult: 1 / (1 + 0.025 * Math.min(10, lv)),
+      critBonus: Math.min(0.2, lv * 0.015),
     };
   }
 
@@ -286,15 +286,24 @@ export class GameEngine {
     return getEndlessScaling(this.waveIndex, this.endlessBossKills);
   }
 
-  /** V1.22 「黄金壁垒」：每持有 30 枚未花费金币动态提供 +1 最大生命（类似《土豆兄弟》衬垫） */
+  /** V1.23 「黄金壁垒」：每持有 40 枚未花费金币动态提供 +1 最大生命（单层上限 +60，防千血滚雪球） */
   public syncGoldBastionHp(): void {
-    const targetBonus =
-      this.stats.goldToHpRate > 0 ? Math.floor(Math.max(0, this.gold) / 30) * this.stats.goldToHpRate : 0;
+    const perStackBonus = Math.min(60, Math.floor(Math.max(0, this.gold) / 40));
+    const targetBonus = this.stats.goldToHpRate > 0 ? perStackBonus * this.stats.goldToHpRate : 0;
     if (targetBonus === this.goldBastionHpApplied) return;
     const delta = targetBonus - this.goldBastionHpApplied;
     this.goldBastionHpApplied = targetBonus;
     this.stats.maxHp = Math.max(40, this.stats.maxHp + delta);
     this.playerHp = Math.max(1, Math.min(this.stats.maxHp, this.playerHp + Math.max(0, delta)));
+  }
+
+  /** 查询指定祝福/圣遗物本局已叠加层数 */
+  public getBlessingStackCount(blessingId: string): number {
+    let count = 0;
+    for (let i = 0; i < this.ownedBlessings.length; i++) {
+      if (this.ownedBlessings[i] === blessingId) count += 1;
+    }
+    return count;
   }
 
   public getSynergyStates(): ActiveSynergyState[] {
@@ -659,30 +668,49 @@ export class GameEngine {
     return this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
   }
 
-  /** 打开精英宝箱或无尽首领讨伐三选一金色祝福（无尽首领必出可无限叠加的「无尽超限圣遗物」） */
+  /**
+   * V1.23 精英宝箱与无尽首领三选一祝福抽池：
+   * - 无尽首领击杀：优先从未满堆叠上限的无尽圣遗物中抽取（满上限后自动从常规可叠加祝福补齐）
+   * - 精英宝箱：始终以常规 9 种金色祝福为主（拿满后继续出可叠加的常规属性祝福，绝不再整盘被无尽圣遗物淹没！）；
+   *   在无尽模式下仅保留 15% 小概率在 3 槽中混入 1 张未满上限的无尽圣遗物作为稀有惊喜
+   */
   public openBlessingSelection(
     source: 'elite' | 'boss' = 'elite',
     returnPhase: 'combat' | 'shop' = 'combat',
   ): void {
-    let pool: BlessingDef[];
+    const underCapEndless = ENDLESS_APEX_BLESSINGS.filter(
+      (b) => this.getBlessingStackCount(b.id) < (b.maxStacks ?? 99),
+    );
+    const repeatableNormal = BLESSINGS.filter(
+      (b) => !(b.effects.burnOnCrit && this.stats.burnOnCrit) && !(b.effects.healOnGold && this.stats.healOnGold),
+    );
+    const picks: BlessingDef[] = [];
+    const drawFrom = (src: BlessingDef[], count: number): void => {
+      const pool = src.filter((b) => !picks.some((p) => p.id === b.id));
+      for (let i = 0; i < count && pool.length > 0; i++) {
+        const idx = Math.floor(this.rng() * pool.length);
+        picks.push(pool.splice(idx, 1)[0]);
+      }
+    };
+
     if (this.endlessMode && source === 'boss') {
-      pool = [...ENDLESS_APEX_BLESSINGS];
+      drawFrom(underCapEndless, 3);
+      if (picks.length < 3) drawFrom(repeatableNormal, 3 - picks.length);
     } else {
-      const available = BLESSINGS.filter((b) => !this.ownedBlessings.includes(b.id));
-      if (available.length >= 3) {
-        pool = [...available];
-      } else if (this.endlessMode) {
-        // 无尽中后期 9 种基础祝福抽满后，精英宝箱也自动混入可无限叠加的「无尽超限圣遗物」
-        pool = [...available, ...ENDLESS_APEX_BLESSINGS];
+      const unownedNormal = BLESSINGS.filter((b) => !this.ownedBlessings.includes(b.id));
+      const luckyEndlessSlot =
+        this.endlessMode && underCapEndless.length > 0 && this.rng() < 0.15 ? 1 : 0;
+      if (luckyEndlessSlot > 0) drawFrom(underCapEndless, 1);
+
+      const needNormal = 3 - picks.length;
+      if (unownedNormal.length >= needNormal) {
+        drawFrom(unownedNormal, needNormal);
       } else {
-        pool = [...BLESSINGS];
+        drawFrom(unownedNormal, unownedNormal.length);
+        drawFrom(repeatableNormal, 3 - picks.length);
       }
     }
-    const picks: BlessingDef[] = [];
-    for (let i = 0; i < 3 && pool.length > 0; i++) {
-      const idx = Math.floor(this.rng() * pool.length);
-      picks.push(pool.splice(idx, 1)[0]);
-    }
+
     this.blessingSource = source;
     this.blessingReturnPhase = returnPhase;
     this.pendingBlessings = picks;
@@ -2029,13 +2057,31 @@ export class GameEngine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.enemies.length < maxAlive) {
       const rushFactor = this.swarmRushTriggered ? 0.72 : 1;
-      this.spawnTimer = spec.spawnIntervalSec * rushFactor * (0.85 + this.rng() * 0.3);
-      const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
-      const ang = this.rng() * Math.PI * 2;
-      const dist = 410 + this.rng() * 140;
-      const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
-      const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
-      this.spawnEnemyAt(kind, sx, sy, false);
+      // V1.23 无尽中后期小队成群刷怪：保持 98 只同屏性能上限不变，但 8 层起每次 2 只、16 层起 2~3 只齐出，维持怪海割草张力
+      const clusterSize =
+        this.endlessMode && !spec.bossKind
+          ? this.waveIndex >= 15
+            ? this.ecoMode
+              ? 2
+              : 3
+            : this.waveIndex >= 7
+              ? 2
+              : 1
+          : 1;
+      const clusterIntervalScale = clusterSize === 3 ? 1.55 : clusterSize === 2 ? 1.25 : 1;
+      this.spawnTimer =
+        spec.spawnIntervalSec * rushFactor * clusterIntervalScale * (0.85 + this.rng() * 0.3);
+
+      const baseAng = this.rng() * Math.PI * 2;
+      const baseDist = 410 + this.rng() * 140;
+      for (let c = 0; c < clusterSize && this.enemies.length < maxAlive; c++) {
+        const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
+        const ang = baseAng + (c - (clusterSize - 1) * 0.5) * 0.22 + (this.rng() - 0.5) * 0.08;
+        const dist = baseDist + (c > 0 ? (this.rng() - 0.5) * 55 : 0);
+        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        this.spawnEnemyAt(kind, sx, sy, false);
+      }
     }
   }
 

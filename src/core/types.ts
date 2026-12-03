@@ -270,6 +270,8 @@ export interface BlessingDef {
   tag: string;
   color: string;
   description: string;
+  /** V1.23 可堆叠硬上限（借鉴《土豆兄弟》道具持有上限，防止无限叠加导致平方爆炸） */
+  maxStacks?: number;
   effects: {
     maxHp?: number;
     damagePct?: number;
