@@ -716,11 +716,12 @@ function renderWeaponsDock(): void {
       continue;
     }
     const tm = TIER_META[w.tier];
-    const tierBadge = w.overclockLevel > 0 ? `T4+${w.overclockLevel}` : `T${w.tier}`;
+    const isOc = w.overclockLevel > 0;
+    const tierBadge = isOc ? `✦+${w.overclockLevel}` : `T${w.tier}`;
     slotsHtml.push(`
-      <div class="w-slot" style="border-color:${w.overclockLevel > 0 ? '#22d3ee' : tm.color}">
+      <div class="w-slot ${isOc ? 'is-overclock' : ''}" ${isOc ? '' : `style="border-color:${tm.color}"`}>
         <canvas class="w-slot-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="46" data-h="36"></canvas>
-        <span class="w-slot-tier-dot" style="color:${w.overclockLevel > 0 ? '#67e8f9' : tm.color}">${tierBadge}</span>
+        <span class="w-slot-tier-dot ${isOc ? 'is-overclock' : ''}" ${isOc ? '' : `style="color:${tm.color}"`}>${tierBadge}</span>
       </div>
     `);
   }
@@ -1684,7 +1685,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.23</span>
+          <span class="brand-code">CYBER BLADE // V1.24</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2310,7 +2311,7 @@ function renderShopOverlay(): void {
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
         const evoLine = willOverclock
-          ? `<div style="font-size:10.5px;color:#67e8f9;font-weight:800;">⚡ 超限突破：武器基伤 +8% · 攻速 +2.5% · 暴击 +1.5%</div>`
+          ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">✦ 超限突破：武器基伤 +8% · 攻速 +2.5% · 暴击 +1.5%</div>`
           : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
@@ -2322,26 +2323,26 @@ function renderShopOverlay(): void {
           ? '槽位已满 (先出售)'
           : engine.gold < offer.price
             ? `${ICONS.coin(14)} ${offer.price} 金币不足`
-            : `${ICONS.coin(14)} ${offer.price} ${willOverclock ? `⚡ 超限 +1` : willMerge ? '合成' : '购买'}`;
+            : `${ICONS.coin(14)} ${offer.price} ${willOverclock ? `✦ 超限 +1` : willMerge ? '合成' : '购买'}`;
 
         return `
-          <div class="shop-card ${willMerge || willOverclock ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}" style="--card-accent:${willOverclock ? '#22d3ee' : tm.color}">
+          <div class="shop-card ${willOverclock ? 'can-merge is-overclock' : willMerge ? 'can-merge' : ''} ${offer.locked ? 'locked' : ''}" style="--card-accent:${willOverclock ? '#fbbf24' : tm.color}">
             <div class="shop-card-ribbon"></div>
             ${lockBtn}
             <div class="shop-card-art">
               <canvas class="shop-weapon-canvas" data-weapon-thumb="${def.id}" data-weapon-tier="${tier}" data-w="148" data-h="98"></canvas>
               ${
                 willOverclock
-                  ? `<span class="merge-flag overclock-flag">⚡ 超限锻造 → 神话+${nextOcLv}</span>`
+                  ? `<span class="merge-flag overclock-flag">✦ 超限锻造 → 神阶+${nextOcLv}</span>`
                   : willMerge
                     ? `<span class="merge-flag">自动合成 → ${TIER_META[(tier + 1) as 2 | 3 | 4].label}</span>`
                     : ''
               }
             </div>
             <div class="shop-card-body">
-              <div class="shop-card-title" style="color:${willOverclock ? '#67e8f9' : tm.color}">
+              <div class="shop-card-title" style="color:${willOverclock ? '#fef08a' : tm.color}">
                 <span>${def.name}</span>
-                <span class="shop-card-tier">${willOverclock ? `神话+${nextOcLv}` : tm.label}</span>
+                <span class="shop-card-tier ${willOverclock ? 'is-overclock' : ''}">${willOverclock ? `✦ 神阶+${nextOcLv}` : tm.label}</span>
               </div>
               <div class="shop-card-tags">${tagsHtml}</div>
               ${evoLine}
@@ -2404,15 +2405,15 @@ function renderShopOverlay(): void {
     }
     const def = WEAPONS[w.defId];
     const tm = TIER_META[w.tier];
-    const tierText = w.overclockLevel > 0 ? `${tm.label}+${w.overclockLevel}` : tm.label;
-    const badgeColor = w.overclockLevel > 0 ? '#67e8f9' : tm.color;
+    const isOc = w.overclockLevel > 0;
+    const tierText = isOc ? `✦${tm.label}+${w.overclockLevel}` : tm.label;
     const sellPrice = getWeaponSellPrice(w.defId, w.tier);
     const isPicked = selectedSellUid === w.uid;
     rackSlots.push(`
-      <div class="rack-slot ${isPicked ? 'picked' : ''}" style="border-color:${isPicked ? '#fbbf24' : badgeColor}" data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tierText}」详细数值或出售">
-        <span class="rack-tier-badge" style="color:${badgeColor};border-color:${badgeColor}66;background:${badgeColor}22">${tierText}</span>
+      <div class="rack-slot ${isOc ? 'is-overclock' : ''} ${isPicked ? 'picked' : ''}" ${isOc ? '' : `style="border-color:${isPicked ? '#fbbf24' : tm.color}"`} data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tierText}」详细数值或出售">
+        <span class="rack-tier-badge ${isOc ? 'is-overclock' : ''}" ${isOc ? '' : `style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22"`}>${tierText}</span>
         <canvas class="rack-weapon-canvas" data-weapon-thumb="${w.defId}" data-weapon-tier="${w.tier}" data-w="78" data-h="46"></canvas>
-        <div class="rack-weapon-name" style="color:${tm.color}">${def.name}</div>
+        <div class="rack-weapon-name ${isOc ? 'is-overclock' : ''}" style="color:${isOc ? '#fef08a' : tm.color}">${def.name}</div>
         ${
           canSell
             ? `<button class="rack-sell-btn" type="button" data-sell="${w.uid}">${ICONS.sell(10)} +${sellPrice}</button>`
@@ -2428,7 +2429,8 @@ function renderShopOverlay(): void {
         const def = WEAPONS[sel.defId];
         const tm = TIER_META[sel.tier];
         const oc = engine.getWeaponOverclockBonuses(sel);
-        const tierText = sel.overclockLevel > 0 ? `${tm.label}+${sel.overclockLevel}` : tm.label;
+        const isOc = sel.overclockLevel > 0;
+        const tierText = isOc ? `✦ ${tm.label}+${sel.overclockLevel}` : tm.label;
         const mastery = engine.getWeaponMasteryBonuses(sel.defId);
         const masteryLv = progressStore.getWeaponMastery(sel.defId).level;
         const sellPrice = getWeaponSellPrice(sel.defId, sel.tier);
@@ -2457,18 +2459,18 @@ function renderShopOverlay(): void {
             .join('') + elemPill;
         const evoNote =
           sel.tier >= 4 && def.evolutionT4
-            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${sel.overclockLevel > 0 ? ` · <span style="color:#67e8f9;">⚡ 超限 +${sel.overclockLevel}（武器基伤 ×${oc.dmgMult.toFixed(2)}）</span>` : ''}</div>`
+            ? `<div class="inspector-evo" style="color:#fde047;">★ 神阶质变已激活：${def.evolutionT4}${isOc ? ` · <span style="color:#f9a8d4;font-weight:900;">✦ 超限 +${sel.overclockLevel}（武器基伤 ×${oc.dmgMult.toFixed(2)}）</span>` : ''}</div>`
             : sel.tier >= 3 && def.evolutionT3
               ? `<div class="inspector-evo" style="color:#d8b4fe;">✦ 三阶质变已激活：${def.evolutionT3}${def.evolutionT4 ? `（升神阶：${def.evolutionT4}）` : ''}</div>`
               : `<div class="inspector-desc">${def.description}${def.evolutionT3 ? ` · <span style="color:#c4b5fd;">三阶质变：${def.evolutionT3}</span>` : ''}</div>`;
 
         return `
           <div class="inspector-modal-wrap" id="inspector-modal-backdrop">
-            <div class="weapon-inspector-card" style="--insp-accent:${sel.overclockLevel > 0 ? '#22d3ee' : tm.color}">
+            <div class="weapon-inspector-card ${isOc ? 'is-overclock' : ''}" style="--insp-accent:${tm.color}">
               <div class="inspector-head">
                 <div class="inspector-title-group">
-                  <strong class="inspector-name" style="color:${tm.color}">${def.name}</strong>
-                  <span class="inspector-tier-pill" style="color:${sel.overclockLevel > 0 ? '#67e8f9' : tm.color};border-color:${sel.overclockLevel > 0 ? '#22d3ee66' : `${tm.color}66`};background:${sel.overclockLevel > 0 ? '#22d3ee22' : `${tm.color}22`}">${tierText}</span>
+                  <strong class="inspector-name" style="color:${isOc ? '#fef08a' : tm.color}">${def.name}</strong>
+                  <span class="inspector-tier-pill ${isOc ? 'is-overclock' : ''}" ${isOc ? '' : `style="color:${tm.color};border-color:${tm.color}66;background:${tm.color}22"`}>${tierText}</span>
                   ${masteryLv > 1 ? `<span class="inspector-mastery-pill">熟练 Lv.${masteryLv}</span>` : ''}
                   <div class="inspector-tags">${tagsHtml}</div>
                 </div>

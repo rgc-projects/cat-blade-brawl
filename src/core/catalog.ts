@@ -385,7 +385,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileShape: 'beam',
     evolutionT3: '双束持续棱镜死光',
     evolutionT4: '三束星穹扫射死光',
-    description: '发射持续 1.25 秒的追踪扫射感电死光，平滑灼穿整排妖群，三阶双束/神阶三束齐扫！',
+    description: '发射持续 1.25 秒的追踪扫射感电死光，优先锁定首领与精英，三阶双束/神阶三束齐扫！',
   },
 };
 

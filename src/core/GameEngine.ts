@@ -1033,9 +1033,15 @@ export class GameEngine {
       // 固定保底 1 张「当前已装神阶武器的超限核心（+1）」，其余 3 槽全部刷属性/模组道具！
       if (allTier4Full) {
         if (!overclockPlaced) {
-          const sortedT4 = [...this.weapons].sort((a, b) => a.overclockLevel - b.overclockLevel);
-          const pickPool = sortedT4.slice(0, Math.min(3, sortedT4.length));
-          const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? sortedT4[0];
+          // V1.24 消除稳定排序偏向左侧前 3 槽的偏差：按最低超限等级全 6 槽完全等概率公平抽取！
+          let minOc = Infinity;
+          for (const w of this.weapons) {
+            if (w.overclockLevel < minOc) minOc = w.overclockLevel;
+          }
+          const lowestPool = this.weapons.filter((w) => w.overclockLevel === minOc);
+          const pickPool =
+            lowestPool.length >= 2 || this.rng() < 0.7 ? lowestPool : this.weapons;
+          const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? this.weapons[0];
           const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
           const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
           offers.push({
@@ -2292,11 +2298,14 @@ export class GameEngine {
         }
       }
 
-      // 瞄准目标（4 剑刃羁绊延长近战攻击范围）
+      // 瞄准目标（4 剑刃羁绊延长近战攻击范围；聚能激光柱在首领/精英在场时优先锁敌！）
       const bladeLv = this.getSynergyLevel('blade');
       const effectiveRange =
         def.style !== 'ranged' && bladeLv >= 4 ? def.range * 1.22 : def.range;
-      const target = this.findNearestEnemy(w.mountX, w.mountY, effectiveRange * 1.25);
+      const target =
+        def.id === 'laser_prism'
+          ? this.findPriorityTarget(w.mountX, w.mountY, effectiveRange * 1.25)
+          : this.findNearestEnemy(w.mountX, w.mountY, effectiveRange * 1.25);
       let desiredAngle = this.playerFacingX > 0 ? 0 : Math.PI;
       if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
         desiredAngle = Math.atan2(input.aimWorldY - w.mountY, input.aimWorldX - w.mountX);
@@ -2319,10 +2328,14 @@ export class GameEngine {
 
       // 冷却与开火触发
       w.cooldownTimer -= dt;
+      const fireRange =
+        def.id === 'laser_prism' && target && (target.isBoss || target.isElite)
+          ? effectiveRange * 1.15
+          : effectiveRange;
       const canAttack =
         w.animState === 'idle' &&
         w.cooldownTimer <= 0 &&
-        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= effectiveRange);
+        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= fireRange);
 
       if (canAttack && target) {
         const atkSpeedMult = this.getEffectiveAttackSpeedMult(def.style === 'ranged');
@@ -4580,6 +4593,39 @@ export class GameEngine {
       }
     }
     return best;
+  }
+
+  /**
+   * V1.24 聚能激光柱专属智能锁敌：射程内优先锁定首领（Boss），其次锁定精英怪（Elite），否则锁定最近妖灵
+   */
+  public findPriorityTarget(x: number, y: number, maxRange: number): EnemyEntity | null {
+    let bestBoss: EnemyEntity | null = null;
+    let bestBossDist = maxRange;
+    let bestElite: EnemyEntity | null = null;
+    let bestEliteDist = maxRange;
+    let bestNormal: EnemyEntity | null = null;
+    let bestNormalDist = maxRange;
+
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const d = Math.hypot(e.x - x, e.y - y);
+      if (d >= maxRange) continue;
+      if (e.isBoss) {
+        if (d < bestBossDist) {
+          bestBossDist = d;
+          bestBoss = e;
+        }
+      } else if (e.isElite) {
+        if (d < bestEliteDist) {
+          bestEliteDist = d;
+          bestElite = e;
+        }
+      } else if (d < bestNormalDist) {
+        bestNormalDist = d;
+        bestNormal = e;
+      }
+    }
+    return bestBoss ?? bestElite ?? bestNormal;
   }
 
   private spawnFootstepDust(x: number, y: number): void {

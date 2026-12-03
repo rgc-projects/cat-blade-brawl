@@ -1288,16 +1288,82 @@ body {
 }
 
 .merge-flag.overclock-flag {
-  background: linear-gradient(90deg, rgba(6, 182, 212, 0.92), rgba(59, 130, 246, 0.92));
-  color: #ecfeff;
-  border: 1px solid rgba(103, 232, 249, 0.85);
-  box-shadow: 0 0 12px rgba(34, 211, 238, 0.45);
+  background: linear-gradient(100deg, #fbbf24 0%, #f43f5e 48%, #c084fc 100%);
+  color: #fffbeb;
+  border: 1px solid rgba(254, 240, 138, 0.92);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 14px rgba(251, 191, 36, 0.55), 0 0 22px rgba(244, 63, 94, 0.35);
 }
 
 .shop-buy-btn.overclock-cta {
-  background: linear-gradient(180deg, rgba(34, 211, 238, 0.32), rgba(14, 116, 144, 0.62));
-  border-top-color: rgba(103, 232, 249, 0.7);
-  color: #ecfeff;
+  background: linear-gradient(95deg, rgba(251, 191, 36, 0.42) 0%, rgba(244, 63, 94, 0.48) 52%, rgba(168, 85, 247, 0.52) 100%);
+  border-top-color: rgba(254, 240, 138, 0.8);
+  color: #fffbeb;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+}
+
+/* ============================================================================
+ * V1.24 神阶超限（神阶+N）星金幻彩流光框（Prismatic Solar-Gold）
+ * 保持神阶金尊贵基调，叠加金→绯红→紫晶→星青全息流光边框与柔和光晕，全面压过普通神阶金框！
+ * ============================================================================ */
+@keyframes astralGoldFlow {
+  0% { background-position: 0% 50%, 0% 50%; }
+  50% { background-position: 0% 50%, 100% 50%; }
+  100% { background-position: 0% 50%, 0% 50%; }
+}
+
+.rack-slot.is-overclock,
+.w-slot.is-overclock,
+.shop-card.is-overclock,
+.weapon-inspector-card.is-overclock {
+  border: 2px solid transparent !important;
+  background-image:
+    linear-gradient(155deg, rgba(36, 20, 48, 0.94), rgba(15, 20, 40, 0.96)),
+    linear-gradient(125deg, #fef08a 0%, #f59e0b 22%, #fb7185 48%, #c084fc 74%, #67e8f9 100%);
+  background-origin: border-box;
+  background-clip: padding-box, border-box;
+  background-size: 100% 100%, 220% 220%;
+  animation: astralGoldFlow 4.2s ease-in-out infinite;
+  box-shadow:
+    0 0 14px rgba(251, 191, 36, 0.42),
+    0 0 24px rgba(244, 63, 94, 0.24),
+    inset 0 0 14px rgba(251, 191, 36, 0.18);
+}
+
+.rack-slot.is-overclock.picked {
+  box-shadow:
+    0 0 18px rgba(254, 240, 138, 0.72),
+    0 0 30px rgba(244, 63, 94, 0.4),
+    inset 0 0 16px rgba(254, 240, 138, 0.28);
+}
+
+.w-slot.is-overclock {
+  box-shadow:
+    0 0 10px rgba(251, 191, 36, 0.55),
+    0 0 16px rgba(244, 63, 94, 0.32),
+    inset 0 0 8px rgba(254, 240, 138, 0.22);
+}
+
+.rack-tier-badge.is-overclock,
+.inspector-tier-pill.is-overclock,
+.shop-card-tier.is-overclock {
+  background: linear-gradient(95deg, #f59e0b 0%, #f43f5e 52%, #a855f7 100%) !important;
+  color: #fffbeb !important;
+  border: 1px solid rgba(254, 240, 138, 0.9) !important;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.5);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.w-slot-tier-dot.is-overclock {
+  color: #fef08a !important;
+  text-shadow: 0 0 6px rgba(251, 191, 36, 0.95), 0 0 10px rgba(244, 63, 94, 0.75);
+  font-weight: 900;
+}
+
+.rack-weapon-name.is-overclock {
+  text-shadow: 0 0 8px rgba(251, 191, 36, 0.55);
 }
 
 .shop-buy-btn:disabled {

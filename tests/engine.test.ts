@@ -1734,4 +1734,46 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.16, 4);
     expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.4, 4);
   });
+
+  it('implements V1.24 fair 6-slot overclock roll & laser_prism Boss/Elite priority targeting', () => {
+    // 1. 聚能激光柱在普通怪更近时，依然优先锁定射程内的首领（Boss），其次锁定精英（Elite）
+    const eng = new GameEngine(() => 0.5);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    eng.weapons = [];
+    eng.addOrMergeWeapon('laser_prism', 4, false);
+    eng.enemies = [];
+
+    const nearSlime = eng.spawnEnemyAt('slime', eng.playerX + 70, eng.playerY, false);
+    const elite = eng.spawnEnemyAt('samurai', eng.playerX - 240, eng.playerY, true);
+    expect(eng.findPriorityTarget(eng.playerX, eng.playerY, 500)?.id).toBe(elite.id);
+
+    const boss = eng.spawnEnemyAt('boss_samurai', eng.playerX, eng.playerY - 360, false);
+    expect(eng.findPriorityTarget(eng.playerX, eng.playerY, 500)?.id).toBe(boss.id);
+    // 实战开火验证：激光自动瞄向上方的 Boss（angle ≈ -PI/2），而不是右方近处的史莱姆（angle ≈ 0）
+    eng.weapons[0].cooldownTimer = 0;
+    eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(nearSlime.hp).toBe(nearSlime.maxHp);
+    expect(eng.weapons[0].attackTargetAngle).toBeLessThan(-1.0);
+
+    // 2. 6 槽公平超限抽池：6 把不同神阶武器同级时，右侧 4~6 号槽也能公平抽到（消除稳定排序只取前 3 槽的偏差）
+    let curRng = 0.05;
+    const fairEng = new GameEngine(() => curRng);
+    fairEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    fairEng.phase = 'shop';
+    fairEng.weapons = [];
+    const sixIds = ['katana', 'spear', 'shotgun', 'smg', 'wand', 'laser_prism'];
+    for (const wid of sixIds) fairEng.addOrMergeWeapon(wid, 4, false);
+
+    const rolledIds = new Set<string>();
+    for (const r of [0.05, 0.25, 0.42, 0.58, 0.75, 0.92]) {
+      curRng = r;
+      fairEng.rerollShop(true);
+      const oc = fairEng.shopOffers.find((o) => o.isOverclock);
+      if (oc) rolledIds.add(oc.defId);
+    }
+    expect(rolledIds.size).toBe(6);
+    expect(rolledIds.has('smg')).toBe(true);
+    expect(rolledIds.has('wand')).toBe(true);
+    expect(rolledIds.has('laser_prism')).toBe(true);
+  });
 });
