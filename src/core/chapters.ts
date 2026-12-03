@@ -1,14 +1,100 @@
-import { BlessingDef, ChapterId, EnemyKind } from './types';
+import { BlessingDef, ChapterId, EnemyKind, WaveType } from './types';
 
 export interface ChapterWaveSpec {
   wave: number;
   title: string;
+  waveType?: WaveType;
   durationSec: number;
   spawnIntervalSec: number;
   maxAlive: number;
   pool: EnemyKind[];
   hasElite?: boolean;
+  /** 精英数量（默认 hasElite ? 1 : 0；双精英波为 2） */
+  eliteCount?: number;
+  /** 双精英是否错峰登场（true=剩82%与46%错峰；false=间隔3.5秒双子同台） */
+  eliteStagger?: boolean;
+  /** 独立狂潮波（低血量高密度怪海 + 更高金币爆率） */
+  isHorde?: boolean;
   bossKind?: EnemyKind;
+}
+
+export interface WavePreviewInfo {
+  waveType: WaveType;
+  badgeText: string;
+  detailText: string;
+  accentColor: string;
+  eliteCount: number;
+  isDualElite: boolean;
+}
+
+export function getWaveType(spec: ChapterWaveSpec): WaveType {
+  if (spec.waveType) return spec.waveType;
+  if (spec.bossKind) return 'boss';
+  if (spec.isHorde) return 'horde';
+  if (spec.hasElite || (spec.eliteCount ?? 0) > 0) return 'elite';
+  return 'normal';
+}
+
+export function getWaveEliteCount(spec: ChapterWaveSpec): number {
+  if (typeof spec.eliteCount === 'number') return Math.max(0, spec.eliteCount);
+  return spec.hasElite ? 1 : 0;
+}
+
+export function getWavePreviewInfo(spec: ChapterWaveSpec): WavePreviewInfo {
+  const waveType = getWaveType(spec);
+  const eliteCount = getWaveEliteCount(spec);
+  if (waveType === 'boss') {
+    return {
+      waveType,
+      badgeText: '首领决战',
+      detailText: '三阶段首领降临 · 进场自动补给生命',
+      accentColor: '#fb7185',
+      eliteCount: 0,
+      isDualElite: false,
+    };
+  }
+  if (waveType === 'horde') {
+    return {
+      waveType,
+      badgeText: '妖灵狂潮',
+      detailText: '海量低血怪海 · 金币爆率提升',
+      accentColor: '#34d399',
+      eliteCount: 0,
+      isDualElite: false,
+    };
+  }
+  if (waveType === 'elite') {
+    const isTriple = eliteCount >= 3;
+    const isDual = eliteCount >= 2;
+    return {
+      waveType,
+      badgeText: isTriple
+        ? '三精英围剿'
+        : isDual
+          ? spec.eliteStagger === false
+            ? '双精英同台'
+            : '双精英围猎'
+          : '金冠精英',
+      detailText: isTriple
+        ? '双精英先发 + 第三精英增援 · 双宝箱+高额赏金'
+        : isDual
+          ? spec.eliteStagger === false
+            ? '双子精英短间隔降临 · 双祝福宝箱'
+            : '双精英错峰登场 · 双祝福宝箱'
+          : '金冠多词缀精英 · 掉落金色祝福宝箱',
+      accentColor: isTriple ? '#f43f5e' : isDual ? '#f59e0b' : '#fbbf24',
+      eliteCount,
+      isDualElite: isDual,
+    };
+  }
+  return {
+    waveType: 'normal',
+    badgeText: '常规交战',
+    detailText: '常规推进波次 · 积累经济强化配装',
+    accentColor: '#67e8f9',
+    eliteCount: 0,
+    isDualElite: false,
+  };
 }
 
 export interface ChapterDef {
@@ -37,7 +123,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.01',
     difficultyLabel: '普通',
     difficultyStars: '★',
-    subtitle: '霓虹竹影 · 竹林鬼武者',
+    subtitle: '12波 · 霓虹竹影 · 竹林鬼武者',
     accentColor: '#34d399',
     unlockLabel: '初始解锁',
     hpMult: 1.0,
@@ -45,16 +131,18 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     bossKind: 'boss_samurai',
     bossName: '竹林鬼武者',
     waves: [
-      { wave: 1, title: '夜竹初试', durationSec: 22, spawnIntervalSec: 0.6, maxAlive: 24, pool: ['slime', 'bat'] },
-      { wave: 2, title: '骨兵巡林', durationSec: 25, spawnIntervalSec: 0.46, maxAlive: 34, pool: ['slime', 'bat', 'samurai'] },
-      { wave: 3, title: '金冠先锋', durationSec: 30, spawnIntervalSec: 0.28, maxAlive: 58, pool: ['bat', 'samurai', 'wolf'], hasElite: true },
-      { wave: 4, title: '啸月霜影', durationSec: 32, spawnIntervalSec: 0.26, maxAlive: 64, pool: ['slime', 'samurai', 'wolf', 'frost_archer'] },
-      { wave: 5, title: '暗影突袭', durationSec: 34, spawnIntervalSec: 0.24, maxAlive: 68, pool: ['bat', 'samurai', 'wolf', 'mage', 'assassin'] },
-      { wave: 6, title: '精英围猎', durationSec: 36, spawnIntervalSec: 0.23, maxAlive: 72, pool: ['samurai', 'wolf', 'frost_archer', 'golem'], hasElite: true },
-      { wave: 7, title: '巨傀压境', durationSec: 36, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['assassin', 'samurai', 'wolf', 'mage', 'golem'] },
-      { wave: 8, title: '幽林绝杀', durationSec: 38, spawnIntervalSec: 0.2, maxAlive: 80, pool: ['frost_archer', 'assassin', 'wolf', 'mage', 'golem'], hasElite: true },
-      { wave: 9, title: '百妖狂潮', durationSec: 40, spawnIntervalSec: 0.18, maxAlive: 86, pool: ['bat', 'assassin', 'frost_archer', 'wolf', 'mage', 'golem'] },
-      { wave: 10, title: '竹林鬼武者', durationSec: 75, spawnIntervalSec: 0.28, maxAlive: 64, pool: ['samurai', 'assassin', 'frost_archer'], bossKind: 'boss_samurai' },
+      { wave: 1, title: '夜竹初试', waveType: 'normal', durationSec: 22, spawnIntervalSec: 0.58, maxAlive: 24, pool: ['slime', 'bat'] },
+      { wave: 2, title: '骨兵巡林', waveType: 'normal', durationSec: 24, spawnIntervalSec: 0.45, maxAlive: 34, pool: ['slime', 'bat', 'samurai'] },
+      { wave: 3, title: '金冠先锋', waveType: 'elite', durationSec: 28, spawnIntervalSec: 0.29, maxAlive: 56, pool: ['bat', 'samurai', 'wolf'], hasElite: true, eliteCount: 1 },
+      { wave: 4, title: '啸月霜影', waveType: 'normal', durationSec: 30, spawnIntervalSec: 0.27, maxAlive: 62, pool: ['slime', 'samurai', 'wolf', 'frost_archer'] },
+      { wave: 5, title: '妖林狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.17, maxAlive: 82, pool: ['slime', 'bat', 'wolf', 'samurai'], isHorde: true },
+      { wave: 6, title: '精英围猎', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.24, maxAlive: 70, pool: ['samurai', 'wolf', 'frost_archer', 'golem'], hasElite: true, eliteCount: 1 },
+      { wave: 7, title: '巨傀压境', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['assassin', 'samurai', 'wolf', 'mage', 'golem'] },
+      { wave: 8, title: '暗影突袭', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.21, maxAlive: 78, pool: ['bat', 'assassin', 'wolf', 'mage', 'frost_archer'] },
+      { wave: 9, title: '幽林双煞', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['frost_archer', 'assassin', 'wolf', 'mage', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
+      { wave: 10, title: '铁甲合围', waveType: 'normal', durationSec: 38, spawnIntervalSec: 0.19, maxAlive: 82, pool: ['samurai', 'assassin', 'frost_archer', 'mage', 'golem'] },
+      { wave: 11, title: '百妖狂潮', waveType: 'horde', durationSec: 40, spawnIntervalSec: 0.15, maxAlive: 92, pool: ['bat', 'wolf', 'samurai', 'assassin', 'frost_archer'], isHorde: true },
+      { wave: 12, title: '竹林鬼武者', waveType: 'boss', durationSec: 80, spawnIntervalSec: 0.3, maxAlive: 58, pool: ['samurai', 'assassin', 'frost_archer'], bossKind: 'boss_samurai' },
     ],
   },
   shrine: {
@@ -64,25 +152,30 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.02',
     difficultyLabel: '困难',
     difficultyStars: '★★',
-    subtitle: '绯红鸟居 · 九尾炎魔狐（推荐星魂强化）',
+    subtitle: '15波 · 绯红鸟居 · 九尾炎魔狐（推荐星魂强化）',
     accentColor: '#fb7185',
     unlockRequirement: 'bamboo',
     unlockLabel: '通关第 1 章解锁',
-    hpMult: 1.65,
-    dmgMult: 1.48,
+    hpMult: 1.85,
+    dmgMult: 1.62,
     bossKind: 'boss_fox',
     bossName: '九尾炎魔狐',
     waves: [
-      { wave: 1, title: '鸟居试炼', durationSec: 22, spawnIntervalSec: 0.56, maxAlive: 26, pool: ['bat', 'parasol'] },
-      { wave: 2, title: '鬼火游灯', durationSec: 25, spawnIntervalSec: 0.44, maxAlive: 36, pool: ['parasol', 'lantern', 'samurai'] },
-      { wave: 3, title: '神殿金冠', durationSec: 30, spawnIntervalSec: 0.27, maxAlive: 60, pool: ['parasol', 'lantern', 'wolf'], hasElite: true },
-      { wave: 4, title: '绯伞霜阵', durationSec: 32, spawnIntervalSec: 0.25, maxAlive: 66, pool: ['parasol', 'samurai', 'frost_archer'] },
-      { wave: 5, title: '爆燃暗影', durationSec: 34, spawnIntervalSec: 0.23, maxAlive: 70, pool: ['lantern', 'assassin', 'mage'] },
-      { wave: 6, title: '炎妖精英', durationSec: 36, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['parasol', 'lantern', 'frost_archer', 'golem'], hasElite: true },
-      { wave: 7, title: '妖狐仪仗', durationSec: 36, spawnIntervalSec: 0.2, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'mage'] },
-      { wave: 8, title: '业火围城', durationSec: 38, spawnIntervalSec: 0.19, maxAlive: 82, pool: ['parasol', 'lantern', 'assassin', 'frost_archer', 'golem'], hasElite: true },
-      { wave: 9, title: '神殿狂澜', durationSec: 40, spawnIntervalSec: 0.17, maxAlive: 88, pool: ['parasol', 'lantern', 'assassin', 'mage', 'golem'] },
-      { wave: 10, title: '九尾炎魔狐', durationSec: 80, spawnIntervalSec: 0.28, maxAlive: 66, pool: ['parasol', 'lantern', 'assassin'], bossKind: 'boss_fox' },
+      { wave: 1, title: '鸟居试炼', waveType: 'normal', durationSec: 22, spawnIntervalSec: 0.56, maxAlive: 26, pool: ['bat', 'parasol'] },
+      { wave: 2, title: '鬼火游灯', waveType: 'normal', durationSec: 24, spawnIntervalSec: 0.44, maxAlive: 36, pool: ['parasol', 'lantern', 'samurai'] },
+      { wave: 3, title: '神殿金冠', waveType: 'elite', durationSec: 28, spawnIntervalSec: 0.28, maxAlive: 58, pool: ['parasol', 'lantern', 'wolf'], hasElite: true, eliteCount: 1 },
+      { wave: 4, title: '绯伞霜阵', waveType: 'normal', durationSec: 30, spawnIntervalSec: 0.26, maxAlive: 64, pool: ['parasol', 'samurai', 'frost_archer'] },
+      { wave: 5, title: '妖灯狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.16, maxAlive: 84, pool: ['bat', 'parasol', 'lantern', 'wolf'], isHorde: true },
+      { wave: 6, title: '炎妖精英', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.23, maxAlive: 72, pool: ['parasol', 'lantern', 'frost_archer', 'golem'], hasElite: true, eliteCount: 1 },
+      { wave: 7, title: '爆燃暗影', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['lantern', 'assassin', 'mage', 'parasol'] },
+      { wave: 8, title: '妖狐仪仗', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.21, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'frost_archer'] },
+      { wave: 9, title: '绯夜双煞', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.2, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'frost_archer', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
+      { wave: 10, title: '业火围城', waveType: 'normal', durationSec: 36, spawnIntervalSec: 0.19, maxAlive: 82, pool: ['parasol', 'lantern', 'mage', 'golem'] },
+      { wave: 11, title: '炽魂突袭', waveType: 'normal', durationSec: 38, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['lantern', 'assassin', 'frost_archer', 'mage', 'golem'] },
+      { wave: 12, title: '神殿狂潮', waveType: 'horde', durationSec: 40, spawnIntervalSec: 0.14, maxAlive: 94, pool: ['bat', 'parasol', 'lantern', 'wolf', 'assassin'], isHorde: true },
+      { wave: 13, title: '双冠猎杀', waveType: 'elite', durationSec: 40, spawnIntervalSec: 0.18, maxAlive: 82, pool: ['parasol', 'lantern', 'assassin', 'mage', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: false },
+      { wave: 14, title: '终焉仪阵', waveType: 'normal', durationSec: 40, spawnIntervalSec: 0.17, maxAlive: 88, pool: ['parasol', 'lantern', 'assassin', 'frost_archer', 'mage', 'golem'] },
+      { wave: 15, title: '九尾炎魔狐', waveType: 'boss', durationSec: 85, spawnIntervalSec: 0.29, maxAlive: 60, pool: ['parasol', 'lantern', 'assassin'], bossKind: 'boss_fox' },
     ],
   },
   void: {
@@ -92,25 +185,30 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.03',
     difficultyLabel: '噩梦',
     difficultyStars: '★★★',
-    subtitle: '深空矩阵 · 零号机械猫神（终极试炼）',
+    subtitle: '15波 · 深空矩阵 · 零号机械猫神（终极试炼）',
     accentColor: '#c084fc',
     unlockRequirement: 'shrine',
     unlockLabel: '通关第 2 章解锁',
-    hpMult: 2.35,
-    dmgMult: 1.85,
+    hpMult: 2.9,
+    dmgMult: 2.1,
     bossKind: 'boss_catgod',
     bossName: '零号机械猫神',
     waves: [
-      { wave: 1, title: '数据侵入', durationSec: 22, spawnIntervalSec: 0.52, maxAlive: 28, pool: ['splitter', 'bat'] },
-      { wave: 2, title: '脉冲阵列', durationSec: 25, spawnIntervalSec: 0.42, maxAlive: 38, pool: ['splitter', 'turret', 'wolf'] },
-      { wave: 3, title: '矩阵精英', durationSec: 30, spawnIntervalSec: 0.26, maxAlive: 62, pool: ['splitter', 'turret', 'parasol'], hasElite: true },
-      { wave: 4, title: '激光霜封', durationSec: 32, spawnIntervalSec: 0.24, maxAlive: 68, pool: ['turret', 'frost_archer', 'lantern'] },
-      { wave: 5, title: '分裂暗影', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 72, pool: ['splitter', 'assassin', 'turret'] },
-      { wave: 6, title: '虚空金冠', durationSec: 36, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['splitter', 'turret', 'golem', 'lantern'], hasElite: true },
-      { wave: 7, title: '全息重压', durationSec: 36, spawnIntervalSec: 0.19, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'frost_archer'] },
-      { wave: 8, title: '奇点失控', durationSec: 38, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['splitter', 'turret', 'assassin', 'golem'], hasElite: true },
-      { wave: 9, title: '终极防火墙', durationSec: 40, spawnIntervalSec: 0.16, maxAlive: 90, pool: ['splitter', 'turret', 'assassin', 'frost_archer', 'golem'] },
-      { wave: 10, title: '零号机械猫神', durationSec: 85, spawnIntervalSec: 0.26, maxAlive: 68, pool: ['splitter', 'turret', 'assassin'], bossKind: 'boss_catgod' },
+      { wave: 1, title: '数据侵入', waveType: 'normal', durationSec: 22, spawnIntervalSec: 0.52, maxAlive: 28, pool: ['splitter', 'bat'] },
+      { wave: 2, title: '脉冲阵列', waveType: 'normal', durationSec: 24, spawnIntervalSec: 0.42, maxAlive: 38, pool: ['splitter', 'turret', 'wolf'] },
+      { wave: 3, title: '矩阵精英', waveType: 'elite', durationSec: 28, spawnIntervalSec: 0.27, maxAlive: 60, pool: ['splitter', 'turret', 'parasol'], hasElite: true, eliteCount: 1 },
+      { wave: 4, title: '激光霜封', waveType: 'normal', durationSec: 30, spawnIntervalSec: 0.25, maxAlive: 66, pool: ['turret', 'frost_archer', 'lantern'] },
+      { wave: 5, title: '脉冲狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.15, maxAlive: 86, pool: ['bat', 'splitter', 'wolf', 'parasol'], isHorde: true },
+      { wave: 6, title: '虚空金冠', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['splitter', 'turret', 'golem', 'lantern'], hasElite: true, eliteCount: 1 },
+      { wave: 7, title: '分裂暗影', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['splitter', 'assassin', 'turret', 'frost_archer'] },
+      { wave: 8, title: '全息重压', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.2, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'lantern', 'mage'] },
+      { wave: 9, title: '双核奇点', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.19, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
+      { wave: 10, title: '防火墙阵', waveType: 'normal', durationSec: 36, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['turret', 'frost_archer', 'parasol', 'golem'] },
+      { wave: 11, title: '过载突围', waveType: 'normal', durationSec: 38, spawnIntervalSec: 0.17, maxAlive: 86, pool: ['splitter', 'turret', 'assassin', 'lantern', 'golem'] },
+      { wave: 12, title: '矩阵狂潮', waveType: 'horde', durationSec: 40, spawnIntervalSec: 0.14, maxAlive: 94, pool: ['bat', 'splitter', 'wolf', 'assassin', 'lantern'], isHorde: true },
+      { wave: 13, title: '虚空双子', waveType: 'elite', durationSec: 40, spawnIntervalSec: 0.17, maxAlive: 84, pool: ['splitter', 'turret', 'assassin', 'frost_archer', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: false },
+      { wave: 14, title: '终极协议', waveType: 'normal', durationSec: 40, spawnIntervalSec: 0.16, maxAlive: 90, pool: ['splitter', 'turret', 'assassin', 'frost_archer', 'lantern', 'golem'] },
+      { wave: 15, title: '零号机械猫神', waveType: 'boss', durationSec: 88, spawnIntervalSec: 0.28, maxAlive: 62, pool: ['splitter', 'turret', 'assassin'], bossKind: 'boss_catgod' },
     ],
   },
 };
@@ -147,6 +245,11 @@ export function getWaveSpecForRun(
   }
   const waveNum = waveIndex + 1;
   const isBossWave = waveNum % 5 === 0;
+  const isEliteWave = !isBossWave && waveNum >= 3 && waveNum % 2 === 1;
+  const isHordeWave = !isBossWave && !isEliteWave && waveNum >= 4 && waveNum % 4 === 0;
+  const eliteCount = isEliteWave ? (waveNum >= 21 ? 3 : waveNum >= 11 ? 2 : 1) : 0;
+  const eliteStagger = waveNum < 17;
+  const waveType: WaveType = isBossWave ? 'boss' : isEliteWave ? 'elite' : isHordeWave ? 'horde' : 'normal';
   const earlyPool: EnemyKind[] =
     waveNum === 1
       ? ['slime', 'bat', 'samurai']
@@ -157,12 +260,24 @@ export function getWaveSpecForRun(
           : ENDLESS_POOL;
   return {
     wave: waveNum,
-    title: isBossWave ? `无尽首领 · 第 ${waveNum} 层` : `无尽狂潮 · 第 ${waveNum} 层`,
-    durationSec: isBossWave ? 80 : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
-    spawnIntervalSec: Math.max(0.13, 0.44 - waveIndex * 0.018),
-    maxAlive: Math.min(98, 30 + waveIndex * 4),
+    title: isBossWave
+      ? `无尽首领 · 第 ${waveNum} 层`
+      : isHordeWave
+        ? `无尽狂潮 · 第 ${waveNum} 层`
+        : isEliteWave && eliteCount >= 3
+          ? `无尽三煞 · 第 ${waveNum} 层`
+          : isEliteWave && eliteCount >= 2
+            ? `无尽双煞 · 第 ${waveNum} 层`
+            : `无尽突围 · 第 ${waveNum} 层`,
+    waveType,
+    durationSec: isBossWave ? (waveNum >= 20 ? 95 : 90) : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
+    spawnIntervalSec: Math.max(0.12, (isHordeWave ? 0.34 : 0.44) - waveIndex * 0.018),
+    maxAlive: Math.min(98, (isHordeWave ? 42 : 30) + waveIndex * 4),
     pool: earlyPool,
-    hasElite: !isBossWave && waveNum >= 3 && waveNum % 2 === 1,
+    hasElite: isEliteWave,
+    eliteCount,
+    eliteStagger,
+    isHorde: isHordeWave,
     bossKind: isBossWave ? ENDLESS_BOSSES[(Math.floor(waveNum / 5) - 1) % ENDLESS_BOSSES.length] : undefined,
   };
 }
@@ -263,9 +378,9 @@ export function getEndlessScaling(
   const abyssAccel = w > 29 ? Math.pow(1.13, w - 29) * Math.pow(1.16, Math.max(0, b - 5)) : 1;
   const hpMult = linearHp * midAccel * abyssAccel;
 
-  const linearDmg = 1 + w * 0.045 + b * 0.1;
-  const midDmgAccel = w > 14 ? Math.pow(1.04, Math.min(w, 29) - 14) : 1;
-  const abyssDmgAccel = w > 29 ? Math.pow(1.07, w - 29) : 1;
+  const linearDmg = 1 + w * 0.04 + b * 0.08;
+  const midDmgAccel = w > 14 ? Math.pow(1.032, Math.min(w, 29) - 14) : 1;
+  const abyssDmgAccel = w > 29 ? Math.pow(1.065, w - 29) : 1;
   const dmgMult = linearDmg * midDmgAccel * abyssDmgAccel;
 
   const phase: 1 | 2 | 3 = w < 15 ? 1 : w < 30 ? 2 : 3;

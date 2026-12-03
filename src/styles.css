@@ -474,10 +474,17 @@ body {
   display: block;
 }
 
-.skill-orb-btn:not(.ready) .skill-orb-icon {
+.skill-orb-btn:not(.ready):not(.active-ult) .skill-orb-icon {
   opacity: 0.24;
   transform: scale(0.86);
   filter: none;
+}
+
+.skill-orb-btn.active-ult .skill-orb-icon {
+  color: var(--gold-bright);
+  opacity: 1;
+  transform: scale(1.04);
+  filter: drop-shadow(0 0 10px rgba(253, 224, 71, 0.85));
 }
 
 .skill-orb-cd {
@@ -5522,5 +5529,263 @@ body {
     padding: 5px 8px !important;
     font-size: 11px !important;
     min-height: 28px;
+  }
+}
+
+/* ===== V1.25 黑市「下一波预告」战略情报条（桌面侧栏 + 手机竖屏紧凑单行） ===== */
+.next-wave-preview {
+  --nw-accent: #67e8f9;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.72));
+  border: 1px solid color-mix(in srgb, var(--nw-accent) 45%, rgba(148, 163, 184, 0.2));
+  box-shadow: inset 0 0 18px color-mix(in srgb, var(--nw-accent) 12%, transparent);
+}
+
+.next-wave-preview.type-boss {
+  background: linear-gradient(135deg, rgba(69, 10, 26, 0.88), rgba(30, 15, 36, 0.85));
+}
+
+.next-wave-preview.type-elite {
+  background: linear-gradient(135deg, rgba(66, 32, 6, 0.78), rgba(24, 24, 38, 0.86));
+}
+
+.next-wave-preview.type-horde {
+  background: linear-gradient(135deg, rgba(6, 52, 42, 0.78), rgba(15, 23, 42, 0.86));
+}
+
+.next-wave-preview .nw-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.next-wave-preview .nw-badge,
+.mob-next-wave-preview .nw-badge {
+  font-size: 11px;
+  font-weight: 900;
+  color: var(--nw-accent);
+  letter-spacing: 0.3px;
+}
+
+.next-wave-preview .nw-code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.next-wave-preview .nw-title {
+  font-size: 13px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.next-wave-preview .nw-desc {
+  font-size: 11px;
+  line-height: 1.35;
+  color: #cbd5e1;
+}
+
+.mob-next-wave-preview {
+  display: none;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .mob-next-wave-preview {
+    --nw-accent: #67e8f9;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 10px;
+    border-radius: 7px;
+    background: linear-gradient(90deg, rgba(15, 23, 42, 0.92), rgba(30, 41, 59, 0.82));
+    border: 1px solid color-mix(in srgb, var(--nw-accent) 48%, rgba(148, 163, 184, 0.2));
+  }
+
+  .mob-next-wave-preview.type-boss {
+    background: linear-gradient(90deg, rgba(69, 10, 26, 0.9), rgba(30, 15, 36, 0.85));
+  }
+
+  .mob-next-wave-preview.type-elite {
+    background: linear-gradient(90deg, rgba(66, 32, 6, 0.84), rgba(24, 24, 38, 0.88));
+  }
+
+  .mob-next-wave-preview.type-horde {
+    background: linear-gradient(90deg, rgba(6, 52, 42, 0.84), rgba(15, 23, 42, 0.88));
+  }
+
+  .mob-next-wave-preview .nw-mob-title {
+    font-size: 11px;
+    font-weight: 800;
+    color: #f1f5f9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+/* ===== V1.25 结算界面终局战报面板（属性总览 + 配装羁绊 + 伤害 Top 4） ===== */
+.result-card {
+  width: min(680px, 94vw);
+  max-height: 92vh;
+  overflow-y: auto;
+  gap: 10px;
+}
+
+.result-telemetry-box {
+  text-align: left;
+  padding: 11px 13px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.result-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.4px;
+  color: #94a3b8;
+}
+
+.result-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.result-stat-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(30, 41, 59, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 11.5px;
+}
+
+.result-stat-item span {
+  color: #94a3b8;
+}
+
+.result-stat-item strong {
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.result-syn-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.result-syn-chip {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.result-weapons-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.result-weapon-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  border: 1px solid color-mix(in srgb, var(--rw-color) 55%, rgba(148, 163, 184, 0.2));
+  font-size: 11.5px;
+}
+
+.result-weapon-chip.is-overclock {
+  border-color: #fbbf24;
+  box-shadow: inset 0 0 12px rgba(251, 191, 36, 0.22);
+}
+
+.result-weapon-chip .rw-name {
+  color: #f1f5f9;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-weapon-chip .rw-tier {
+  color: var(--rw-color);
+  font-size: 10.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.result-dmg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.result-dmg-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.result-dmg-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.result-dmg-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  overflow: hidden;
+}
+
+.result-dmg-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .result-card {
+    padding: 16px 14px;
+    gap: 8px;
+  }
+
+  .result-stats-grid,
+  .result-weapons-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .result-stat-item,
+  .result-weapon-chip {
+    padding: 4px 7px;
+    font-size: 11px;
   }
 }

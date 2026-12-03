@@ -264,6 +264,8 @@ export type EnemyKind =
 
 export type ChapterId = 'bamboo' | 'shrine' | 'void';
 
+export type WaveType = 'normal' | 'elite' | 'horde' | 'boss';
+
 export interface BlessingDef {
   id: string;
   name: string;
@@ -364,6 +366,10 @@ export interface EnemyEntity {
   phaseTransitionTimer?: number;
   bossDashChainLeft?: number;
   bossPylon?: boolean;
+  /** V1.25 首领 P2 召唤的轻型职能副官（不掉星辰宝箱，击杀触发回血/大招充能/首领破防） */
+  isBossLieutenant?: boolean;
+  /** V1.25 击破首领副官后触发的破防易伤剩余时长（秒，首领额外承受 +22% 伤害） */
+  bossBreakTimer?: number;
   cloakAlpha?: number;
   blinkTargetX?: number;
   blinkTargetY?: number;
@@ -530,6 +536,8 @@ export interface UltimateZoneEntity {
   followPlayer: boolean;
   rotation: number;
   pulsesDone: number;
+  /** 是否在持续期间锁定大招冷却与再次施法（默认 true；影皇脱手影阵为 false，释放即进 CD） */
+  blocksCooldown?: boolean;
 }
 
 export interface ShopOffer {

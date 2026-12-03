@@ -1422,27 +1422,52 @@ export class RigRenderer {
       ctx.restore();
 
       const cy = -r - 24 + Math.sin(t * 6) * 2;
-      ctx.fillStyle = '#fbbf24';
-      ctx.beginPath();
-      ctx.moveTo(-8, cy + 5);
-      ctx.lineTo(-10, cy - 3);
-      ctx.lineTo(-4, cy + 1);
-      ctx.lineTo(0, cy - 6);
-      ctx.lineTo(4, cy + 1);
-      ctx.lineTo(10, cy - 3);
-      ctx.lineTo(8, cy + 5);
-      ctx.closePath();
-      ctx.fill();
+      if (e.isBossLieutenant) {
+        // 首领职能副官：品红菱形勋章 + 「副官·词缀」标识（与常规金冠精英清晰区分）
+        ctx.fillStyle = '#e879f9';
+        ctx.strokeStyle = '#fdf4ff';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(0, cy - 7);
+        ctx.lineTo(8, cy + 1);
+        ctx.lineTo(0, cy + 7);
+        ctx.lineTo(-8, cy + 1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      if (affixMeta) {
+        const ltLabel = affixMeta ? `副官·${affixMeta.label}` : '护卫副官';
         ctx.save();
         ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#090d1a';
-        ctx.fillText(affixMeta.label, 1, cy - 9);
-        ctx.fillStyle = auraCol;
-        ctx.fillText(affixMeta.label, 0, cy - 10);
+        ctx.fillText(ltLabel, 1, cy - 10);
+        ctx.fillStyle = '#f0abfc';
+        ctx.fillText(ltLabel, 0, cy - 11);
         ctx.restore();
+      } else {
+        ctx.fillStyle = '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(-8, cy + 5);
+        ctx.lineTo(-10, cy - 3);
+        ctx.lineTo(-4, cy + 1);
+        ctx.lineTo(0, cy - 6);
+        ctx.lineTo(4, cy + 1);
+        ctx.lineTo(10, cy - 3);
+        ctx.lineTo(8, cy + 5);
+        ctx.closePath();
+        ctx.fill();
+
+        if (affixMeta) {
+          ctx.save();
+          ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#090d1a';
+          ctx.fillText(affixMeta.label, 1, cy - 9);
+          ctx.fillStyle = auraCol;
+          ctx.fillText(affixMeta.label, 0, cy - 10);
+          ctx.restore();
+        }
       }
     }
 
@@ -2468,10 +2493,45 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染零号机械猫神与两侧护盾充能塔之间的能量牵引线 + 能量护盾罩 */
+  /** 渲染首领护盾充能塔牵引线、护卫副官战术连线与破防易伤光环 */
   private drawBossShieldTethers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
-    const catgod = engine.enemies.find((e) => e.kind === 'boss_catgod' && e.hp > 0);
-    if (!catgod) return;
+    const boss = engine.getActiveBoss();
+    if (!boss) return;
+
+    // 1. 首领破防易伤金色光环（击破护卫副官触发 5s +22% 易伤）
+    if (boss.bossBreakTimer && boss.bossBreakTimer > 0) {
+      ctx.save();
+      ctx.globalAlpha = 0.5 + Math.sin(engine.elapsedSec * 14) * 0.2;
+      ctx.strokeStyle = '#fde047';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 5]);
+      ctx.beginPath();
+      ctx.arc(boss.x, boss.y, boss.radius + 19, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 2. 护卫副官 ↔ 首领品红战术连线（提示玩家副官隶属首领，优先击破可破防回血）
+    const lieutenants = engine.enemies.filter((e) => e.isBossLieutenant && e.hp > 0);
+    if (lieutenants.length > 0) {
+      ctx.save();
+      ctx.strokeStyle = '#e879f9';
+      ctx.globalAlpha = 0.52;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([7, 7]);
+      for (const lt of lieutenants) {
+        ctx.beginPath();
+        ctx.moveTo(lt.x, lt.y);
+        ctx.lineTo(boss.x, boss.y);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    // 3. 零号机械猫神与两侧护盾充能塔之间的能量牵引线 + 能量护盾罩
+    if (boss.kind !== 'boss_catgod') return;
     const pylons = engine.enemies.filter((e) => e.bossPylon && e.hp > 0);
     if (pylons.length === 0) return;
 
@@ -2483,7 +2543,7 @@ export class RigRenderer {
       ctx.setLineDash([10, 6]);
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
-      ctx.lineTo(catgod.x, catgod.y);
+      ctx.lineTo(boss.x, boss.y);
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -2491,13 +2551,13 @@ export class RigRenderer {
     ctx.globalAlpha = 0.25 + Math.sin(engine.elapsedSec * 8) * 0.08;
     ctx.fillStyle = '#38bdf8';
     ctx.beginPath();
-    ctx.arc(catgod.x, catgod.y, catgod.radius + 16, 0, Math.PI * 2);
+    ctx.arc(boss.x, boss.y, boss.radius + 16, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = 0.9;
     ctx.strokeStyle = '#67e8f9';
     ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(catgod.x, catgod.y, catgod.radius + 16, 0, Math.PI * 2);
+    ctx.arc(boss.x, boss.y, boss.radius + 16, 0, Math.PI * 2);
     ctx.stroke();
     ctx.restore();
   }

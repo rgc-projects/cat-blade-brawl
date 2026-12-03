@@ -1,7 +1,7 @@
 import './styles.css';
 
 import { ELEMENT_META, ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPON_LIST, WEAPONS } from '@core/catalog';
-import { BLESSINGS, CHAPTER_LIST, CHAPTERS } from '@core/chapters';
+import { BLESSINGS, CHAPTER_LIST, CHAPTERS, getWavePreviewInfo } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
@@ -504,6 +504,7 @@ const hudCache = {
   bossHpStr: '',
   bossWidth: '',
   showSwarm: false,
+  swarmTextStr: '',
   skillGlow: '',
   skillGlow2: '',
   hotkeyHidden: false,
@@ -597,14 +598,20 @@ function syncHud(): void {
   }
   if (boss) {
     sound.setBossPhase(boss.bossPhase ?? 1);
+    const ltActive = engine.hasActiveBossLieutenant();
+    const breakActive = Boolean(boss.bossBreakTimer && boss.bossBreakTimer > 0);
     const phaseTag =
       boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
         ? ' · 🛡护盾塔(60%减伤)'
-        : boss.bossPhase === 3
-          ? ' · ★P3 终焉狂暴'
-          : boss.bossPhase === 2
-            ? ' · ★P2 阶段觉醒'
-            : ' · P1';
+        : ltActive
+          ? ' · ⚔护卫副官在场(击破破防)'
+          : breakActive
+            ? ' · ⚡破防易伤(+22%)'
+            : boss.bossPhase === 3
+              ? ' · ★P3 终焉狂暴'
+              : boss.bossPhase === 2
+                ? ' · ★P2 阶段觉醒'
+                : ' · P1';
     const bossNameStr = `${ENEMIES[boss.kind].name}${phaseTag}`;
     if (hudCache.bossNameStr !== bossNameStr) {
       hudCache.bossNameStr = bossNameStr;
@@ -622,11 +629,20 @@ function syncHud(): void {
     }
   }
 
-  // 怪潮来袭预警横幅
+  // 怪潮来袭预警横幅（狂潮波开局与常规终段怪潮自动区分文案）
   const showSwarm = engine.swarmRushBannerTimer > 0;
   if (hudCache.showSwarm !== showSwarm) {
     hudCache.showSwarm = showSwarm;
     swarmBannerEl.classList.toggle('hidden', !showSwarm);
+  }
+  if (showSwarm) {
+    const swarmTextStr = spec.isHorde
+      ? '⚡ 妖灵狂潮 · 海量低血怪海来袭！'
+      : '⚡ 怪潮来袭 · 注意走位清屏！';
+    if (hudCache.swarmTextStr !== swarmTextStr) {
+      hudCache.swarmTextStr = swarmTextStr;
+      swarmBannerEl.textContent = swarmTextStr;
+    }
   }
 
   const hero = engine.getActiveHero();
@@ -664,12 +680,14 @@ function syncHud(): void {
     hudCache.dashTitleStr = dashTitleStr;
     dashSkillTitle.textContent = dashTitleStr;
   }
-  if (hudCache.cdHidden !== ready) {
-    hudCache.cdHidden = ready;
-    dashCdNum.classList.toggle('hidden', ready);
+  // 持续大招生效期间仅保留外圈金色进度环倒计时，隐藏按钮中间数字，彻底避免与冷却 CD 混淆
+  const hideCdNum = ready || activeUltFlag;
+  if (hudCache.cdHidden !== hideCdNum) {
+    hudCache.cdHidden = hideCdNum;
+    dashCdNum.classList.toggle('hidden', hideCdNum);
   }
-  if (!ready) {
-    const cdStr = activeUlt ? activeUlt.life.toFixed(1) : engine.dashCooldown.toFixed(1);
+  if (!hideCdNum) {
+    const cdStr = engine.dashCooldown.toFixed(1);
     if (hudCache.cdStr !== cdStr) {
       hudCache.cdStr = cdStr;
       dashCdNum.textContent = cdStr;
@@ -842,7 +860,7 @@ function renderLobbyOverlay(): void {
         const isActive = !selectedEndless && selectedChapterId === ch.id;
         return `
           <button class="chapter-pill ${isActive ? 'active' : ''}" style="--ch-color:${ch.accentColor}" type="button" data-select-chapter="${ch.id}" ${unlocked ? '' : 'disabled'}>
-            <span class="chapter-code" style="color:${unlocked ? ch.accentColor : '#64748b'}">${ch.code} · ${unlocked ? `${ch.difficultyLabel} ${ch.difficultyStars}` : ch.unlockLabel}</span>
+            <span class="chapter-code" style="color:${unlocked ? ch.accentColor : '#64748b'}">${ch.code} · ${unlocked ? `${ch.waves.length}波 · ${ch.difficultyLabel} ${ch.difficultyStars}` : ch.unlockLabel}</span>
             <span class="chapter-name">${unlocked ? ch.name : `${ICONS.lock(11)} ${ch.name}`}</span>
           </button>
         `;
@@ -1685,7 +1703,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.24</span>
+          <span class="brand-code">CYBER BLADE // V1.25</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2278,9 +2296,7 @@ function renderShopOverlay(): void {
         const matchingT4 = engine.weapons
           .filter((w) => w.defId === offer.defId && w.tier === 4)
           .sort((a, b) => a.overclockLevel - b.overclockLevel)[0];
-        const willOverclock = Boolean(
-          !willMerge && matchingT4 && (offer.isOverclock || engine.weapons.length >= MAX_WEAPONS),
-        );
+        const willOverclock = Boolean(engine.endlessMode && offer.isOverclock && matchingT4);
         const nextOcLv = matchingT4 ? matchingT4.overclockLevel + 1 : 1;
         const ocBonus = willOverclock ? engine.getWeaponOverclockBonuses({ overclockLevel: nextOcLv }) : null;
         const effDmg = Math.round(
@@ -2320,7 +2336,7 @@ function renderShopOverlay(): void {
 
         const slotsFull = engine.weapons.length >= MAX_WEAPONS && !willMerge && !willOverclock;
         const buyLabel = slotsFull
-          ? '槽位已满 (先出售)'
+          ? `${ICONS.coin(13)} ${offer.price} · 售1把可换装`
           : engine.gold < offer.price
             ? `${ICONS.coin(14)} ${offer.price} 金币不足`
             : `${ICONS.coin(14)} ${offer.price} ${willOverclock ? `✦ 超限 +1` : willMerge ? '合成' : '购买'}`;
@@ -2553,7 +2569,7 @@ function renderShopOverlay(): void {
             <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
             <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
             <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
-            <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor}</strong></div>
+            <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor} (${Math.round(engine.getEffectiveArmorReductionPct() * 100)}%)</strong></div>
             <div class="stat-cell"><span>闪避</span><strong>${Math.round(engine.getEffectiveDodgeChance() * 100)}%</strong></div>
           </div>
         </div>
@@ -2565,6 +2581,23 @@ function renderShopOverlay(): void {
     document.documentElement.classList.contains('is-portrait') || window.innerWidth <= 720;
   const endlessPhase = engine.endlessMode ? engine.getEndlessPhaseInfo() : null;
   const allT4Full = engine.weapons.length >= MAX_WEAPONS && engine.weapons.every((w) => w.tier >= 4);
+  const nextWaveSpec = engine.getNextWaveSpec();
+  const nextWavePreview = getWavePreviewInfo(nextWaveSpec);
+  const nextWaveIcon =
+    nextWavePreview.waveType === 'boss'
+      ? '💀'
+      : nextWavePreview.waveType === 'horde'
+        ? '⚡'
+        : nextWavePreview.eliteCount >= 3
+          ? '👑👑👑'
+          : nextWavePreview.isDualElite
+            ? '👑👑'
+            : nextWavePreview.waveType === 'elite'
+              ? '👑'
+              : '⚔';
+  const nextWaveCode = engine.endlessMode
+    ? `∞ 第 ${nextWaveNum} 层`
+    : `W${String(nextWaveNum).padStart(2, '0')}/${engine.getTotalWavesInChapter()}`;
 
   overlayRoot.innerHTML = `
     <div class="screen-shell shop-shell" style="position:relative;">
@@ -2574,7 +2607,7 @@ function renderShopOverlay(): void {
           <span class="brand-code">${
             engine.endlessMode
               ? `ENDLESS W${String(engine.waveIndex + 1).padStart(2, '0')} // ${endlessPhase?.phaseLabel ?? ''} · 烈度 Lv.${engine.endlessBossKills + 1}`
-              : `WAVE 0${engine.waveIndex + 1} CLEAR // ${engine.getActiveHero().name}`
+              : `WAVE ${String(engine.waveIndex + 1).padStart(2, '0')}/${engine.getTotalWavesInChapter()} CLEAR // ${engine.getActiveHero().name}`
           }</span>
           <span class="shop-wave-chip">${
             engine.endlessMode
@@ -2612,9 +2645,13 @@ function renderShopOverlay(): void {
               <span class="rack-header-tip" style="font-size:11px;color:${allT4Full ? '#67e8f9' : engine.weapons.length >= MAX_WEAPONS ? '#fbbf24' : '#94a3b8'};">
                 ${
                   allT4Full
-                    ? '⚡ 六神装已满：商店已转轨为「超限核心 + 属性模组」，无限突破上限！'
+                    ? engine.endlessMode
+                      ? '⚡ 六神装已满：商店已转轨「1 超限核心 + 1 高阶换装武器 + 2 模组」· 可售旧换新凑羁绊！'
+                      : '✦ 六神装已满级：保留「1 高阶换装武器 + 3 模组」可售旧换新 · 续战 ∞ 无尽解锁超限！'
                     : engine.weapons.length >= MAX_WEAPONS
-                      ? '槽位已满：同款可自动合成/超限，或点武器出售换槽'
+                      ? engine.endlessMode
+                        ? '槽位已满：同款可合成，或售出旧武器腾槽换装（满 6 神装解锁超限核心）'
+                        : '槽位已满：同款未满阶可自动合成，或点武器出售换槽'
                       : '点武器查看详细属性 · 同名同阶自动合成'
                 }
               </span>
@@ -2637,9 +2674,18 @@ function renderShopOverlay(): void {
               <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
               <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
               <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
-              <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor}</strong></div>
+              <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor} (${Math.round(engine.getEffectiveArmorReductionPct() * 100)}%)</strong></div>
               <div class="stat-cell"><span>闪避</span><strong>${Math.round(engine.getEffectiveDodgeChance() * 100)}%</strong></div>
             </div>
+          </div>
+
+          <div class="next-wave-preview type-${nextWavePreview.waveType}" style="--nw-accent:${nextWavePreview.accentColor}">
+            <div class="nw-head">
+              <span class="nw-badge">${nextWaveIcon} ${nextWavePreview.badgeText}</span>
+              <span class="nw-code">${nextWaveCode}</span>
+            </div>
+            <div class="nw-title">${nextWaveSpec.title}</div>
+            <div class="nw-desc">${nextWavePreview.detailText}</div>
           </div>
 
           <button id="btn-next-wave" class="btn btn-primary" data-next-wave="1" style="width:100%;padding:13px 16px;font-size:15px;">
@@ -2649,6 +2695,10 @@ function renderShopOverlay(): void {
       </div>
 
       <div class="mob-shop-dock">
+        <div class="mob-next-wave-preview type-${nextWavePreview.waveType}" style="--nw-accent:${nextWavePreview.accentColor}">
+          <span class="nw-badge">${nextWaveIcon} 下一波 ${nextWaveCode} · ${nextWavePreview.badgeText}</span>
+          <span class="nw-mob-title">${nextWaveSpec.title}</span>
+        </div>
         <div class="mob-shop-actions">
           <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
             ${
@@ -3274,7 +3324,57 @@ function renderOverlay(): void {
   const masteryUpLabels = lastRunUnlocks.masteryUps.map(
     (mu) => `${WEAPONS[mu.weaponId]?.name ?? mu.weaponId} ${mu.newLevel >= WEAPON_MASTERY_MAX_LEVEL ? '★Lv.5 传家宝' : `Lv.${mu.newLevel}`}`,
   );
-  const mvp = engine.getDamageBreakdown()[0];
+  const breakdown = engine.getDamageBreakdown();
+  const mvp = breakdown[0];
+  const totalRunDamage = breakdown.reduce((sum, item) => sum + item.damage, 0);
+  const formatDamageNum = (n: number): string => {
+    if (n >= 100_000_000) return `${(n / 100_000_000).toFixed(2)}亿`;
+    if (n >= 100_000) return `${(n / 10_000).toFixed(1)}万`;
+    return `${Math.round(n)}`;
+  };
+  const armorRedPct = Math.round(engine.getEffectiveArmorReductionPct() * 100);
+  const dodgePct = Math.round(engine.getEffectiveDodgeChance() * 100);
+  const critBonusPct = Math.round(engine.getEffectiveCritBonus() * 100);
+  const effMoveSpd = Math.round(engine.getEffectiveMoveSpeed());
+  const activeSynergies = engine.getSynergyStates().filter((s) => s.activeLevel > 0);
+  const finalWeaponsHtml = engine.weapons
+    .map((w) => {
+      const def = WEAPONS[w.defId];
+      const tm = TIER_META[w.tier];
+      const isOc = w.overclockLevel > 0;
+      const tierStr = isOc ? `✦神阶+${w.overclockLevel}` : tm.label;
+      return `
+        <div class="result-weapon-chip ${isOc ? 'is-overclock' : ''}" style="--rw-color:${isOc ? '#fbbf24' : tm.color}">
+          <span class="rw-name">${def?.name ?? w.defId}</span>
+          <span class="rw-tier">${tierStr}</span>
+        </div>
+      `;
+    })
+    .join('');
+  const finalSynergiesHtml =
+    activeSynergies.length > 0
+      ? activeSynergies
+          .map(
+            (s) =>
+              `<span class="result-syn-chip" style="color:${s.def.color};border-color:${s.def.color}55;background:${s.def.color}18">${s.def.name} ${s.count}/6</span>`,
+          )
+          .join('')
+      : `<span class="result-syn-chip" style="color:#94a3b8;border-color:rgba(148,163,184,0.28);">未激活羁绊</span>`;
+  const topDamageHtml = breakdown
+    .filter((b) => b.damage > 0)
+    .slice(0, 4)
+    .map(
+      (b) => `
+        <div class="result-dmg-row">
+          <div class="result-dmg-meta">
+            <span style="color:${b.color};font-weight:800;">${b.label}</span>
+            <span>${formatDamageNum(b.damage)}（${Math.round(b.share * 100)}%）</span>
+          </div>
+          <div class="result-dmg-track"><div class="result-dmg-fill" style="width:${Math.max(4, Math.round(b.share * 100))}%;background:${b.color};"></div></div>
+        </div>
+      `,
+    )
+    .join('');
   const earnedDust = lastRunUnlocks.stardustEarned;
   const chapterName = CHAPTERS[engine.chapterId].name;
   const nextChapter =
@@ -3287,18 +3387,54 @@ function renderOverlay(): void {
       : null;
 
   overlayRoot.innerHTML = `
-    <div class="modal-card" style="text-align:center;">
-      <div class="brand-title" style="font-size:32px;">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
+    <div class="modal-card result-card" style="text-align:center;">
+      <div class="brand-title" style="font-size:30px;">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
       <div style="font-size:13px;color:#94a3b8;">
         ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波 · 击败 ${engine.totalKills} 只 · 最高连击 ${engine.maxCombo}
       </div>
       ${
         mvp && mvp.damage > 0
-          ? `<div style="font-size:12.5px;color:#cbd5e1;">本局 MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（${mvp.damage} 伤害 · ${Math.round(mvp.share * 100)}%）</div>`
+          ? `<div style="font-size:12.5px;color:#cbd5e1;">本局总伤害 <strong style="color:#f8fafc">${formatDamageNum(totalRunDamage)}</strong> · MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（${formatDamageNum(mvp.damage)} · ${Math.round(mvp.share * 100)}%）</div>`
           : ''
       }
       <div class="stardust-reward-box">
         ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
+      </div>
+
+      <div class="result-telemetry-box">
+        <div class="result-section-head">
+          <span>FINAL TELEMETRY // 终局面板属性</span>
+          <span>持有金币 ${engine.gold}${engine.stats.phaseShieldMax > 0 ? ` · 相位盾 ${engine.stats.phaseShieldMax}层` : ''}</span>
+        </div>
+        <div class="result-stats-grid">
+          <div class="result-stat-item"><span>最大生命</span><strong>${engine.stats.maxHp}</strong></div>
+          <div class="result-stat-item"><span>总伤倍率</span><strong style="color:#fb7185">×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
+          <div class="result-stat-item"><span>攻速倍率</span><strong style="color:#38bdf8">×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
+          <div class="result-stat-item"><span>暴击加成</span><strong style="color:#fde047">+${critBonusPct}%</strong></div>
+          <div class="result-stat-item"><span>护甲减伤</span><strong style="color:#a78bfa">${engine.stats.armor} (${armorRedPct}%)</strong></div>
+          <div class="result-stat-item"><span>闪避几率</span><strong style="color:#34d399">${dodgePct}%</strong></div>
+          <div class="result-stat-item"><span>暴击回血</span><strong style="color:#f472b6">+${engine.stats.lifesteal}</strong></div>
+          <div class="result-stat-item"><span>移动速度</span><strong>${effMoveSpd}</strong></div>
+          <div class="result-stat-item"><span>远程穿透</span><strong>+${engine.stats.bonusPierce}</strong></div>
+        </div>
+
+        <div class="result-section-head" style="margin-top:8px;">
+          <span>FINAL LOADOUT // 终局配装 (${engine.weapons.length}/${MAX_WEAPONS})</span>
+          <span class="result-syn-row">${finalSynergiesHtml}</span>
+        </div>
+        <div class="result-weapons-row">${finalWeaponsHtml}</div>
+
+        ${
+          topDamageHtml
+            ? `
+          <div class="result-section-head" style="margin-top:8px;">
+            <span>DAMAGE BREAKDOWN // 伤害构成 Top 4</span>
+            <span>累计 ${formatDamageNum(totalRunDamage)}</span>
+          </div>
+          <div class="result-dmg-list">${topDamageHtml}</div>
+        `
+            : ''
+        }
       </div>
       ${
         isWin && nextChapter

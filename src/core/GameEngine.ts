@@ -15,6 +15,7 @@ import {
   ChapterWaveSpec,
   ENDLESS_APEX_BLESSINGS,
   getEndlessScaling,
+  getWaveEliteCount,
   getWaveSpecForRun,
 } from './chapters';
 import { HEROES, resolveHeroSkin } from './heroes';
@@ -27,6 +28,7 @@ import {
   BlessingDef,
   ChapterId,
   ElementType,
+  EliteAffix,
   EnemyEntity,
   EnemyKind,
   EquippedWeapon,
@@ -54,6 +56,8 @@ import {
 export const ARENA_W = 1480;
 export const ARENA_H = 1040;
 export const MAX_WEAPONS = 6;
+/** 影皇灵猫场上可同时存在的虚空影阵上限（2 轮起终点双阵 = 4 座，超限按 FIFO 引爆最旧影阵终结斩） */
+export const MAX_SHADOW_SINGULARITIES = 4;
 
 /** 精确射线-竞技场矩形边界求交：激光贴墙时笔直截断在护栏处，绝不弯折也绝不伸出地图外 */
 export function clipRayToArena(x0: number, y0: number, angle: number, maxLen: number): Vec2 {
@@ -214,6 +218,16 @@ export class GameEngine {
   private dashTrailAccum = 0;
   private eliteSpawnedThisWave = false;
   private secondEliteSpawnedThisWave = false;
+  private thirdEliteSpawnedThisWave = false;
+  private firstEliteAffixThisWave: EliteAffix | null = null;
+  private elitesAffixesThisWave: EliteAffix[] = [];
+  private eliteChestsDroppedThisWave = 0;
+  private firstEliteSpawnAngle = 0;
+  private secondEliteDelayTimer = 0;
+  private hordeIntroBannerTriggered = false;
+  private antiCampAnchorX = ARENA_W / 2;
+  private antiCampAnchorY = ARENA_H / 2;
+  private antiCampTimer = 0;
   private frameVfxBolts = 0;
   private frameVfxWaves = 0;
   private goldBastionHpApplied = 0;
@@ -347,6 +361,16 @@ export class GameEngine {
     return Math.min(0.6, this.stats.dodgeChance + (swiftLv >= 2 ? 0.06 : 0));
   }
 
+  /**
+   * V1.25 百分比护甲减伤率（借鉴《土豆兄弟》非线性护甲公式，上限 75%）：
+   * 解决后期高伤 Boss（如无尽 25+ 层）下旧减法公式“护甲沦为废属性、一碰即秒”的问题！
+   */
+  public getEffectiveArmorReductionPct(): number {
+    const armor = Math.max(0, this.stats.armor);
+    if (armor <= 0) return 0;
+    return Math.min(0.75, armor / (armor + 18));
+  }
+
   public getEffectiveCritBonus(): number {
     const swiftLv = this.getSynergyLevel('swift');
     return this.stats.critBonus + (swiftLv >= 4 ? 0.15 : 0);
@@ -365,7 +389,7 @@ export class GameEngine {
     const hero = this.getActiveHero();
     const arcaneLv = this.getSynergyLevel('arcane');
     const cdMult = Math.max(0.45, this.stats.skillCdMult * (arcaneLv >= 2 ? 0.85 : 1));
-    return Math.max(3.2, hero.skill.cooldownSec * cdMult);
+    return Math.max(3.0, hero.skill.cooldownSec * cdMult);
   }
 
   public getComboGoldBonusPct(): number {
@@ -593,6 +617,16 @@ export class GameEngine {
     this.dashCooldown = 0;
     this.eliteSpawnedThisWave = false;
     this.secondEliteSpawnedThisWave = false;
+    this.thirdEliteSpawnedThisWave = false;
+    this.firstEliteAffixThisWave = null;
+    this.elitesAffixesThisWave = [];
+    this.eliteChestsDroppedThisWave = 0;
+    this.firstEliteSpawnAngle = 0;
+    this.secondEliteDelayTimer = 0;
+    this.hordeIntroBannerTriggered = false;
+    this.antiCampAnchorX = ARENA_W / 2;
+    this.antiCampAnchorY = ARENA_H / 2;
+    this.antiCampTimer = 0;
     this.bossEnraged = false;
     this.eliteEscapedLastWave = false;
     this.syncGoldBastionHp();
@@ -660,12 +694,20 @@ export class GameEngine {
     return getWaveSpecForRun(this.chapterId, this.waveIndex, this.endlessMode);
   }
 
+  public getNextWaveSpec(): ChapterWaveSpec {
+    return getWaveSpecForRun(this.chapterId, this.waveIndex + 1, this.endlessMode);
+  }
+
   public getTotalWavesInChapter(): number {
     return CHAPTERS[this.chapterId].waves.length;
   }
 
   public getActiveBoss(): EnemyEntity | null {
     return this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
+  }
+
+  public hasActiveBossLieutenant(): boolean {
+    return this.enemies.some((e) => e.isBossLieutenant && e.hp > 0);
   }
 
   /**
@@ -792,14 +834,31 @@ export class GameEngine {
   }
 
   /**
-   * 装备新武器、与同名同阶武器合成为更高阶，或对满 4 阶武器执行「超限锻造 (+1)」
+   * 装备新武器、与同名同阶武器合成为更高阶，或通过「超限核心」对满 4 阶武器执行超限锻造 (+1)
+   * V1.25 彻底解耦「超限核心」与「常规换装武器」：仅 isOverclockPurchase=true 且无尽模式才触发超限，
+   * 常规 T1~T4 武器卡在有空槽位时必定作为独立新武器装入，方便凑多把同款神装与 6 羁绊！
    */
   public addOrMergeWeapon(
     defId: string,
     tier: WeaponTier = 1,
     allowMerge = true,
+    isOverclockPurchase = false,
   ): 'equipped' | 'merged' | 'overclocked' | 'full' {
-    // 1. 优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
+    // 1. 无尽专属「超限核心」购买：对最低超限级的同名 4 阶武器执行 +1 超限
+    if (isOverclockPurchase) {
+      if (!this.endlessMode) return 'full';
+      const t4Matches = this.weapons
+        .filter((w) => w.defId === defId && w.tier === 4)
+        .sort((a, b) => a.overclockLevel - b.overclockLevel);
+      if (t4Matches.length > 0) {
+        t4Matches[0].overclockLevel += 1;
+        this.onSound?.('merge');
+        return 'overclocked';
+      }
+      return 'full';
+    }
+
+    // 2. 常规武器优先检查能否与已有同名同阶武器直接合成（最高 4 阶）
     if (allowMerge && tier < 4) {
       const match = this.weapons.find((w) => w.defId === defId && w.tier === tier);
       if (match) {
@@ -820,18 +879,6 @@ export class GameEngine {
         const prevMax = this.weaponMaxTierThisRun[defId] ?? 0;
         if (match.tier > prevMax) this.weaponMaxTierThisRun[defId] = match.tier;
         return 'merged';
-      }
-    }
-
-    // 2. V1.21 满 6 槽后（或直接购入 4 阶超限核心时），同名 4 阶武器自动触发无限「超限锻造 (+1)」！
-    if (allowMerge && (this.weapons.length >= MAX_WEAPONS || tier === 4)) {
-      const t4Matches = this.weapons
-        .filter((w) => w.defId === defId && w.tier === 4)
-        .sort((a, b) => a.overclockLevel - b.overclockLevel);
-      if (t4Matches.length > 0) {
-        t4Matches[0].overclockLevel += 1;
-        this.onSound?.('merge');
-        return 'overclocked';
       }
     }
 
@@ -891,11 +938,13 @@ export class GameEngine {
   public canBuyOffer(offer: ShopOffer): boolean {
     if (offer.sold || this.gold < offer.price) return false;
     if (offer.kind === 'item') return true;
+    // 无尽专属超限核心卡：需要已拥有同名 4 阶武器
+    if (offer.isOverclock) {
+      return this.endlessMode && this.weapons.some((w) => w.defId === offer.defId && w.tier === 4);
+    }
     const tier = offer.tier ?? 1;
     if (this.weapons.length < MAX_WEAPONS) return true;
-    if (tier < 4 && this.weapons.some((w) => w.defId === offer.defId && w.tier === tier)) return true;
-    // V1.21 满 6 槽后，只要已拥有同名 4 阶武器，购买同款即触发无限「超限锻造 (+1)」
-    return this.weapons.some((w) => w.defId === offer.defId && w.tier === 4);
+    return tier < 4 && this.weapons.some((w) => w.defId === offer.defId && w.tier === tier);
   }
 
   public buyShopOffer(offerId: number): 'bought' | 'merged' | 'overclocked' | 'failed' {
@@ -908,7 +957,7 @@ export class GameEngine {
     offer.sold = true;
 
     if (offer.kind === 'weapon') {
-      const res = this.addOrMergeWeapon(offer.defId, offer.tier ?? 1);
+      const res = this.addOrMergeWeapon(offer.defId, offer.tier ?? 1, true, Boolean(offer.isOverclock));
       if (res === 'equipped') this.onSound?.('buy');
       if (res === 'merged') return 'merged';
       if (res === 'overclocked') return 'overclocked';
@@ -944,31 +993,37 @@ export class GameEngine {
   }
 
   /**
-   * V1.21 优化无尽经济衰减：适度收紧（36% → 最低 20%），既防无限通胀又确保后期买得起超限锻造与属性道具
+   * V1.25 常规与无尽统一经济收敛：
+   * - 常规模式：34% 起步随波次温和收紧至最低 20%，杜绝前中期过度印钱“两波齐装、五波挂机”
+   * - 无尽模式：34% 起步每层 -1% 最低 20%，与常规模式自然衔接
    */
   public getEndlessGoldDropChance(): number {
-    if (!this.endlessMode) return 0.5;
-    return Math.max(0.2, 0.36 - this.waveIndex * 0.01);
+    if (!this.endlessMode) return Math.max(0.2, 0.34 - this.waveIndex * 0.012);
+    return Math.max(0.2, 0.34 - this.waveIndex * 0.01);
   }
 
-  /** 无尽模式单枚金币收益系数（90% 起步，随层数衰减至最低 65%） */
+  /** 无尽模式单枚金币收益系数（92% 起步，随层数衰减至最低 72%，保障高层超限购买力闭环） */
   public getEndlessGoldValueMult(): number {
     if (!this.endlessMode) return 1;
-    return Math.max(0.65, 0.9 - Math.max(0, this.waveIndex - 2) * 0.015);
+    return Math.max(0.72, 0.92 - Math.max(0, this.waveIndex - 2) * 0.012);
   }
 
   /**
-   * V1.21 波次通胀公式：普通章节温和通胀；无尽模式推迟指数起跳点至第 9 层并放缓斜率（1.052），避免六神装后买不起超限核心
+   * V1.25 波次通胀公式：
+   * - 常规模式：+13%/波 + 2*(w-1)，对齐 12/15 波毕业节奏
+   * - 无尽模式：+13%/波 叠加 1.046^(w-8)，W15~W25 每波恰好咬合超限核心，W30+ 形成深渊冲榜壁垒
    */
   public getInflatedShopPrice(basePrice: number): number {
     const wave = this.waveIndex + 1;
     if (this.endlessMode) {
-      const baseInflated = basePrice * (1 + (wave - 1) * 0.14) + (wave - 1) * 2;
-      const endlessFactor = Math.pow(1.052, Math.max(0, wave - 8));
+      const baseInflated = basePrice * (1 + (wave - 1) * 0.13) + (wave - 1) * 2;
+      const endlessFactor = Math.pow(1.046, Math.max(0, wave - 8));
       return Math.max(basePrice, Math.round(baseInflated * endlessFactor));
     }
-    const baseInflated = basePrice * (1 + (wave - 1) * 0.1) + (wave - 1) * 1;
-    const lateMult = wave > 10 ? 1 + (wave - 10) * 0.12 : 1;
+    const totalWaves = this.getTotalWavesInChapter();
+    const lateStart = Math.max(10, totalWaves - 2);
+    const baseInflated = basePrice * (1 + (wave - 1) * 0.13) + (wave - 1) * 2;
+    const lateMult = wave > lateStart ? 1 + (wave - lateStart) * 0.08 : 1;
     return Math.max(basePrice, Math.round(baseInflated * lateMult));
   }
 
@@ -1007,85 +1062,152 @@ export class GameEngine {
     return true;
   }
 
+  /**
+   * V1.25 统一黑市槽位编排器（共用底层 + 按模式策略分工）：
+   * - 未满 6 槽：2 亲和武器 + 2 去重模组
+   * - 满 6 槽未全神：1 保底合成 + 1 高阶换装/羁绊武器 + 2 去重模组
+   * - 满 6 神装（普通模式）：1 高阶换装武器（T2/T3，偏向未满羁绊，支持卖旧换新/凑多同款）+ 3 去重模组
+   * - 满 6 神装（无尽模式）：1 公平 6 槽超限核心（✦+1）+ 1 高阶换装武器（T3/T4，不吞旧神装）+ 2 去重模组
+   */
   private generateShopOffers(preserveLocked = true): void {
     const kept: ShopOffer[] = preserveLocked
       ? this.shopOffers.filter((o) => !o.sold && o.locked)
       : [];
     const offers: ShopOffer[] = [...kept];
+    const usedItemIds = new Set<string>(kept.filter((o) => o.kind === 'item').map((o) => o.defId));
     const tierChance = this.endlessMode
       ? Math.min(0.32, this.waveIndex * 0.045)
-      : Math.min(0.48, this.waveIndex * 0.085);
+      : Math.min(0.46, this.waveIndex * 0.062);
     const needed = Math.max(0, 4 - offers.length);
     const slotsFull = this.weapons.length >= MAX_WEAPONS;
     const mergeableOwned = this.weapons
       .filter((w) => w.tier < 4)
       .sort((a, b) => b.tier - a.tier);
     const allTier4Full = slotsFull && mergeableOwned.length === 0;
-    let guaranteedMergePlaced = kept.some(
+
+    // 计算当前未满 6 件的羁绊亲和标签（优先照顾 1/3/5 等临门一脚羁绊与主力羁绊）
+    const synCounts = new Map<string, number>();
+    const ownedDefIds = new Set<string>();
+    for (const w of this.weapons) {
+      ownedDefIds.add(w.defId);
+      for (const tag of WEAPONS[w.defId]?.tags ?? []) {
+        synCounts.set(tag, (synCounts.get(tag) ?? 0) + 1);
+      }
+    }
+    const desiredTags = new Set<string>();
+    for (const [tag, cnt] of synCounts.entries()) {
+      if (cnt > 0 && cnt < 6) desiredTags.add(tag);
+    }
+    const affinityWeaponPool = WEAPON_LIST.filter(
+      (def) => ownedDefIds.has(def.id) || def.tags.some((t) => desiredTags.has(t)),
+    );
+
+    const pickAffinityWeapon = (affinityChance: number) => {
+      if (affinityWeaponPool.length > 0 && this.rng() < affinityChance) {
+        return affinityWeaponPool[Math.floor(this.rng() * affinityWeaponPool.length)];
+      }
+      return WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
+    };
+
+    const rollSwapWeaponTier = (): WeaponTier => {
+      const wave = this.waveIndex + 1;
+      const r = this.rng();
+      if (this.endlessMode && wave >= 15) {
+        return r < 0.3 ? 4 : r < 0.85 ? 3 : 2;
+      }
+      if (wave >= 10) {
+        return r < 0.55 ? 3 : 2;
+      }
+      if (wave >= 6) {
+        return r < 0.2 ? 3 : r < 0.85 ? 2 : 1;
+      }
+      return r < tierChance ? 2 : 1;
+    };
+
+    const pickUniqueItem = () => {
+      const candidates = ITEMS.filter((it) => !usedItemIds.has(it.id));
+      const pool = candidates.length > 0 ? candidates : ITEMS;
+      const chosen = pool[Math.floor(this.rng() * pool.length)];
+      usedItemIds.add(chosen.id);
+      return chosen;
+    };
+
+    type SlotRole = 'overclock' | 'merge' | 'swap_weapon' | 'weapon' | 'item';
+    const hasKeptOverclock = kept.some((o) => o.kind === 'weapon' && o.isOverclock);
+    const hasKeptMerge = kept.some(
       (o) =>
         o.kind === 'weapon' &&
+        !o.isOverclock &&
         mergeableOwned.some((w) => w.defId === o.defId && w.tier === (o.tier ?? 1)),
     );
-    let overclockPlaced = kept.some((o) => o.kind === 'weapon' && o.isOverclock);
+    const keptRegularWeapons = kept.filter((o) => o.kind === 'weapon' && !o.isOverclock).length;
+
+    const slotPlan: SlotRole[] = [];
+    if (allTier4Full) {
+      if (this.endlessMode && !hasKeptOverclock) slotPlan.push('overclock');
+      if (keptRegularWeapons < 1) slotPlan.push('swap_weapon');
+      while (slotPlan.length < needed) slotPlan.push('item');
+    } else if (slotsFull && mergeableOwned.length > 0) {
+      if (!hasKeptMerge) slotPlan.push('merge');
+      if (keptRegularWeapons + (hasKeptMerge ? 0 : 1) < 2) slotPlan.push('swap_weapon');
+      while (slotPlan.length < needed) slotPlan.push('item');
+    } else {
+      const targetWeapons = Math.max(0, 2 - keptRegularWeapons);
+      for (let w = 0; w < targetWeapons && slotPlan.length < needed; w++) slotPlan.push('weapon');
+      while (slotPlan.length < needed) slotPlan.push('item');
+    }
 
     for (let i = 0; i < needed; i++) {
-      // V1.21 六神装智能商店转轨：6 把武器全满 4 阶后，不再刷无用的低阶杂牌武器占格子！
-      // 固定保底 1 张「当前已装神阶武器的超限核心（+1）」，其余 3 槽全部刷属性/模组道具！
-      if (allTier4Full) {
-        if (!overclockPlaced) {
-          // V1.24 消除稳定排序偏向左侧前 3 槽的偏差：按最低超限等级全 6 槽完全等概率公平抽取！
-          let minOc = Infinity;
-          for (const w of this.weapons) {
-            if (w.overclockLevel < minOc) minOc = w.overclockLevel;
-          }
-          const lowestPool = this.weapons.filter((w) => w.overclockLevel === minOc);
-          const pickPool =
-            lowestPool.length >= 2 || this.rng() < 0.7 ? lowestPool : this.weapons;
-          const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? this.weapons[0];
-          const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
-          const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
-          offers.push({
-            offerId: this.nextId++,
-            kind: 'weapon',
-            defId: def.id,
-            tier: 4,
-            isOverclock: true,
-            price: this.getInflatedShopPrice(ocPriceBase),
-            sold: false,
-            locked: false,
-          });
-          overclockPlaced = true;
-          continue;
+      const role = slotPlan[i] ?? 'item';
+      if (role === 'overclock') {
+        // V1.24 消除稳定排序偏向左侧前 3 槽的偏差：按最低超限等级全 6 槽完全等概率公平抽取！
+        let minOc = Infinity;
+        for (const w of this.weapons) {
+          if (w.overclockLevel < minOc) minOc = w.overclockLevel;
         }
-        const item = ITEMS[Math.floor(this.rng() * ITEMS.length)];
+        const lowestPool = this.weapons.filter((w) => w.overclockLevel === minOc);
+        const pickPool = lowestPool.length >= 2 || this.rng() < 0.7 ? lowestPool : this.weapons;
+        const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? this.weapons[0];
+        const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
+        const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
         offers.push({
           offerId: this.nextId++,
-          kind: 'item',
-          defId: item.id,
-          price: this.getInflatedShopPrice(item.price),
+          kind: 'weapon',
+          defId: def.id,
+          tier: 4,
+          isOverclock: true,
+          price: this.getInflatedShopPrice(ocPriceBase),
           sold: false,
           locked: false,
         });
-        continue;
-      }
-
-      // 满 6 槽保底机制：只要身上还有未满 4 阶的武器（含第 6 槽 3 阶），必保底至少 1 张可原地合成的同款同阶武器！
-      const weaponCount = offers.filter((o) => o.kind === 'weapon').length;
-      const forceMergeSlot = slotsFull && mergeableOwned.length > 0 && !guaranteedMergePlaced;
-      const isWeapon = forceMergeSlot || weaponCount < 2 || this.rng() < (slotsFull ? 0.32 : 0.48);
-      if (isWeapon) {
-        let def = WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
-        let tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
-        if (forceMergeSlot) {
-          const highest = mergeableOwned[0];
-          def = WEAPONS[highest.defId] ?? def;
-          tier = highest.tier;
-          guaranteedMergePlaced = true;
-        } else if (slotsFull && mergeableOwned.length > 0 && this.rng() < 0.72) {
-          const picked = mergeableOwned[Math.floor(this.rng() * mergeableOwned.length)];
-          def = WEAPONS[picked.defId] ?? def;
-          tier = picked.tier;
-        }
+      } else if (role === 'merge') {
+        const highest = mergeableOwned[0];
+        const def = WEAPONS[highest.defId] ?? WEAPON_LIST[0];
+        const tier = highest.tier;
+        offers.push({
+          offerId: this.nextId++,
+          kind: 'weapon',
+          defId: def.id,
+          tier,
+          price: this.getInflatedShopPrice(Math.round(def.price * TIER_META[tier].priceMult)),
+          sold: false,
+          locked: false,
+        });
+      } else if (role === 'swap_weapon') {
+        const def = pickAffinityWeapon(0.65);
+        const tier = rollSwapWeaponTier();
+        offers.push({
+          offerId: this.nextId++,
+          kind: 'weapon',
+          defId: def.id,
+          tier,
+          price: this.getInflatedShopPrice(Math.round(def.price * TIER_META[tier].priceMult)),
+          sold: false,
+          locked: false,
+        });
+      } else if (role === 'weapon') {
+        const def = pickAffinityWeapon(0.45);
+        const tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
         offers.push({
           offerId: this.nextId++,
           kind: 'weapon',
@@ -1096,7 +1218,7 @@ export class GameEngine {
           locked: false,
         });
       } else {
-        const item = ITEMS[Math.floor(this.rng() * ITEMS.length)];
+        const item = pickUniqueItem();
         offers.push({
           offerId: this.nextId++,
           kind: 'item',
@@ -1157,12 +1279,21 @@ export class GameEngine {
    * - 雷霆机甲猫：🌩️ 电磁震荡（250px 超大电磁震荡击退 + 清除周围敌弹 + 短暂护盾）
    * - 影皇灵猫：🌌 影阵双斩（虚空瞬步 + 起点与终点双点引爆紫金影阵）
    */
-  /** 返回当前持续型大招剩余生效时间（若处于生效中则暂停技能 CD 倒计时） */
+  /** 是否存在阻塞冷却与再次施法的引导/附体持续型大招（影皇脱手影阵 blocksCooldown=false，释放即转 CD） */
+  public hasBlockingActiveUlt(): boolean {
+    for (let i = 0; i < this.ultZones.length; i++) {
+      const z = this.ultZones[i];
+      if (z.life > 0 && z.blocksCooldown !== false) return true;
+    }
+    return false;
+  }
+
+  /** 返回当前阻塞型持续大招剩余生效时间（用于技能键外圈金色进度条；影皇脱手影阵不计入） */
   public getActiveUltRemaining(): { life: number; maxLife: number } | null {
     let best: { life: number; maxLife: number } | null = null;
     for (let i = 0; i < this.ultZones.length; i++) {
       const z = this.ultZones[i];
-      if (z.life > 0 && (!best || z.life > best.life)) {
+      if (z.life > 0 && z.blocksCooldown !== false && (!best || z.life > best.life)) {
         best = { life: z.life, maxLife: z.maxLife };
       }
     }
@@ -1170,7 +1301,7 @@ export class GameEngine {
   }
 
   public triggerDashSlash(input: InputState): boolean {
-    if (this.phase !== 'combat' || this.dashCooldown > 0 || this.ultZones.length > 0) return false;
+    if (this.phase !== 'combat' || this.dashCooldown > 0 || this.hasBlockingActiveUlt()) return false;
 
     const hero = this.getActiveHero();
     const skin = this.getActiveSkin();
@@ -1455,23 +1586,9 @@ export class GameEngine {
     });
 
     if (isShadowTwin) {
-      this.ultZones.push({
-        id: this.nextId++,
-        kind: 'shadow_singularity',
-        x: startX,
-        y: startY,
-        radius: 190 * skillScale,
-        color: primaryCol,
-        accentColor: secondaryCol,
-        life: 3.2,
-        maxLife: 3.2,
-        tickTimer: 0.55,
-        tickInterval: 0.65,
-        damage: Math.round((36 + this.waveIndex * 8.2) * this.getEffectiveTotalDamageMult() * skillScale),
-        followPlayer: false,
-        rotation: angle,
-        pulsesDone: 0,
-      });
+      // V1.25 影皇灵猫：起点与终点同时部署 3.5s 虚空引力影阵（半径 155px，中段形成 95px 双阵交叠绝杀区，至多共存 4 座）
+      this.spawnShadowSingularity(startX, startY, angle, skillScale, primaryCol, secondaryCol);
+      this.spawnShadowSingularity(endX, endY, -angle, skillScale, secondaryCol, primaryCol);
       this.pushSlashBurst({
         x: startX,
         y: startY,
@@ -1496,7 +1613,7 @@ export class GameEngine {
       this.pushShockwave({
         x: endX,
         y: endY,
-        maxRadius: 150 * skillScale,
+        maxRadius: 155 * skillScale,
         color: secondaryCol,
         accentColor: primaryCol,
         kind: 'arcane_hex',
@@ -1553,6 +1670,85 @@ export class GameEngine {
     return true;
   }
 
+  /** 部署一座影皇虚空影阵（blocksCooldown=false 脱手即进 CD；超过 4 座上限时按 FIFO 引爆最旧影阵终结斩） */
+  private spawnShadowSingularity(
+    x: number,
+    y: number,
+    rotation: number,
+    skillScale: number,
+    color: string,
+    accentColor: string,
+  ): void {
+    const existingShadowIndices: number[] = [];
+    for (let i = 0; i < this.ultZones.length; i++) {
+      if (this.ultZones[i].kind === 'shadow_singularity') existingShadowIndices.push(i);
+    }
+    while (existingShadowIndices.length >= MAX_SHADOW_SINGULARITIES) {
+      const oldestIdx = existingShadowIndices.shift()!;
+      const oldest = this.ultZones[oldestIdx];
+      this.detonateShadowSingularityFinisher(oldest);
+      this.ultZones.splice(oldestIdx, 1);
+      for (let j = 0; j < existingShadowIndices.length; j++) {
+        if (existingShadowIndices[j] > oldestIdx) existingShadowIndices[j] -= 1;
+      }
+    }
+
+    this.ultZones.push({
+      id: this.nextId++,
+      kind: 'shadow_singularity',
+      x,
+      y,
+      radius: 155 * skillScale,
+      color,
+      accentColor,
+      life: 3.5,
+      maxLife: 3.5,
+      tickTimer: 0.35,
+      tickInterval: 0.58,
+      damage: Math.round((30 + this.waveIndex * 7.0) * this.getEffectiveTotalDamageMult() * skillScale),
+      followPlayer: false,
+      rotation,
+      pulsesDone: 0,
+      blocksCooldown: false,
+    });
+  }
+
+  /** 被 FIFO 替换的旧影阵提前引爆 1.25× 残影终结斩，保证高频连闪零浪费 */
+  private detonateShadowSingularityFinisher(z: UltimateZoneEntity): void {
+    const finDmg = Math.round(z.damage * 1.25);
+    for (const off of [-0.75, 0.75]) {
+      const a = z.rotation + off;
+      this.pushBeam({
+        x1: z.x - Math.cos(a) * z.radius * 1.08,
+        y1: z.y - Math.sin(a) * z.radius * 1.08,
+        x2: z.x + Math.cos(a) * z.radius * 1.08,
+        y2: z.y + Math.sin(a) * z.radius * 1.08,
+        color: z.accentColor,
+        coreColor: '#ffffff',
+        width: 22,
+        life: 0.26,
+        maxLife: 0.26,
+      });
+    }
+    this.pushShockwave({
+      x: z.x,
+      y: z.y,
+      maxRadius: z.radius * 1.12,
+      color: z.color,
+      accentColor: '#fde047',
+      kind: 'arcane_hex',
+      life: 0.36,
+      maxLife: 0.36,
+      rotation: z.rotation + 0.4,
+    });
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius * 1.08 + e.radius) {
+        this.damageEnemy(e, finDmg, true, z.x, z.y, 140, 'skill', true, 'thunder');
+      }
+    }
+  }
+
   public step(rawDt: number, input: InputState): void {
     const dt = Math.min(0.05, Math.max(0, rawDt));
     if (dt <= 0) return;
@@ -1595,7 +1791,8 @@ export class GameEngine {
     }
 
     // 持续型大招生效期间锁定 CD（结束后才开始倒计时），彻底避免高冷却缩减堆出无缝永动机
-    if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+    // 引导/附体持续大招（blocksCooldown !== false）生效期间暂停冷却，脱手影阵释放后立即进入冷却
+    if (this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
       this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     }
     if (this.playerInvincibleTimer > 0) this.playerInvincibleTimer = Math.max(0, this.playerInvincibleTimer - dt);
@@ -1972,6 +2169,40 @@ export class GameEngine {
       this.prevWalkSin = 0;
     }
 
+    // V1.25 防站桩挂机行为反制（困难/噩梦章节或无尽第 6 层起）：
+    // 玩家在 28px 范围内连续站桩 >= 4.5s 时，脚下召唤 1.1s 清晰预警红圈轰炸，打破“站着不动挂机”最优解
+    const antiCampEnabled =
+      (!this.endlessMode && (this.chapterId === 'shrine' || this.chapterId === 'void')) ||
+      (this.endlessMode && this.waveIndex >= 5);
+    if (antiCampEnabled && this.waveTimeLeft > 2.5) {
+      if (Math.hypot(this.playerX - this.antiCampAnchorX, this.playerY - this.antiCampAnchorY) > 28) {
+        this.antiCampAnchorX = this.playerX;
+        this.antiCampAnchorY = this.playerY;
+        this.antiCampTimer = 0;
+      } else {
+        this.antiCampTimer += dt;
+        if (this.antiCampTimer >= 4.5) {
+          this.antiCampTimer = 0;
+          const ch = CHAPTERS[this.chapterId];
+          const endlessScale = this.endlessMode ? getEndlessScaling(this.waveIndex, this.endlessBossKills).dmgMult : 1;
+          const baseDmg = Math.round(
+            (18 + this.waveIndex * 2.2) * (this.endlessMode ? 1.15 * endlessScale : ch.dmgMult),
+          );
+          this.spawnHazard(this.playerX, this.playerY, 62, 1.1, baseDmg, '#f43f5e');
+          this.pushFloatingText({
+            x: this.playerX,
+            y: this.playerY - 34,
+            vy: -32,
+            text: '⚠ 定点锁定！请保持走位',
+            color: '#fb7185',
+            crit: true,
+            life: 1.3,
+            maxLife: 1.3,
+          });
+        }
+      }
+    }
+
     // 眼神看向最近敌人或鼠标方向
     const nearest = this.findNearestEnemy(this.playerX, this.playerY, 420);
     if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
@@ -1992,14 +2223,43 @@ export class GameEngine {
     const spec = this.getCurrentWaveSpec();
     if (this.waveTimeLeft <= 1.5) return;
 
-    // 精英波次前中段刷新头顶金冠的「多词缀高强精英怪」（剩余 80% 时登场，留足输出与拿宝箱窗口）
-    if (spec.hasElite && !this.eliteSpawnedThisWave && this.waveTimeLeft <= spec.durationSec * 0.8) {
+    const targetEliteCount = getWaveEliteCount(spec);
+    const isDualEliteWave = targetEliteCount >= 2;
+    const isTripleEliteWave = targetEliteCount >= 3;
+    const eliteHpMult = isTripleEliteWave ? 0.62 : isDualEliteWave ? 0.78 : 1;
+
+    // 独立狂潮波开局预警横幅与首轮环形包围（低血高密度怪海，割草+发财高潮）
+    if (spec.isHorde && !this.hordeIntroBannerTriggered && this.waveTimeLeft <= spec.durationSec - 1.2) {
+      this.hordeIntroBannerTriggered = true;
+      this.swarmRushBannerTimer = 2.4;
+      const introBurst = this.ecoMode ? 10 : 16;
+      const maxCap = this.ecoMode ? Math.round(spec.maxAlive * 0.68) : spec.maxAlive;
+      for (let i = 0; i < introBurst && this.enemies.length < maxCap; i++) {
+        const ang = (i / introBurst) * Math.PI * 2 + this.rng() * 0.18;
+        const dist = 340 + this.rng() * 85;
+        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        const kind = spec.pool[i % spec.pool.length];
+        this.spawnEnemyAt(kind, sx, sy, false, { hpMultOverride: 0.72 });
+      }
+      this.triggerShake(0.16, 4.2);
+      this.onSound?.('wave_clear');
+    }
+
+    // 精英波次第 1 只金冠精英（剩余 82% 时登场，留足输出与拿宝箱窗口）
+    if (targetEliteCount >= 1 && !this.eliteSpawnedThisWave && this.waveTimeLeft <= spec.durationSec * 0.82) {
       this.eliteSpawnedThisWave = true;
       const eliteKind = spec.pool[spec.pool.length - 1] ?? 'samurai';
       const ang = this.rng() * Math.PI * 2;
+      this.firstEliteSpawnAngle = ang;
       const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
       const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
-      const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true);
+      const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, { hpMultOverride: eliteHpMult });
+      this.firstEliteAffixThisWave = spawned.eliteAffix ?? null;
+      if (spawned.eliteAffix) this.elitesAffixesThisWave.push(spawned.eliteAffix);
+      if (isDualEliteWave && spec.eliteStagger === false) {
+        this.secondEliteDelayTimer = 3.5;
+      }
       const affixMeta = spawned.eliteAffix ? ELITE_AFFIX_META[spawned.eliteAffix] : null;
       this.pushFloatingText({
         x: sx,
@@ -2013,47 +2273,103 @@ export class GameEngine {
       });
     }
 
-    // 无尽模式第 12 层起，精英波次后段额外再刷第 2 只不同词缀的金冠精英！
+    // 双精英波次第 2 只金冠精英（支持错峰 46% 登场 或 3.5s 双子同台；词缀互斥且禁双旋转激光）
+    if (isDualEliteWave && this.eliteSpawnedThisWave && !this.secondEliteSpawnedThisWave) {
+      if (spec.eliteStagger === false) {
+        this.secondEliteDelayTimer = Math.max(0, this.secondEliteDelayTimer - dt);
+      }
+      const readyForSecond =
+        spec.eliteStagger === false
+          ? this.secondEliteDelayTimer <= 0
+          : this.waveTimeLeft <= spec.durationSec * 0.46;
+      if (readyForSecond) {
+        this.secondEliteSpawnedThisWave = true;
+        const eliteKind = spec.pool[Math.max(0, spec.pool.length - 2)] ?? 'golem';
+        // 从与第一只精英相反一侧刷出，避免两只叠在一起遮挡血条与技能读招
+        const ang = this.firstEliteSpawnAngle + Math.PI + (this.rng() - 0.5) * 0.65;
+        const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
+        const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
+        // 词缀安全保护：绝不与第一只同词缀；若第一只为雷域/极寒，或处于第 1 章新手关，则禁用第二只旋转激光
+        const disallowStorm =
+          this.firstEliteAffixThisWave === 'storm_caller' ||
+          this.firstEliteAffixThisWave === 'frost_nova' ||
+          (!this.endlessMode && this.chapterId === 'bamboo');
+        const allowedAffixes = ELITE_AFFIX_LIST.filter(
+          (a) => a !== this.firstEliteAffixThisWave && (!disallowStorm || a !== 'storm_caller'),
+        );
+        const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, {
+          hpMultOverride: eliteHpMult,
+          allowedAffixes,
+        });
+        if (spawned.eliteAffix) this.elitesAffixesThisWave.push(spawned.eliteAffix);
+        const affixMeta = spawned.eliteAffix ? ELITE_AFFIX_META[spawned.eliteAffix] : null;
+        this.pushFloatingText({
+          x: sx,
+          y: sy - 34,
+          vy: -30,
+          text: affixMeta ? `★ 双精英 · ${affixMeta.label}降临!` : '★ 第二精英降临!',
+          color: affixMeta ? affixMeta.color : '#fde047',
+          crit: true,
+          life: 1.6,
+          maxLife: 1.6,
+        });
+      }
+    }
+
+    // V1.25 无尽高层（W21+）三精英增援：前两只先发后，剩 52% 时从侧翼刷出第 3 只互不同词缀精英（全场至多 1 只雷域）
     if (
-      this.endlessMode &&
-      this.waveIndex >= 11 &&
-      spec.hasElite &&
-      this.eliteSpawnedThisWave &&
-      !this.secondEliteSpawnedThisWave &&
-      this.waveTimeLeft <= spec.durationSec * 0.42
+      isTripleEliteWave &&
+      this.secondEliteSpawnedThisWave &&
+      !this.thirdEliteSpawnedThisWave &&
+      this.waveTimeLeft <= spec.durationSec * 0.52
     ) {
-      this.secondEliteSpawnedThisWave = true;
-      const eliteKind = spec.pool[Math.max(0, spec.pool.length - 2)] ?? 'golem';
-      const ang = this.rng() * Math.PI * 2;
-      const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
-      const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
-      const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true);
+      this.thirdEliteSpawnedThisWave = true;
+      const eliteKind = spec.pool[Math.max(0, spec.pool.length - 3)] ?? 'assassin';
+      const ang = this.firstEliteSpawnAngle + Math.PI * 0.5 + (this.rng() - 0.5) * 0.5;
+      const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 350));
+      const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 285));
+      const hasStormAlready = this.elitesAffixesThisWave.includes('storm_caller');
+      const allowedAffixes = ELITE_AFFIX_LIST.filter(
+        (a) => !this.elitesAffixesThisWave.includes(a) && (!hasStormAlready || a !== 'storm_caller'),
+      );
+      const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, {
+        hpMultOverride: eliteHpMult,
+        allowedAffixes,
+      });
+      if (spawned.eliteAffix) this.elitesAffixesThisWave.push(spawned.eliteAffix);
       const affixMeta = spawned.eliteAffix ? ELITE_AFFIX_META[spawned.eliteAffix] : null;
       this.pushFloatingText({
         x: sx,
         y: sy - 34,
         vy: -30,
-        text: affixMeta ? `★ 双精英 · ${affixMeta.label}降临!` : '★ 第二精英降临!',
-        color: affixMeta ? affixMeta.color : '#fde047',
+        text: affixMeta ? `★ 三煞增援 · ${affixMeta.label}降临!` : '★ 第三精英增援!',
+        color: affixMeta ? affixMeta.color : '#f43f5e',
         crit: true,
-        life: 1.6,
-        maxLife: 1.6,
+        life: 1.7,
+        maxLife: 1.7,
       });
     }
 
-    // ⚡ 怪潮来袭（第 3 波起每波倒计时 12 秒触发一轮环形怪海围剿，第 1~2 波温和起步不劝退）
-    if (this.waveIndex >= 2 && !this.swarmRushTriggered && this.waveTimeLeft <= 12 && this.waveTimeLeft > 3) {
+    // ⚡ 怪潮来袭（第 3 波起非 Boss 波倒计时 12 秒触发一轮环形围剿；Boss 波关闭此通用触发保持战斗读招干净）
+    if (
+      !spec.bossKind &&
+      this.waveIndex >= 2 &&
+      !this.swarmRushTriggered &&
+      this.waveTimeLeft <= 12 &&
+      this.waveTimeLeft > 3
+    ) {
       this.swarmRushTriggered = true;
       this.swarmRushBannerTimer = 2.2;
-      const rushCount = this.ecoMode ? 10 : 14;
+      const rushCount = spec.isHorde ? (this.ecoMode ? 12 : 18) : this.ecoMode ? 10 : 14;
       const maxCap = this.ecoMode ? Math.round(spec.maxAlive * 0.68) : spec.maxAlive;
+      const hordeHpOverride = spec.isHorde ? 0.72 : undefined;
       for (let i = 0; i < rushCount && this.enemies.length < maxCap; i++) {
         const ang = (i / rushCount) * Math.PI * 2 + this.rng() * 0.2;
         const dist = 330 + this.rng() * 90;
         const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
         const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
         const kind = i === 0 ? spec.pool[spec.pool.length - 1] : spec.pool[i % Math.min(2, spec.pool.length)];
-        this.spawnEnemyAt(kind, sx, sy, false);
+        this.spawnEnemyAt(kind, sx, sy, false, hordeHpOverride ? { hpMultOverride: hordeHpOverride } : undefined);
       }
       this.triggerShake(0.16, 4);
       this.onSound?.('wave_clear');
@@ -2063,35 +2379,52 @@ export class GameEngine {
     this.spawnTimer -= dt;
     if (this.spawnTimer <= 0 && this.enemies.length < maxAlive) {
       const rushFactor = this.swarmRushTriggered ? 0.72 : 1;
-      // V1.23 无尽中后期小队成群刷怪：保持 98 只同屏性能上限不变，但 8 层起每次 2 只、16 层起 2~3 只齐出，维持怪海割草张力
-      const clusterSize =
-        this.endlessMode && !spec.bossKind
-          ? this.waveIndex >= 15
-            ? this.ecoMode
-              ? 2
-              : 3
-            : this.waveIndex >= 7
-              ? 2
-              : 1
-          : 1;
+      // 成群刷怪：独立狂潮波（普通/无尽）或无尽中后期自动小队齐出，维持 98 只同屏上限的同时拉满割草爽感
+      const clusterSize = spec.bossKind
+        ? 1
+        : spec.isHorde
+          ? this.ecoMode
+            ? 2
+            : 3
+          : this.endlessMode
+            ? this.waveIndex >= 15
+              ? this.ecoMode
+                ? 2
+                : 3
+              : this.waveIndex >= 7
+                ? 2
+                : 1
+            : 1;
       const clusterIntervalScale = clusterSize === 3 ? 1.55 : clusterSize === 2 ? 1.25 : 1;
       this.spawnTimer =
         spec.spawnIntervalSec * rushFactor * clusterIntervalScale * (0.85 + this.rng() * 0.3);
 
       const baseAng = this.rng() * Math.PI * 2;
       const baseDist = 410 + this.rng() * 140;
+      const mobHpOverride = spec.isHorde ? 0.72 : undefined;
       for (let c = 0; c < clusterSize && this.enemies.length < maxAlive; c++) {
         const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
         const ang = baseAng + (c - (clusterSize - 1) * 0.5) * 0.22 + (this.rng() - 0.5) * 0.08;
         const dist = baseDist + (c > 0 ? (this.rng() - 0.5) * 55 : 0);
         const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
         const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
-        this.spawnEnemyAt(kind, sx, sy, false);
+        this.spawnEnemyAt(kind, sx, sy, false, mobHpOverride ? { hpMultOverride: mobHpOverride } : undefined);
       }
     }
   }
 
-  public spawnEnemyAt(kind: EnemyKind, x: number, y: number, isElite = false): EnemyEntity {
+  public spawnEnemyAt(
+    kind: EnemyKind,
+    x: number,
+    y: number,
+    isElite = false,
+    options?: {
+      hpMultOverride?: number;
+      allowedAffixes?: EliteAffix[];
+      excludeAffix?: EliteAffix | null;
+      isBossLieutenant?: boolean;
+    },
+  ): EnemyEntity {
     const def = ENEMIES[kind];
     const ch = CHAPTERS[this.chapterId];
     // V1.21 无尽模式使用统一三段式基准倍率（不再被第 3 章 1.65× 血量系数二次暴击，确保从任意章节续战无尽都公平平滑！）
@@ -2102,23 +2435,35 @@ export class GameEngine {
     const baseChapterDmgMult = this.endlessMode ? 1.15 : ch.dmgMult;
     const endlessHpExtra = endlessCurve ? endlessCurve.hpMult : 1;
     const endlessDmgExtra = endlessCurve ? endlessCurve.dmgMult : 1;
-    // 非线性波次血量曲线：保留怪海割草爽感，精英 12× 避免被秒，Boss 精准落在 30~48 秒高潮决战！
-    const earlyRamp = this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1;
+    // 非线性波次血量曲线：仅 CH.01 新手章保留前两波血量折减，CH.02/CH.03 与无尽直面全额压迫感！
+    const useEarlyRamp = !this.endlessMode && this.chapterId === 'bamboo';
+    const earlyRamp = useEarlyRamp ? (this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1) : 1;
     const waveHpCurve = def.isBoss
       ? 1 + this.waveIndex * 0.3
       : (1 + this.waveIndex * 0.22 + Math.pow(Math.max(0, this.waveIndex - 2), 1.38) * 0.1) * earlyRamp;
-    const hpScale = waveHpCurve * baseChapterHpMult * endlessHpExtra * (isElite ? 12 : 1);
+    const hpExtra = options?.hpMultOverride ?? 1;
+    const hpScale = waveHpCurve * baseChapterHpMult * endlessHpExtra * (isElite ? 12 : 1) * hpExtra;
+    // V1.25 消除无尽模式伤害双重叠乘：无尽基础斜率在 W10 封顶 1.54×，中后期全权交由 getEndlessScaling 统一控制，避免 25+ 层 Boss 一碰即秒！
+    const baseWaveDmgRamp = this.endlessMode
+      ? 1 + Math.min(this.waveIndex, 9) * 0.06
+      : 1 + this.waveIndex * 0.11;
     const dmgScale =
-      (1 + this.waveIndex * 0.11) *
+      baseWaveDmgRamp *
       baseChapterDmgMult *
       endlessDmgExtra *
-      (this.waveIndex === 0 ? 0.8 : 1) *
-      (isElite ? 1.45 : 1);
-    const maxHp = Math.round(def.baseHp * hpScale);
-    const eliteAffix =
-      isElite && !def.isBoss
-        ? ELITE_AFFIX_LIST[Math.floor(this.rng() * ELITE_AFFIX_LIST.length)]
-        : undefined;
+      (useEarlyRamp && this.waveIndex === 0 ? 0.8 : 1) *
+      (isElite ? (options?.isBossLieutenant ? 1.25 : 1.45) : 1);
+    const nightmareSpeedBoost = !this.endlessMode && this.chapterId === 'void' && this.waveIndex >= 3 && !def.isBoss ? 1.06 : 1;
+    const maxHp = Math.max(8, Math.round(def.baseHp * hpScale));
+    let eliteAffix: EliteAffix | undefined;
+    if (isElite && !def.isBoss) {
+      const pool = (options?.allowedAffixes && options.allowedAffixes.length > 0
+        ? options.allowedAffixes
+        : ELITE_AFFIX_LIST
+      ).filter((a) => !options?.excludeAffix || a !== options.excludeAffix);
+      const effectivePool = pool.length > 0 ? pool : ELITE_AFFIX_LIST;
+      eliteAffix = effectivePool[Math.floor(this.rng() * effectivePool.length)];
+    }
 
     const enemy: EnemyEntity = {
       id: this.nextId++,
@@ -2129,9 +2474,9 @@ export class GameEngine {
       vy: 0,
       hp: maxHp,
       maxHp,
-      speed: def.speed * Math.min(2.1, 1 + this.waveIndex * 0.026) * (isElite ? 1.12 : 1),
+      speed: def.speed * Math.min(2.1, 1 + this.waveIndex * 0.026) * (isElite ? 1.12 : 1) * nightmareSpeedBoost,
       damage: Math.round(def.damage * dmgScale),
-      radius: Math.round(def.radius * (isElite ? 1.38 : 1)),
+      radius: Math.round(def.radius * (isElite ? (options?.isBossLieutenant ? 1.28 : 1.38) : 1)),
       goldDrop: Math.round(def.goldDrop * (isElite ? 3.5 : 1)),
       facingX: x >= this.playerX ? -1 : 1,
       walkPhase: this.rng() * Math.PI * 2,
@@ -2148,11 +2493,103 @@ export class GameEngine {
       eliteAffix,
       eliteSkillTimer: eliteAffix ? 1.8 : undefined,
       bossPhase: def.isBoss ? 1 : undefined,
+      isBossLieutenant: options?.isBossLieutenant ? true : undefined,
+      isSummonedMinion: options?.isBossLieutenant ? true : undefined,
       cloakAlpha: kind === 'assassin' ? 1 : undefined,
     };
     this.enemies.push(enemy);
     this.onDiscover?.('enemy', kind);
     return enemy;
+  }
+
+  /**
+   * V1.25 首领阶段轻型职能副官召唤（分章节/分无尽层数阶梯演进）：
+   * - CH.01（普通）与无尽 W5：不召唤，保持新手清晰读招；
+   * - CH.02/03（困难/噩梦）与无尽 W10/15：P2 召唤 1 只职能副官（0.52× 精英血）；
+   * - 无尽 W20/25：P2 召唤 1 只 + P3 再召唤 1 只不同词缀副官；
+   * - 无尽 W30+ 深渊首领：P2 双子副官齐出（0.48× 精英血，词缀互斥）+ P3 再补 1 只；
+   * - 词缀白名单严格限定 vanguard / berserk（严禁旋转激光 storm_caller 防视觉过载）；
+   * - 击破副官触发回血 18% + 大招减 CD 4s + 清普通敌弹 + 首领 5s 破防易伤(+22%)！
+   */
+  private spawnBossLieutenant(boss: EnemyEntity, bossPhase: 2 | 3 = 2): EnemyEntity[] {
+    let count = 0;
+    let hpMult = 0.52;
+    if (!this.endlessMode) {
+      if (bossPhase === 2 && (this.chapterId === 'shrine' || this.chapterId === 'void')) {
+        count = 1;
+      }
+    } else {
+      const waveNum = this.waveIndex + 1;
+      if (bossPhase === 2) {
+        if (waveNum >= 30) {
+          count = 2;
+          hpMult = 0.48;
+        } else if (waveNum >= 10) {
+          count = 1;
+        }
+      } else if (bossPhase === 3 && waveNum >= 20) {
+        count = 1;
+        hpMult = waveNum >= 30 ? 0.48 : 0.52;
+      }
+    }
+    if (count <= 0) return [];
+    // 防同屏副官过多糊屏：场上存活副官总数上限 2 只
+    const activeLts = this.enemies.filter((e) => e.isBossLieutenant && e.hp > 0);
+    const slotsAvailable = Math.max(0, 2 - activeLts.length);
+    count = Math.min(count, slotsAvailable);
+    if (count <= 0) return [];
+
+    const kind: EnemyKind =
+      boss.kind === 'boss_catgod' ? 'assassin' : boss.kind === 'boss_fox' ? 'lantern' : 'samurai';
+    const baseAng = Math.atan2(this.playerY - boss.y, this.playerX - boss.x);
+    const usedAffixes: EliteAffix[] = activeLts
+      .map((lt) => lt.eliteAffix)
+      .filter((a): a is EliteAffix => Boolean(a));
+    const safePool: EliteAffix[] = ['vanguard', 'berserk'];
+    const spawnedList: EnemyEntity[] = [];
+
+    for (let i = 0; i < count; i++) {
+      const side = count === 2 ? (i === 0 ? 1 : -1) : this.rng() < 0.5 ? 1 : -1;
+      const ang = baseAng + side * (count === 2 ? 1.25 : 1.15);
+      const sx = Math.max(88, Math.min(ARENA_W - 88, boss.x + Math.cos(ang) * 185));
+      const sy = Math.max(88, Math.min(ARENA_H - 88, boss.y + Math.sin(ang) * 165));
+      const available = safePool.filter((a) => !usedAffixes.includes(a));
+      const lt = this.spawnEnemyAt(kind, sx, sy, true, {
+        hpMultOverride: hpMult,
+        allowedAffixes: available.length > 0 ? available : safePool,
+        isBossLieutenant: true,
+      });
+      if (lt.eliteAffix) usedAffixes.push(lt.eliteAffix);
+      spawnedList.push(lt);
+      this.pushShockwave({
+        x: sx,
+        y: sy,
+        maxRadius: 115,
+        color: '#a855f7',
+        accentColor: '#fde047',
+        kind: 'plasma',
+        life: 0.45,
+        maxLife: 0.45,
+        rotation: 0,
+      });
+      const affixMeta = lt.eliteAffix ? ELITE_AFFIX_META[lt.eliteAffix] : null;
+      this.pushFloatingText({
+        x: sx,
+        y: sy - 34,
+        vy: -32,
+        text:
+          count === 2 && i === 0
+            ? '⚔ 双子护卫副官登场！击破破防回血'
+            : affixMeta
+              ? `⚔ 护卫副官(${affixMeta.label})！击破可破防回血`
+              : '⚔ 护卫副官登场！击破可破防回血',
+        color: '#e879f9',
+        crit: true,
+        life: 2.0,
+        maxLife: 2.0,
+      });
+    }
+    return spawnedList;
   }
 
   private spawnHazard(x: number, y: number, radius: number, delaySec: number, damage: number, color: string): void {
@@ -3040,6 +3477,9 @@ export class GameEngine {
       if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) {
         e.phaseTransitionTimer = Math.max(0, e.phaseTransitionTimer - dt);
       }
+      if (e.bossBreakTimer && e.bossBreakTimer > 0) {
+        e.bossBreakTimer = Math.max(0, e.bossBreakTimer - dt);
+      }
 
       // 灼烧持续伤害结算（每 0.5 秒跳一次火伤，遵循护盾减伤与 Boss 硬锁血阀）
       if (e.burnTimer && e.burnTimer > 0) {
@@ -3176,6 +3616,7 @@ export class GameEngine {
               maxLife: 1.8,
             });
           }
+          this.spawnBossLieutenant(e);
           this.spawnBurstParticles(e.x, e.y, '#fbbf24', 24);
           this.triggerShake(0.35, 9);
           this.onSound?.('ult');
@@ -3278,6 +3719,7 @@ export class GameEngine {
               maxLife: 2.0,
             });
           }
+          this.spawnBossLieutenant(e, 3);
           this.spawnBurstParticles(e.x, e.y, '#fde047', 28);
           this.triggerShake(0.42, 11);
           this.onSound?.('ult');
@@ -3977,6 +4419,7 @@ export class GameEngine {
     if (enemy.kind === 'boss_catgod' && this.hasActiveBossPylon()) mult *= 0.4;
     if (enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0) mult *= 0.15;
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
+    if (enemy.bossBreakTimer && enemy.bossBreakTimer > 0) mult *= 1.22;
     // V1.22 无尽「穿甲重击」：基于自身面板对首领与精英额外增伤（无百分比白嫖）
     if ((enemy.isBoss || enemy.isElite) && this.stats.bossDamagePct > 0) {
       mult *= 1 + this.stats.bossDamagePct;
@@ -4059,8 +4502,8 @@ export class GameEngine {
 
     this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 5 : 3);
     if (crit) {
-      // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧（hitstop 仅保留给大招与首领转场），改用受击闪白+压缩保持 60fps 丝滑！
-      if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+      // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧；且严禁技能自身暴击自刷冷却（仅武器暴击在非阻塞期减 0.025s CD）
+      if (source !== 'skill' && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
         this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
       }
       this.onSound?.('crit');
@@ -4305,8 +4748,8 @@ export class GameEngine {
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-    // 每次击杀小幅缩减大招冷却 0.025s（仅在冷却真空期生效，大招持续期间不自己刷自己）
-    if (this.dashCooldown > 0 && this.ultZones.length === 0) {
+    // 武器击杀小幅缩减大招冷却 0.025s（严禁技能自身击杀自刷 CD 防永动无敌，且引导大招期间暂停）
+    if (!e.killedBySkill && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
       this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
     }
     // 记录武器击杀数，结算时永久累积武器熟练度
@@ -4324,10 +4767,11 @@ export class GameEngine {
     }
     this.onSound?.('kill');
 
-    // 分裂数据体死亡时分裂出 2 只小型急速史莱姆
+    // 分裂数据体死亡时分裂出 2 只小型急速史莱姆（标记 isSummonedMinion=true 堵住双倍白嫖金币漏洞）
     if (e.kind === 'splitter' && this.enemies.length < 65) {
       for (const offset of [-18, 18]) {
         const child = this.spawnEnemyAt('slime', e.x + offset, e.y + (this.rng() - 0.5) * 14, false);
+        child.isSummonedMinion = true;
         child.hp = Math.max(12, Math.round(child.hp * 0.55));
         child.maxHp = child.hp;
         child.radius = 11;
@@ -4335,27 +4779,86 @@ export class GameEngine {
       }
     }
 
-    // 击杀金冠精英掉落「星辰宝箱」触发三选一金色祝福！
-    if (e.isElite) {
-      this.pickups.push({
-        id: this.nextId++,
-        kind: 'chest',
-        x: e.x,
-        y: e.y,
-        value: 1,
-        magnetized: false,
-        lifeSec: 40,
-      });
+    // 击杀首领职能副官：不弹宝箱打断 Boss 战走位，改为立刻触发破局收益（回血 18% + 大招减CD 4s + 清杂弹 + 首领 5s 破防易伤）
+    if (e.isBossLieutenant) {
+      const healAmt = Math.max(18, Math.round(this.stats.maxHp * 0.18));
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + healAmt);
+      if (this.dashCooldown > 0) {
+        this.dashCooldown = Math.max(0, this.dashCooldown - 4);
+      }
+      this.projectiles = this.projectiles.filter((p) => !p.fromEnemy || p.isBossCore);
+      const boss = this.getActiveBoss();
+      if (boss) {
+        boss.bossBreakTimer = Math.max(boss.bossBreakTimer ?? 0, 5);
+        this.pushShockwave({
+          x: boss.x,
+          y: boss.y,
+          maxRadius: 145,
+          color: '#fde047',
+          accentColor: '#ffffff',
+          kind: 'plasma',
+          life: 0.42,
+          maxLife: 0.42,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: boss.x,
+          y: boss.y - boss.radius - 26,
+          vy: -34,
+          text: `⚡ 副官击破！首领破防 +22% · 生命 +${healAmt}`,
+          color: '#fde047',
+          crit: true,
+          life: 2.0,
+          maxLife: 2.0,
+        });
+      }
+      this.onSound?.('merge');
+    } else if (e.isElite) {
+      // V1.25 精英星辰宝箱每波上限 2 个：无尽三精英波第 3 只精英改为直接爆高额磁吸赏金 + 25% 生命回复，防弹窗轰炸
+      if (this.eliteChestsDroppedThisWave < 2) {
+        this.eliteChestsDroppedThisWave += 1;
+        this.pickups.push({
+          id: this.nextId++,
+          kind: 'chest',
+          x: e.x,
+          y: e.y,
+          value: 1,
+          magnetized: false,
+          lifeSec: 40,
+        });
+      } else {
+        const bountyGold = Math.round((25 + this.waveIndex * 3) * (1 + this.stats.goldBonusPct));
+        const bonusHeal = Math.max(20, Math.round(this.stats.maxHp * 0.25));
+        this.pushGoldPickup(e.x, e.y, bountyGold, true);
+        this.playerHp = Math.min(this.stats.maxHp, this.playerHp + bonusHeal);
+        this.pushFloatingText({
+          x: e.x,
+          y: e.y - e.radius - 24,
+          vy: -32,
+          text: `💰 精英赏金 +${bountyGold} · 生命 +${bonusHeal}`,
+          color: '#fde047',
+          crit: true,
+          life: 1.8,
+          maxLife: 1.8,
+        });
+      }
     }
 
-    // 严格收紧金币通胀：常规小怪按波次掉率（普通 42% / 无尽 32%→14% 递减），Boss 召唤护卫不刷钱
-    const dropChance = this.getEndlessGoldDropChance();
+    // V1.25 统一经济收敛：常规/无尽均走波次衰减掉率（34%→20%）；狂潮波靠 3 倍怪海发财、单怪面值 0.52×/0.55× 防印钞；大招不再无视掉率 100% 必掉
+    const spec = this.getCurrentWaveSpec();
+    const baseDropChance = this.getEndlessGoldDropChance();
+    const effectiveDropChance = e.killedBySkill ? Math.min(0.85, baseDropChance + 0.1) : baseDropChance;
     const shouldDropGold =
-      !e.isSummonedMinion && (e.isBoss || e.isElite || e.killedBySkill || this.rng() < dropChance);
+      !e.isSummonedMinion && (e.isBoss || e.isElite || this.rng() < effectiveDropChance);
     if (shouldDropGold) {
-      const ultGoldMult = e.killedBySkill ? 1.35 : 1;
+      const ultGoldMult = e.killedBySkill ? 1.15 : 1;
       const endlessValMult = this.getEndlessGoldValueMult();
-      const goldMult = (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) * ultGoldMult * endlessValMult;
+      const hordeValMult = spec.isHorde && !e.isBoss && !e.isElite ? (this.endlessMode ? 0.55 : 0.52) : 1;
+      const goldMult =
+        (1 + this.stats.goldBonusPct + this.getComboGoldBonusPct()) *
+        ultGoldMult *
+        endlessValMult *
+        hordeValMult;
       const goldVal = Math.max(1, Math.round(e.goldDrop * goldMult));
       this.pushGoldPickup(e.x, e.y, goldVal, Boolean(e.killedBySkill));
     }
@@ -4407,7 +4910,11 @@ export class GameEngine {
     }
 
     const scaledRaw = Math.round(rawDamage * this.stats.damageTakenMult);
-    const taken = Math.max(1, scaledRaw - this.stats.armor);
+    // V1.25 百分比护甲减伤（armor / (armor + 18)，上限 75%），同时保底照顾前期低伤手感
+    const armorPct = this.getEffectiveArmorReductionPct();
+    const reducedByPct = Math.round(scaledRaw * (1 - armorPct));
+    const minFlatReduction = Math.min(Math.floor(Math.max(0, this.stats.armor) * 0.6), Math.max(0, scaledRaw - 1));
+    const taken = Math.max(1, Math.min(reducedByPct, scaledRaw - minFlatReduction));
     this.playerHp = Math.max(0, this.playerHp - taken);
     this.playerInvincibleTimer = 0.72;
     this.playerHurtFlash = 0.22;
@@ -4500,15 +5007,15 @@ export class GameEngine {
       return;
     }
 
-    // 无尽模式经济：波次保底适度温和，击败无尽 Boss 额外发放丰厚赏金用于超限锻造
+    // V1.25 过波保底金币：常规模式适度收紧避免泛滥，无尽 Boss 发放高额赏金支撑超限核心
     if (this.endlessMode) {
-      const bossBounty = spec.bossKind ? 35 + this.endlessBossKills * 15 : 0;
+      const bossBounty = spec.bossKind ? 45 + this.endlessBossKills * 24 : 0;
       this.gold +=
-        Math.round((7 + Math.min(10, this.waveIndex)) * 0.65) +
+        Math.round((7 + Math.min(12, this.waveIndex)) * 0.75) +
         Math.round(this.stats.waveBonusGold * 0.7) +
         bossBounty;
     } else {
-      this.gold += 10 + Math.round(this.waveIndex * 1.5) + this.stats.waveBonusGold;
+      this.gold += 8 + Math.round(this.waveIndex * 1.0) + this.stats.waveBonusGold;
     }
 
     this.syncGoldBastionHp();

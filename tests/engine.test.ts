@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
-import { BLESSINGS, CHAPTER_LIST, ENDLESS_APEX_BLESSINGS, getEndlessScaling, getWaveSpecForRun } from '@core/chapters';
-import { ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
+import {
+  BLESSINGS,
+  CHAPTER_LIST,
+  CHAPTERS,
+  ENDLESS_APEX_BLESSINGS,
+  getEndlessScaling,
+  getWaveEliteCount,
+  getWavePreviewInfo,
+  getWaveSpecForRun,
+} from '@core/chapters';
+import { ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
 import { getTalentUpgradeCost } from '@core/meta';
@@ -315,7 +324,7 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, store.getTalentLevels());
     expect(engine.stats.maxHp).toBe(108);
-    expect(engine.gold).toBe(17);
+    expect(engine.gold).toBe(15);
 
     // 广告双倍星尘加成
     const before = store.getSnapshot().stardust;
@@ -371,12 +380,14 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
 });
 
 describe('Milestone 3: 3 Chapters, New Enemies/Bosses, Elite Blessings & Endless Mode', () => {
-  it('defines 3 chapters of 10 waves each, 9 golden blessings, and dynamic endless waves past wave 10', () => {
+  it('defines 3 chapters with stepped 12/15/15 wave counts, 9 golden blessings, and dynamic endless waves', () => {
     expect(CHAPTER_LIST).toHaveLength(3);
     expect(BLESSINGS).toHaveLength(9);
+    expect(CHAPTERS.bamboo.waves).toHaveLength(12);
+    expect(CHAPTERS.shrine.waves).toHaveLength(15);
+    expect(CHAPTERS.void.waves).toHaveLength(15);
     for (const ch of CHAPTER_LIST) {
-      expect(ch.waves).toHaveLength(10);
-      expect(ch.waves[9].bossKind).toBe(ch.bossKind);
+      expect(ch.waves[ch.waves.length - 1].bossKind).toBe(ch.bossKind);
     }
     const w15 = getWaveSpecForRun('bamboo', 14, true);
     expect(w15.wave).toBe(15);
@@ -619,7 +630,7 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
   });
 
   it('fires continuous sweeping neon beam for laser_prism and awards magnetized gold on Ult kill', () => {
-    const engine = new GameEngine(() => 0.5);
+    const engine = new GameEngine(() => 0.2);
     engine.startNewRun('star_cat', undefined, {}, {
       customStarterWeaponIds: ['laser_prism', 'wand'],
     });
@@ -647,7 +658,7 @@ describe('V1.1 Playtest Overhaul: Swarm Rush, Signature Beams, Ult 2x Gold Magne
     engine.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     const ultGold = engine.pickups.find((pk) => pk.kind === 'gold');
     expect(ultGold).toBeDefined();
-    expect(ultGold!.value).toBeGreaterThanOrEqual(Math.round(baseDrop * 1.35));
+    expect(ultGold!.value).toBeGreaterThanOrEqual(Math.round(baseDrop * 1.15));
     expect(ultGold!.magnetized).toBe(true);
     expect(engine.dashCooldown).toBeLessThan(cdAfterUlt);
   });
@@ -692,7 +703,7 @@ describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evoluti
   it('scales Boss HP steeply and triggers 50% HP Phase-2 enrage with transition shield', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo' });
-    engine.startWave(9);
+    engine.startWave(engine.getTotalWavesInChapter() - 1);
     const boss = engine.getActiveBoss();
     expect(boss).not.toBeNull();
     expect(boss!.maxHp).toBeGreaterThanOrEqual(15000);
@@ -818,7 +829,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
   it('runs CatGod 3-phase boss fight: 70% Shield Pylons (65% DR) and 35% 4-way rotating laser grid', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'void' });
-    engine.startWave(9);
+    engine.startWave(engine.getTotalWavesInChapter() - 1);
     const boss = engine.getActiveBoss();
     expect(boss?.kind).toBe('boss_catgod');
 
@@ -840,7 +851,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
   it('immediately declares Victory on Boss kill without waiting for wave timer to expire', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
-    engine.startWave(9);
+    engine.startWave(engine.getTotalWavesInChapter() - 1);
     const boss = engine.getActiveBoss();
     expect(boss).not.toBeNull();
     expect(engine.waveTimeLeft).toBeGreaterThan(30);
@@ -887,7 +898,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
     engine.addOrMergeWeapon('scythe', 4, false);
     const savedWeapons = engine.weapons.map((w) => `${w.defId}:${w.tier}`);
-    engine.startWave(9);
+    engine.startWave(engine.getTotalWavesInChapter() - 1);
     const boss = engine.getActiveBoss()!;
     expect(boss.kind).toBe('boss_samurai');
     expect(boss.maxHp).toBeGreaterThan(20000); // V1.6 重塑 Boss 血量大幅增强
@@ -983,7 +994,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     ] as const) {
       const eng = new GameEngine(() => 0.4);
       eng.startNewRun(hid);
-      expect(eng.getEffectiveSkillCooldown()).toBeGreaterThanOrEqual(6.5);
+      expect(eng.getEffectiveSkillCooldown()).toBeGreaterThanOrEqual(6.0);
       expect(eng.triggerActiveSkill(idleInput)).toBe(true);
       expect(eng.ultZones.some((z) => z.kind === expectedKind)).toBe(true);
     }
@@ -1025,7 +1036,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     // P1 #2: 复活清红圈与旋转激光，但不误删 Boss 护盾充能塔
     const bossEng = new GameEngine(() => 0.5);
     bossEng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
-    bossEng.startWave(9);
+    bossEng.startWave(bossEng.getTotalWavesInChapter() - 1);
     const catgod = bossEng.getActiveBoss()!;
     catgod.hp = Math.floor(catgod.maxHp * 0.68);
     bossEng.step(0.05, idleInput);
@@ -1054,7 +1065,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     // P1 #4: Boss 波倒计时归零若 Boss 仍存活，触发超时死斗狂暴
     const enrageEng = new GameEngine(() => 0.5);
     enrageEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
-    enrageEng.startWave(9);
+    enrageEng.startWave(enrageEng.getTotalWavesInChapter() - 1);
     const samuraiBoss = enrageEng.getActiveBoss()!;
     const origDmg = samuraiBoss.damage;
     enrageEng.waveTimeLeft = 0.01;
@@ -1310,12 +1321,12 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     // 1. 普通模式经济 50% 掉金 + 第 1 章 Boss 血量精准调至 ~31k + 进 Boss 房前至少回血至 65%
     const eng = new GameEngine(() => 0.4);
     eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
-    expect(eng.getEndlessGoldDropChance()).toBeCloseTo(0.5, 2);
-    eng.playerHp = 10; // 模拟第 9 波残血
-    eng.startWave(9);
+    expect(eng.getEndlessGoldDropChance()).toBeCloseTo(0.34, 2);
+    eng.playerHp = 10; // 模拟 Boss 前残血
+    eng.startWave(eng.getTotalWavesInChapter() - 1);
     const boss = eng.getActiveBoss()!;
-    expect(boss.maxHp).toBeGreaterThan(28000);
-    expect(boss.maxHp).toBeLessThan(35000);
+    expect(boss.maxHp).toBeGreaterThan(30000);
+    expect(boss.maxHp).toBeLessThan(40000);
     expect(eng.waveTimeLeft).toBeGreaterThanOrEqual(75);
     expect(eng.playerHp).toBeGreaterThanOrEqual(Math.round(eng.stats.maxHp * 0.65));
 
@@ -1727,10 +1738,13 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     e1.rerollShop(true);
     const weaponOffers = e1.shopOffers.filter((o) => o.kind === 'weapon');
     const itemOffers = e1.shopOffers.filter((o) => o.kind === 'item');
-    expect(weaponOffers).toHaveLength(1);
-    expect(weaponOffers[0].isOverclock).toBe(true);
-    expect(itemOffers).toHaveLength(3);
-    expect(e1.buyShopOffer(weaponOffers[0].offerId)).toBe('overclocked');
+    const overclockOffer = weaponOffers.find((o) => o.isOverclock)!;
+    const swapWeaponOffer = weaponOffers.find((o) => !o.isOverclock)!;
+    expect(weaponOffers).toHaveLength(2); // 1 超限核心 + 1 高阶换装武器
+    expect(overclockOffer).toBeDefined();
+    expect(swapWeaponOffer).toBeDefined();
+    expect(itemOffers).toHaveLength(2);
+    expect(e1.buyShopOffer(overclockOffer.offerId)).toBe('overclocked');
     expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.16, 4);
     expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.4, 4);
   });
@@ -1775,5 +1789,305 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(rolledIds.has('smg')).toBe(true);
     expect(rolledIds.has('wand')).toBe(true);
     expect(rolledIds.has('laser_prism')).toBe(true);
+  });
+
+  it('implements V1.25 stepped 12/15/15 waves, horde waves, dual-elite affix safety, next-wave preview & Boss P2 lieutenants', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 阶梯波次与黑市下一波预告元数据
+    const ch1 = new GameEngine(() => 0.42);
+    ch1.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    expect(ch1.getTotalWavesInChapter()).toBe(12);
+    ch1.startWave(3); // 第 4 波，下一波第 5 波为狂潮波
+    expect(getWavePreviewInfo(ch1.getNextWaveSpec()).waveType).toBe('horde');
+    ch1.startWave(7); // 第 8 波，下一波第 9 波为错峰双精英波
+    const w9Preview = getWavePreviewInfo(ch1.getNextWaveSpec());
+    expect(w9Preview.waveType).toBe('elite');
+    expect(w9Preview.isDualElite).toBe(true);
+    expect(getWaveEliteCount(ch1.getNextWaveSpec())).toBe(2);
+
+    // 2. 独立狂潮波：开局触发横幅、成群低血怪（0.72× 血量）
+    ch1.startWave(4); // W5 妖林狂潮
+    ch1.enemies = [];
+    const baseSlime = ch1.spawnEnemyAt('slime', 100, 100, false);
+    const normalSlimeHp = baseSlime.maxHp;
+    ch1.enemies = [];
+    ch1.waveTimeLeft = ch1.getCurrentWaveSpec().durationSec - 1.3;
+    ch1.step(0.05, idle);
+    expect(ch1.swarmRushBannerTimer).toBeGreaterThan(1.5);
+    const hordeSlime = ch1.enemies.find((e) => e.kind === 'slime');
+    expect(hordeSlime).toBeDefined();
+    expect(hordeSlime!.maxHp).toBeLessThan(normalSlimeHp);
+
+    // 3. 双精英波（错峰 & 同台）：词缀强制互斥、CH.01/双雷域禁第二只旋转激光、血量 0.78× 平衡
+    let fixedRng = 0.72; // 对应 ELITE_AFFIX_LIST[3] = storm_caller
+    const dualEng = new GameEngine(() => fixedRng);
+    dualEng.startNewRun('star_cat', undefined, {}, { chapterId: 'shrine', endless: false });
+    dualEng.startWave(12); // CH.02 W13 双精英同台（eliteStagger: false）
+    const singleRefElite = dualEng.spawnEnemyAt('golem', 200, 200, true);
+    const singleRefHp = singleRefElite.maxHp;
+    dualEng.enemies = [];
+    dualEng.waveTimeLeft = dualEng.getCurrentWaveSpec().durationSec * 0.8;
+    dualEng.step(0.05, idle);
+    const firstElites = dualEng.enemies.filter((e) => e.isElite);
+    expect(firstElites).toHaveLength(1);
+    expect(firstElites[0].eliteAffix).toBe('storm_caller');
+    expect(firstElites[0].maxHp).toBeLessThan(Math.round(singleRefHp * 0.85));
+
+    // 同台模式 3.5 秒后自动刷出第 2 只，且绝不能再是 storm_caller（step 单帧上限 0.05s，跑 80 步 = 4.0s）
+    dualEng.stats.maxHp = 99999;
+    dualEng.playerHp = 99999;
+    dualEng.weapons = [];
+    for (let i = 0; i < 80; i++) dualEng.step(0.05, idle);
+    const bothElites = dualEng.enemies.filter((e) => e.isElite);
+    expect(bothElites).toHaveLength(2);
+    expect(bothElites[1].eliteAffix).not.toBe(bothElites[0].eliteAffix);
+    expect(bothElites[1].eliteAffix).not.toBe('storm_caller');
+
+    // 4. Boss 波关闭通用 12s 怪潮；CH.01 Boss P2 不刷副官（新手友好）
+    ch1.startWave(ch1.getTotalWavesInChapter() - 1);
+    const ch1Boss = ch1.getActiveBoss()!;
+    ch1.waveTimeLeft = 10;
+    ch1.step(0.05, idle);
+    expect(ch1.swarmRushTriggered).toBe(false);
+    ch1Boss.hp = Math.floor(ch1Boss.maxHp * 0.68);
+    ch1.step(0.05, idle);
+    expect(ch1Boss.bossPhase).toBe(2);
+    expect(ch1.hasActiveBossLieutenant()).toBe(false);
+
+    // 5. CH.02 Boss P2 召唤轻型职能副官（白名单词缀不含 storm_caller，击破不掉宝箱，触发回血+大招减CD+Boss破防易伤）
+    const ch2 = new GameEngine(() => 0.4);
+    ch2.startNewRun('star_cat', undefined, {}, { chapterId: 'shrine', endless: false });
+    ch2.startWave(ch2.getTotalWavesInChapter() - 1); // W15 九尾炎魔狐
+    const foxBoss = ch2.getActiveBoss()!;
+    foxBoss.hp = Math.floor(foxBoss.maxHp * 0.68);
+    ch2.step(0.05, idle);
+    expect(foxBoss.bossPhase).toBe(2);
+    expect(ch2.hasActiveBossLieutenant()).toBe(true);
+    const lt = ch2.enemies.find((e) => e.isBossLieutenant)!;
+    expect(['vanguard', 'berserk']).toContain(lt.eliteAffix);
+
+    // 击破副官验证破局收益：回复生命、减大招 CD、施加 Boss 5s 破防且不掉宝箱
+    ch2.playerHp = Math.round(ch2.stats.maxHp * 0.4);
+    const hpBefore = ch2.playerHp;
+    ch2.dashCooldown = 6;
+    const chestsBefore = ch2.pickups.filter((p) => p.kind === 'chest').length;
+    lt.hp = 0;
+    ch2.step(0.05, idle);
+    expect(ch2.hasActiveBossLieutenant()).toBe(false);
+    expect(ch2.playerHp).toBeGreaterThan(hpBefore);
+    expect(ch2.dashCooldown).toBeLessThan(3);
+    expect(ch2.pickups.filter((p) => p.kind === 'chest').length).toBe(chestsBefore);
+    expect(foxBoss.bossBreakTimer ?? 0).toBeGreaterThan(4);
+
+    // 6. 无尽模式第 15 层 Boss P2 同样召唤护卫副官，且无尽第 4/8/12 层为狂潮波
+    expect(getWaveSpecForRun('bamboo', 3, true).isHorde).toBe(true);
+    expect(getWaveSpecForRun('bamboo', 10, true).eliteCount).toBe(2);
+    const endEng = new GameEngine(() => 0.4);
+    endEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    endEng.startWave(14); // 第 15 层无尽 Boss
+    const endBoss = endEng.getActiveBoss()!;
+    endBoss.hp = Math.floor(endBoss.maxHp * 0.68);
+    endEng.step(0.05, idle);
+    expect(endEng.hasActiveBossLieutenant()).toBe(true);
+  });
+
+  it('reworks Shadow King ult: 6.0s instant CD, dual start/end singularities (3.5s), 4-zone FIFO finisher cap & no self-CDR loop', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    const rightInput = { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    const sk = new GameEngine(() => 0.45);
+    sk.startNewRun('shadow_king');
+    sk.weapons = [];
+    sk.enemies = [];
+    expect(sk.getEffectiveSkillCooldown()).toBeCloseTo(6.0, 4);
+
+    // 1. 起点 + 终点同时部署 2 座 155px / 3.5s 影阵，释放即进 CD（不阻塞 getActiveUltRemaining）
+    const startX = sk.playerX;
+    const startY = sk.playerY;
+    expect(sk.triggerDashSlash(rightInput)).toBe(true);
+    const zonesAfter1 = sk.ultZones.filter((z) => z.kind === 'shadow_singularity');
+    expect(zonesAfter1).toHaveLength(2);
+    expect(Math.hypot(zonesAfter1[0].x - startX, zonesAfter1[0].y - startY)).toBeLessThan(1);
+    expect(Math.hypot(zonesAfter1[1].x - sk.playerX, zonesAfter1[1].y - sk.playerY)).toBeLessThan(1);
+    expect(zonesAfter1[0].radius).toBeCloseTo(155, 1);
+    expect(zonesAfter1[0].maxLife).toBeCloseTo(3.5, 2);
+    expect(sk.getActiveUltRemaining()).toBeNull();
+    expect(sk.hasBlockingActiveUlt()).toBe(false);
+
+    // 2. 冷却立即随时间倒数，且技能自身暴击/击杀绝不自刷 CD（先跳过起手顿帧 hitstop，再推进 0.4s 触发第 1 跳）
+    sk.hitstopTimer = 0;
+    const cdStart = sk.dashCooldown;
+    const dummyInZone = sk.spawnEnemyAt('golem', zonesAfter1[0].x, zonesAfter1[0].y, false);
+    dummyInZone.hp = 50000;
+    dummyInZone.maxHp = 50000;
+    for (let i = 0; i < 8; i++) sk.step(0.05, idle);
+    expect(dummyInZone.hp).toBeLessThan(dummyInZone.maxHp);
+    expect(sk.dashCooldown).toBeCloseTo(cdStart - 0.4, 2);
+
+    // 3. 武器暴击可正常缩减 CD；满 CDR 下限封底为 3.0s
+    sk.stats.skillCdMult = 0.45;
+    expect(sk.getEffectiveSkillCooldown()).toBeCloseTo(3.0, 4);
+
+    // 4. 连续施法 3 轮：场上影阵严格上限 4 座，第 3 轮 FIFO 淘汰最旧 2 座并引爆 1.25× 残影终结斩
+    const oldestX = zonesAfter1[0].x;
+    const oldestY = zonesAfter1[0].y;
+    sk.dashCooldown = 0;
+    expect(sk.triggerDashSlash(rightInput)).toBe(true);
+    expect(sk.ultZones.filter((z) => z.kind === 'shadow_singularity')).toHaveLength(MAX_SHADOW_SINGULARITIES);
+
+    const finisherTarget = sk.spawnEnemyAt('golem', oldestX, oldestY, false);
+    finisherTarget.hp = 50000;
+    finisherTarget.maxHp = 50000;
+    sk.dashCooldown = 0;
+    expect(sk.triggerDashSlash(rightInput)).toBe(true);
+    expect(sk.ultZones.filter((z) => z.kind === 'shadow_singularity')).toHaveLength(MAX_SHADOW_SINGULARITIES);
+    expect(finisherTarget.hp).toBeLessThan(finisherTarget.maxHp);
+  });
+
+  it('enforces V1.25 Endless-only overclock, splitter no-gold children, anti-camp hazard & Endless 3-elite/multi-LT escalation', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 超限锻造（神阶+N）严格限定为无尽模式专属：普通模式满 6 把 4 阶后为「1 高阶换装武器 + 3 去重模组」且拒绝超限
+    const norm = new GameEngine(() => 0.3);
+    norm.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    norm.phase = 'shop';
+    norm.weapons = [];
+    for (let i = 0; i < 6; i++) norm.addOrMergeWeapon('katana', 4, false);
+    norm.gold = 9999;
+    norm.rerollShop(true);
+    expect(norm.shopOffers.some((o) => o.isOverclock)).toBe(false);
+    expect(norm.shopOffers.filter((o) => o.kind === 'weapon')).toHaveLength(1);
+    const normItems = norm.shopOffers.filter((o) => o.kind === 'item');
+    expect(normItems).toHaveLength(3);
+    expect(new Set(normItems.map((o) => o.defId)).size).toBe(3); // 同轮模组互不重复
+    expect(norm.addOrMergeWeapon('katana', 4, true, true)).toBe('full');
+    expect(norm.weapons[0].overclockLevel).toBe(0);
+    expect(
+      norm.canBuyOffer({
+        offerId: 9999,
+        kind: 'weapon',
+        defId: 'katana',
+        tier: 4,
+        isOverclock: true,
+        price: 10,
+        sold: false,
+        locked: false,
+      }),
+    ).toBe(false);
+
+    // 2. 分裂数据体分裂出的 2 只史莱姆标记 isSummonedMinion=true，击杀不掉金币
+    const spEng = new GameEngine(() => 0.05);
+    spEng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    spEng.enemies = [];
+    const sp = spEng.spawnEnemyAt('splitter', spEng.playerX + 140, spEng.playerY, false);
+    sp.hp = 0;
+    spEng.step(0.05, idle);
+    const children = spEng.enemies.filter((e) => e.kind === 'slime');
+    expect(children).toHaveLength(2);
+    expect(children.every((c) => c.isSummonedMinion === true)).toBe(true);
+    spEng.pickups = [];
+    for (const c of children) c.hp = 0;
+    spEng.step(0.05, idle);
+    expect(spEng.pickups.filter((p) => p.kind === 'gold')).toHaveLength(0);
+
+    // 3. 防站桩挂机反制（CH.03 站桩 >= 4.5s 在脚下刷定点红圈预警）
+    const campEng = new GameEngine(() => 0.5);
+    campEng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    campEng.enemies = [];
+    campEng.hazards = [];
+    campEng.stats.maxHp = 99999;
+    campEng.playerHp = 99999;
+    for (let i = 0; i < 95; i++) campEng.step(0.05, idle); // 4.75s 站桩
+    expect(campEng.hazards.length).toBeGreaterThanOrEqual(1);
+
+    // 4. 无尽 W21 三精英波：最多 2 个星辰宝箱，第 3 只精英爆高额磁吸赏金 + 回血；3 只词缀互不重复且至多 1 只雷域
+    const triEng = new GameEngine(() => 0.65);
+    triEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    triEng.startWave(20); // 无尽第 21 层（三精英）
+    expect(getWaveEliteCount(triEng.getCurrentWaveSpec())).toBe(3);
+    triEng.stats.maxHp = 99999;
+    triEng.playerHp = 50000;
+    triEng.weapons = [];
+    triEng.enemies = [];
+    // 先触发第 1 只、4 秒后触发第 2 只（同台模式），再推进至 52% 触发第 3 只
+    triEng.waveTimeLeft = triEng.getCurrentWaveSpec().durationSec * 0.8;
+    triEng.step(0.05, idle);
+    for (let i = 0; i < 80; i++) triEng.step(0.05, idle);
+    triEng.waveTimeLeft = triEng.getCurrentWaveSpec().durationSec * 0.5;
+    triEng.step(0.05, idle);
+    const triElites = triEng.enemies.filter((e) => e.isElite);
+    expect(triElites).toHaveLength(3);
+    const affixSet = new Set(triElites.map((e) => e.eliteAffix));
+    expect(affixSet.size).toBe(3);
+    expect(triElites.filter((e) => e.eliteAffix === 'storm_caller').length).toBeLessThanOrEqual(1);
+
+    // 击杀全部 3 只精英：前 2 只掉宝箱，第 3 只不弹第 3 个宝箱而直接回血+爆磁吸赏金
+    triEng.pickups = [];
+    const hpBeforeThird = triEng.playerHp;
+    for (const el of triElites) el.hp = 0;
+    triEng.step(0.05, idle);
+    expect(triEng.pickups.filter((p) => p.kind === 'chest')).toHaveLength(2);
+    expect(triEng.playerHp).toBeGreaterThan(hpBeforeThird);
+
+    // 5. 无尽 W30 深渊首领：P2 双子副官齐出（不同词缀），清掉后再进 P3 补 1 只
+    const abyssEng = new GameEngine(() => 0.4);
+    abyssEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    abyssEng.startWave(29); // 无尽第 30 层 Boss
+    expect(abyssEng.getCurrentWaveSpec().durationSec).toBe(95);
+    const abyssBoss = abyssEng.getActiveBoss()!;
+    abyssBoss.hp = Math.floor(abyssBoss.maxHp * 0.68);
+    abyssEng.step(0.05, idle);
+    const p2Lts = abyssEng.enemies.filter((e) => e.isBossLieutenant);
+    expect(p2Lts).toHaveLength(2);
+    expect(p2Lts[0].eliteAffix).not.toBe(p2Lts[1].eliteAffix);
+    for (const lt of p2Lts) lt.hp = 0;
+    abyssEng.step(0.05, idle);
+    abyssBoss.phaseTransitionTimer = 0;
+    abyssBoss.hp = Math.floor(abyssBoss.maxHp * 0.34);
+    abyssEng.step(0.05, idle);
+    expect(abyssEng.enemies.filter((e) => e.isBossLieutenant && e.hp > 0)).toHaveLength(1);
+  });
+
+  it('decouples swap-weapon from overclock (supports multiple T4 duplicates) & fixes Endless W25+ Boss damage with % armor', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 无尽模式已装 1 把 T4 聚能激光柱且有空槽位时，购买常规 T4 聚能激光柱独立装备为第 2 把（不被已有 T4 吞成超限！）
+    const swapEng = new GameEngine(() => 0.4);
+    swapEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    swapEng.phase = 'shop';
+    swapEng.weapons = [];
+    swapEng.addOrMergeWeapon('laser_prism', 4, false);
+    expect(swapEng.addOrMergeWeapon('laser_prism', 4, true, false)).toBe('equipped');
+    expect(swapEng.weapons.filter((w) => w.defId === 'laser_prism' && w.tier === 4)).toHaveLength(2);
+    expect(swapEng.weapons[0].overclockLevel).toBe(0);
+    // 而通过超限核心购买（isOverclockPurchase=true）才会精准触发超限 +1
+    expect(swapEng.addOrMergeWeapon('laser_prism', 4, true, true)).toBe('overclocked');
+    expect(swapEng.weapons[0].overclockLevel).toBe(1);
+
+    // 2. 无尽 W25 Boss 伤害不再双重叠乘至 645+，且 30 护甲提供 ~62.5% 百分比减伤，告别一碰即秒
+    const w25 = new GameEngine(() => 0.5);
+    w25.startNewRun('mecha_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    w25.endlessBossKills = 4;
+    w25.startWave(24); // 第 25 层无尽首领
+    const boss = w25.getActiveBoss()!;
+    expect(boss.damage).toBeGreaterThan(150);
+    expect(boss.damage).toBeLessThan(260);
+
+    w25.stats.maxHp = 500;
+    w25.playerHp = 500;
+    w25.stats.armor = 30;
+    w25.stats.dodgeChance = 0;
+    w25.playerShieldCharges = 0;
+    w25.playerInvincibleTimer = 0;
+    expect(w25.getEffectiveArmorReductionPct()).toBeCloseTo(30 / 48, 3);
+    // 让 Boss 与玩家发生接触伤害，验证单次承伤远低于 110 且绝不被秒杀
+    boss.x = w25.playerX;
+    boss.y = w25.playerY;
+    w25.step(0.05, idle);
+    const dmgTaken = 500 - w25.playerHp;
+    expect(dmgTaken).toBeGreaterThan(40);
+    expect(dmgTaken).toBeLessThan(115);
+    expect(w25.phase).toBe('combat');
   });
 });

@@ -60,9 +60,9 @@ export const TALENTS: Record<TalentId, TalentDef> = {
     maxLevel: 10,
     baseCost: 32,
     costStep: 16,
-    perLevelValue: 5,
+    perLevelValue: 3,
     unitLabel: '初始金币',
-    description: '开局自带更多黑市金币，更快凑出羁绊',
+    description: '永久提升开局黑市启动金币（每级 +3 金）',
   },
   focus: {
     id: 'focus',
@@ -162,7 +162,7 @@ const DAILY_QUEST_GROUPS: DailyQuestDef[][] = [
   ],
   [
     { id: 'dq_kills_450', title: '割草达人：今日累计击败 450 只妖灵', metric: 'kills', target: 450, rewardStardust: 130 },
-    { id: 'dq_wave_10', title: '直面首领：单局抵达第 10 波', metric: 'best_wave', target: 10, rewardStardust: 140 },
+    { id: 'dq_wave_10', title: '深入腹地：单局抵达第 10 波', metric: 'best_wave', target: 10, rewardStardust: 140 },
   ],
 ];
 
