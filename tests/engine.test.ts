@@ -2090,4 +2090,81 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(dmgTaken).toBeLessThan(115);
     expect(w25.phase).toBe('combat');
   });
+
+  it('implements Brotato-style dynamic shop weights (early weapons -> late items), slot-preserving lock & Fisher-Yates shuffle', () => {
+    // 确定性线性同余伪随机器，确保统计与洗牌断言 100% 稳定可复现
+    const makeLcg = (seed: number) => {
+      let s = seed >>> 0;
+      return () => {
+        s = (Math.imul(1664525, s) + 1013904223) >>> 0;
+        return s / 4294967296;
+      };
+    };
+
+    // 1. 前期 W1 武器产出显著高于后期 W7，且 W1 每轮在 2~3 把之间随机波动
+    const earlyEng = new GameEngine(makeLcg(12345));
+    earlyEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    earlyEng.phase = 'shop';
+    earlyEng.waveIndex = 0; // W1
+    let earlyWeaponSum = 0;
+    let saw3WeaponsEarly = false;
+    let saw2WeaponsEarly = false;
+    const firstSlotKinds = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      earlyEng.rerollShop(true);
+      const wc = earlyEng.shopOffers.filter((o) => o.kind === 'weapon').length;
+      earlyWeaponSum += wc;
+      expect(wc).toBeGreaterThanOrEqual(2);
+      expect(wc).toBeLessThanOrEqual(3);
+      if (wc === 3) saw3WeaponsEarly = true;
+      if (wc === 2) saw2WeaponsEarly = true;
+      firstSlotKinds.add(earlyEng.shopOffers[0].kind);
+    }
+    expect(saw2WeaponsEarly).toBe(true);
+    expect(saw3WeaponsEarly).toBe(true);
+    // 洗牌后槽 0 既可能出武器也可能出模组（不再固定左武器右模组）
+    expect(firstSlotKinds.has('weapon')).toBe(true);
+    expect(firstSlotKinds.has('item')).toBe(true);
+
+    const lateEng = new GameEngine(makeLcg(12345));
+    lateEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    lateEng.phase = 'shop';
+    lateEng.waveIndex = 6; // W7
+    let lateWeaponSum = 0;
+    for (let i = 0; i < 30; i++) {
+      lateEng.rerollShop(true);
+      lateWeaponSum += lateEng.shopOffers.filter((o) => o.kind === 'weapon').length;
+    }
+    expect(earlyWeaponSum).toBeGreaterThan(lateWeaponSum);
+
+    // 2. 锁定第 3 槽（index 2）后，刷新时锁定卡稳稳留在 index 2 原位不跑位
+    const pinnedOffer = earlyEng.shopOffers[2];
+    earlyEng.toggleLockOffer(pinnedOffer.offerId);
+    for (let i = 0; i < 8; i++) {
+      earlyEng.rerollShop(true);
+      expect(earlyEng.shopOffers[2].offerId).toBe(pinnedOffer.offerId);
+    }
+
+    // 3. 无尽满 6 神装：既出现「1 超限 + 1 换装 + 2 模组」也出现「1 超限 + 3 模组」，同轮模组绝不重复
+    const endEng = new GameEngine(makeLcg(67890));
+    endEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    endEng.phase = 'shop';
+    endEng.waveIndex = 15;
+    endEng.weapons = [];
+    for (let i = 0; i < 6; i++) endEng.addOrMergeWeapon('katana', 4, false);
+    let sawWithSwap = false;
+    let saw3Items = false;
+    for (let i = 0; i < 30; i++) {
+      endEng.rerollShop(true);
+      const ocs = endEng.shopOffers.filter((o) => o.isOverclock);
+      const swaps = endEng.shopOffers.filter((o) => o.kind === 'weapon' && !o.isOverclock);
+      const items = endEng.shopOffers.filter((o) => o.kind === 'item');
+      expect(ocs).toHaveLength(1);
+      expect(new Set(items.map((o) => o.defId)).size).toBe(items.length);
+      if (swaps.length === 1 && items.length === 2) sawWithSwap = true;
+      if (swaps.length === 0 && items.length === 3) saw3Items = true;
+    }
+    expect(sawWithSwap).toBe(true);
+    expect(saw3Items).toBe(true);
+  });
 });

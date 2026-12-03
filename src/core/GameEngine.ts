@@ -1063,29 +1063,39 @@ export class GameEngine {
   }
 
   /**
-   * V1.25 统一黑市槽位编排器（共用底层 + 按模式策略分工）：
-   * - 未满 6 槽：2 亲和武器 + 2 去重模组
-   * - 满 6 槽未全神：1 保底合成 + 1 高阶换装/羁绊武器 + 2 去重模组
-   * - 满 6 神装（普通模式）：1 高阶换装武器（T2/T3，偏向未满羁绊，支持卖旧换新/凑多同款）+ 3 去重模组
-   * - 满 6 神装（无尽模式）：1 公平 6 槽超限核心（✦+1）+ 1 高阶换装武器（T3/T4，不吞旧神装）+ 2 去重模组
+   * V1.25 动态黑市槽位编排器（借鉴《土豆兄弟》前期保武器 → 中后期倾斜词条 + 三层武器亲和池 + 未锁定卡随机洗牌）：
+   * - W1~W2（未满6槽）：保底 2 武器 + 1 模组，余槽 65% 武器 / 35% 模组（实际 2~3 武器 + 1~2 模组）
+   * - W3~W5（未满6槽）：保底 1 武器 + 1 模组，余槽 48% 武器 / 52% 模组
+   * - W6+（未满6槽）：保底 1 武器 + 1 模组，余槽 35% 武器 / 65% 模组
+   * - 满 6 槽未全神：保底 1 可合成武器 + 1 模组，余槽 32% 换装武器 / 68% 去重模组
+   * - 满 6 神装（普通）：保底 1 高阶换装武器 + 2 模组，余槽 20% 换装武器 / 80% 去重模组
+   * - 满 6 神装（无尽）：保底 1 公平 6 槽超限核心 + 2 模组，余槽 55% 高阶换装武器 / 45% 去重模组
+   * - 锁定商品保持原位不动，其余新生成卡片按 Fisher-Yates 洗牌随机排布，同轮模组互不重复
    */
   private generateShopOffers(preserveLocked = true): void {
-    const kept: ShopOffer[] = preserveLocked
-      ? this.shopOffers.filter((o) => !o.sold && o.locked)
-      : [];
-    const offers: ShopOffer[] = [...kept];
+    const lockedBySlot = new Map<number, ShopOffer>();
+    if (preserveLocked) {
+      for (let idx = 0; idx < Math.min(4, this.shopOffers.length); idx++) {
+        const o = this.shopOffers[idx];
+        if (!o.sold && o.locked) {
+          lockedBySlot.set(idx, o);
+        }
+      }
+    }
+    const kept: ShopOffer[] = Array.from(lockedBySlot.values());
     const usedItemIds = new Set<string>(kept.filter((o) => o.kind === 'item').map((o) => o.defId));
+    const wave = this.waveIndex + 1;
     const tierChance = this.endlessMode
       ? Math.min(0.32, this.waveIndex * 0.045)
       : Math.min(0.46, this.waveIndex * 0.062);
-    const needed = Math.max(0, 4 - offers.length);
+    const needed = Math.max(0, 4 - kept.length);
     const slotsFull = this.weapons.length >= MAX_WEAPONS;
     const mergeableOwned = this.weapons
       .filter((w) => w.tier < 4)
       .sort((a, b) => b.tier - a.tier);
     const allTier4Full = slotsFull && mergeableOwned.length === 0;
 
-    // 计算当前未满 6 件的羁绊亲和标签（优先照顾 1/3/5 等临门一脚羁绊与主力羁绊）
+    // 三层武器抽池（借鉴《土豆兄弟》Same Weapon / Same Tag / All Weapons，W1~W4 前期额外提升亲和）
     const synCounts = new Map<string, number>();
     const ownedDefIds = new Set<string>();
     for (const w of this.weapons) {
@@ -1098,19 +1108,31 @@ export class GameEngine {
     for (const [tag, cnt] of synCounts.entries()) {
       if (cnt > 0 && cnt < 6) desiredTags.add(tag);
     }
-    const affinityWeaponPool = WEAPON_LIST.filter(
-      (def) => ownedDefIds.has(def.id) || def.tags.some((t) => desiredTags.has(t)),
+    const sameWeaponPool = WEAPON_LIST.filter((def) => ownedDefIds.has(def.id));
+    const sameTagPool = WEAPON_LIST.filter(
+      (def) => !ownedDefIds.has(def.id) && def.tags.some((t) => desiredTags.has(t)),
     );
 
-    const pickAffinityWeapon = (affinityChance: number) => {
-      if (affinityWeaponPool.length > 0 && this.rng() < affinityChance) {
-        return affinityWeaponPool[Math.floor(this.rng() * affinityWeaponPool.length)];
+    const pickWeightedWeapon = () => {
+      const earlyBonus = wave <= 4 ? 0.1 : 0;
+      const sameWeaponChance = 0.25 + earlyBonus;
+      const sameTagChance = 0.25 + earlyBonus;
+      const r = this.rng();
+      if (r < sameWeaponChance && sameWeaponPool.length > 0) {
+        return sameWeaponPool[Math.floor(this.rng() * sameWeaponPool.length)];
+      }
+      if (r < sameWeaponChance + sameTagChance) {
+        if (sameTagPool.length > 0) {
+          return sameTagPool[Math.floor(this.rng() * sameTagPool.length)];
+        }
+        if (sameWeaponPool.length > 0) {
+          return sameWeaponPool[Math.floor(this.rng() * sameWeaponPool.length)];
+        }
       }
       return WEAPON_LIST[Math.floor(this.rng() * WEAPON_LIST.length)];
     };
 
     const rollSwapWeaponTier = (): WeaponTier => {
-      const wave = this.waveIndex + 1;
       const r = this.rng();
       if (this.endlessMode && wave >= 15) {
         return r < 0.3 ? 4 : r < 0.85 ? 3 : 2;
@@ -1141,22 +1163,46 @@ export class GameEngine {
         mergeableOwned.some((w) => w.defId === o.defId && w.tier === (o.tier ?? 1)),
     );
     const keptRegularWeapons = kept.filter((o) => o.kind === 'weapon' && !o.isOverclock).length;
+    const keptItems = kept.filter((o) => o.kind === 'item').length;
 
     const slotPlan: SlotRole[] = [];
+    const pushUpTo = (role: SlotRole, count: number) => {
+      for (let k = 0; k < count && slotPlan.length < needed; k++) {
+        slotPlan.push(role);
+      }
+    };
+
     if (allTier4Full) {
-      if (this.endlessMode && !hasKeptOverclock) slotPlan.push('overclock');
-      if (keptRegularWeapons < 1) slotPlan.push('swap_weapon');
-      while (slotPlan.length < needed) slotPlan.push('item');
+      if (this.endlessMode) {
+        if (!hasKeptOverclock) pushUpTo('overclock', 1);
+        pushUpTo('item', Math.max(0, 2 - keptItems));
+        while (slotPlan.length < needed) {
+          slotPlan.push(this.rng() < 0.55 ? 'swap_weapon' : 'item');
+        }
+      } else {
+        if (keptRegularWeapons < 1) pushUpTo('swap_weapon', 1);
+        pushUpTo('item', Math.max(0, 2 - keptItems));
+        while (slotPlan.length < needed) {
+          slotPlan.push(this.rng() < 0.2 ? 'swap_weapon' : 'item');
+        }
+      }
     } else if (slotsFull && mergeableOwned.length > 0) {
-      if (!hasKeptMerge) slotPlan.push('merge');
-      if (keptRegularWeapons + (hasKeptMerge ? 0 : 1) < 2) slotPlan.push('swap_weapon');
-      while (slotPlan.length < needed) slotPlan.push('item');
+      if (!hasKeptMerge) pushUpTo('merge', 1);
+      pushUpTo('item', Math.max(0, 1 - keptItems));
+      while (slotPlan.length < needed) {
+        slotPlan.push(this.rng() < 0.32 ? 'swap_weapon' : 'item');
+      }
     } else {
-      const targetWeapons = Math.max(0, 2 - keptRegularWeapons);
-      for (let w = 0; w < targetWeapons && slotPlan.length < needed; w++) slotPlan.push('weapon');
-      while (slotPlan.length < needed) slotPlan.push('item');
+      const guaranteedWeapons = wave <= 2 ? 2 : 1;
+      const freeWeaponChance = wave <= 2 ? 0.65 : wave <= 5 ? 0.48 : 0.35;
+      pushUpTo('weapon', Math.max(0, guaranteedWeapons - keptRegularWeapons));
+      pushUpTo('item', Math.max(0, 1 - keptItems));
+      while (slotPlan.length < needed) {
+        slotPlan.push(this.rng() < freeWeaponChance ? 'weapon' : 'item');
+      }
     }
 
+    const generated: ShopOffer[] = [];
     for (let i = 0; i < needed; i++) {
       const role = slotPlan[i] ?? 'item';
       if (role === 'overclock') {
@@ -1170,7 +1216,7 @@ export class GameEngine {
         const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? this.weapons[0];
         const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
         const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
-        offers.push({
+        generated.push({
           offerId: this.nextId++,
           kind: 'weapon',
           defId: def.id,
@@ -1184,7 +1230,7 @@ export class GameEngine {
         const highest = mergeableOwned[0];
         const def = WEAPONS[highest.defId] ?? WEAPON_LIST[0];
         const tier = highest.tier;
-        offers.push({
+        generated.push({
           offerId: this.nextId++,
           kind: 'weapon',
           defId: def.id,
@@ -1194,9 +1240,9 @@ export class GameEngine {
           locked: false,
         });
       } else if (role === 'swap_weapon') {
-        const def = pickAffinityWeapon(0.65);
+        const def = pickWeightedWeapon();
         const tier = rollSwapWeaponTier();
-        offers.push({
+        generated.push({
           offerId: this.nextId++,
           kind: 'weapon',
           defId: def.id,
@@ -1206,9 +1252,9 @@ export class GameEngine {
           locked: false,
         });
       } else if (role === 'weapon') {
-        const def = pickAffinityWeapon(0.45);
+        const def = pickWeightedWeapon();
         const tier: WeaponTier = this.rng() < tierChance ? 2 : 1;
-        offers.push({
+        generated.push({
           offerId: this.nextId++,
           kind: 'weapon',
           defId: def.id,
@@ -1219,7 +1265,7 @@ export class GameEngine {
         });
       } else {
         const item = pickUniqueItem();
-        offers.push({
+        generated.push({
           offerId: this.nextId++,
           kind: 'item',
           defId: item.id,
@@ -1229,7 +1275,27 @@ export class GameEngine {
         });
       }
     }
-    this.shopOffers = offers;
+
+    // Fisher-Yates 洗牌未锁定的新卡片，打破“永远左武器右模组”的刻板排布
+    for (let i = generated.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      const tmp = generated[i];
+      generated[i] = generated[j];
+      generated[j] = tmp;
+    }
+
+    // 锁定商品稳稳留在原槽位，新洗牌卡片依次填入其余空槽位
+    const finalOffers: ShopOffer[] = [];
+    let genIdx = 0;
+    for (let slot = 0; slot < 4; slot++) {
+      const lockedOffer = lockedBySlot.get(slot);
+      if (lockedOffer) {
+        finalOffers.push(lockedOffer);
+      } else if (genIdx < generated.length) {
+        finalOffers.push(generated[genIdx++]);
+      }
+    }
+    this.shopOffers = finalOffers;
   }
 
   public enterNextWaveFromShop(): void {
