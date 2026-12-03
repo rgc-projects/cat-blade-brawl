@@ -154,8 +154,10 @@ export class GameEngine {
   public showDamageNumbers = true;
   public shopFreeRerollsUsed = 0;
   public readonly maxFreeRerollsPerWave = 1;
+  public readonly maxAdRerollsPerWave = 1;
   public shopFreeRerollsTotalUsed = 0;
-  public readonly maxFreeRerollsPerRun = 4;
+  public readonly maxFreeRerollsPerRun = 5;
+  public readonly baseMaxAdRerollsPerRun = 5;
   public shopGoldRerollsUsed = 0;
   public readonly maxGoldRerollsPerWave = 2;
   /** 主角与武器挥砍/射击的全身联动状态（蓄力压缩 / 挥劈前冲 / 护目镜闪光） */
@@ -793,6 +795,7 @@ export class GameEngine {
     if (this.phase !== 'victory') return false;
     this.endlessMode = true;
     this.endlessBossKills += 1;
+    this.revivedThisRun = false; // 携装续战进入无尽新旅程，重置 1 次无尽独立广告复活额度
     this.lastClearedBossName = CHAPTERS[this.chapterId].bossName;
     this.gold += Math.round((5 + Math.min(8, this.waveIndex)) * 0.55) + Math.round(this.stats.waveBonusGold * 0.65);
     this.syncGoldBastionHp();
@@ -1040,13 +1043,27 @@ export class GameEngine {
     );
   }
 
+  /** 本局广告刷新总上限：普通模式限 5 次；无尽模式起步 5 次，每击败 1 位无尽首领补充 +1 次 */
+  public getMaxAdRerollsForRun(): number {
+    return this.baseMaxAdRerollsPerRun + (this.endlessMode ? this.endlessBossKills : 0);
+  }
+
+  public getRemainingAdRerollsForRun(): number {
+    return Math.max(0, this.getMaxAdRerollsForRun() - this.shopFreeRerollsTotalUsed);
+  }
+
   public canAdRerollShop(): boolean {
-    return this.phase === 'shop';
+    return (
+      this.phase === 'shop' &&
+      this.shopFreeRerollsUsed < this.maxAdRerollsPerWave &&
+      this.shopFreeRerollsTotalUsed < this.getMaxAdRerollsForRun()
+    );
   }
 
   public rerollShop(freeViaAd = false): boolean {
     if (this.phase !== 'shop') return false;
     if (freeViaAd) {
+      if (!this.canAdRerollShop()) return false;
       this.shopFreeRerollsUsed += 1;
       this.shopFreeRerollsTotalUsed += 1;
     } else {

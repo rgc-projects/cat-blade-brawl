@@ -2595,6 +2595,21 @@ function renderShopOverlay(): void {
             : nextWavePreview.waveType === 'elite'
               ? '👑'
               : '⚔';
+  const maxAdRun = engine.getMaxAdRerollsForRun();
+  const remAdRun = engine.getRemainingAdRerollsForRun();
+  const canAdReroll = engine.canAdRerollShop();
+  const desktopAdRerollLabel =
+    remAdRun <= 0
+      ? `本局广告已满 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
+      : engine.shopFreeRerollsUsed >= engine.maxAdRerollsPerWave
+        ? `本波已用 (本局余${remAdRun})`
+        : `${ICONS.play(12)} 看广告免费刷新 (余${remAdRun}次)`;
+  const mobAdRerollLabel =
+    remAdRun <= 0
+      ? `广告已满 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
+      : engine.shopFreeRerollsUsed >= engine.maxAdRerollsPerWave
+        ? `本波已用 (余${remAdRun})`
+        : `${ICONS.play(12)} 广告刷新 (余${remAdRun})`;
   const nextWaveCode = engine.endlessMode
     ? `∞ 第 ${nextWaveNum} 层`
     : `W${String(nextWaveNum).padStart(2, '0')}/${engine.getTotalWavesInChapter()}`;
@@ -2628,8 +2643,8 @@ function renderShopOverlay(): void {
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;">
-            ${ICONS.play(12)} 看广告免费刷新
+          <button id="btn-reroll-ad" class="btn btn-ad desktop-shop-action" data-reroll-ad="1" style="padding:8px 14px;" ${!canAdReroll ? 'disabled' : ''}>
+            ${desktopAdRerollLabel}
           </button>
         </div>
       </div>
@@ -2707,8 +2722,8 @@ function renderShopOverlay(): void {
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
-          <button class="btn btn-ad" data-reroll-ad="1" type="button">
-            ${ICONS.play(12)} 看广告免费刷新
+          <button class="btn btn-ad" data-reroll-ad="1" type="button" ${!canAdReroll ? 'disabled' : ''}>
+            ${mobAdRerollLabel}
           </button>
         </div>
         <button class="btn btn-primary mob-next-wave-btn" data-next-wave="1" type="button">
@@ -2819,6 +2834,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-reroll-ad]').forEach((btn) => {
     btn.addEventListener('click', async () => {
+      if (!engine.canAdRerollShop()) return;
       const ok = await adManager.showRewardedVideo('shop_refresh');
       if (!ok) {
         showToast('激励视频暂未就绪，请稍后再试', true);
@@ -3461,7 +3477,7 @@ function renderOverlay(): void {
         }
         ${
           !isWin && !engine.revivedThisRun
-            ? `<button id="btn-revive-ad" class="btn btn-ad">${ICONS.play(12)} 星阵续命复活</button>`
+            ? `<button id="btn-revive-ad" class="btn btn-ad">${ICONS.play(12)} 看广告满血复活 (1/1)</button>`
             : ''
         }
         <button id="btn-back-lobby" class="btn btn-ghost">${ICONS.home(14)} 回大厅</button>

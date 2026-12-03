@@ -482,16 +482,41 @@ describe('Milestone 4: Frost Cat, Cyber Rabbit, Ad Rate Cap, Codex & Settings', 
     expect(rabbit.playerOverdriveTimer).toBeGreaterThan(2.5);
   });
 
-  it('allows unlimited rewarded-ad shop rerolls and persists codex, quality mode, and save reset', () => {
+  it('enforces rewarded-ad shop reroll caps (1/wave, 5/run, +1 per endless boss) and persists codex, quality mode, and save reset', () => {
     const engine = new GameEngine(() => 0.4);
     engine.startNewRun('star_cat');
     engine.waveTimeLeft = 0.01;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     expect(engine.phase).toBe('shop');
 
+    // 每波限 1 次广告刷新，同波第 2 次被拒
+    expect(engine.getMaxAdRerollsForRun()).toBe(5);
     expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.canAdRerollShop()).toBe(false);
+    expect(engine.rerollShop(true)).toBe(false);
+
+    // 跨波次累计用满 5 次后，普通局全局达到上限被拒
+    for (let w = 1; w <= 4; w++) {
+      engine.shopFreeRerollsUsed = 0;
+      expect(engine.rerollShop(true)).toBe(true);
+    }
+    engine.shopFreeRerollsUsed = 0;
+    expect(engine.getRemainingAdRerollsForRun()).toBe(0);
+    expect(engine.rerollShop(true)).toBe(false);
+
+    // 无尽模式每击败 1 位首领自动补充 +1 次本局广告刷新上限
+    engine.endlessMode = true;
+    engine.endlessBossKills = 1;
+    expect(engine.getMaxAdRerollsForRun()).toBe(6);
+    expect(engine.getRemainingAdRerollsForRun()).toBe(1);
     expect(engine.rerollShop(true)).toBe(true);
-    expect(engine.rerollShop(true)).toBe(true);
+
+    // 普通模式用过 1 次复活后，通关携装续战无尽重置 1 次无尽独立复活额度
+    engine.endlessMode = false;
+    engine.revivedThisRun = true;
+    engine.phase = 'victory';
+    expect(engine.continueIntoEndless()).toBe(true);
+    expect(engine.revivedThisRun).toBe(false);
 
     const map = new Map<string, string>();
     const backend: StorageBackend = {
@@ -789,9 +814,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(engine.rerollShop(false)).toBe(true);
     // 第 3 次金币刷新被拒绝（每波限 2 次）
     expect(engine.rerollShop(false)).toBe(false);
-    // 看广告刷新不受金币 2 次上限限制（可重复观看激励视频刷新）
+    // 看广告刷新独立于金币刷新，但遵循每波 1 次频控（防白嫖破坏经济）
     expect(engine.rerollShop(true)).toBe(true);
-    expect(engine.rerollShop(true)).toBe(true);
+    expect(engine.rerollShop(true)).toBe(false);
 
     // 锁定商品跨波次保价，而新波次基础物价随波次通胀
     const lockedOffer = engine.shopOffers[0];
@@ -1781,6 +1806,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const rolledIds = new Set<string>();
     for (const r of [0.05, 0.25, 0.42, 0.58, 0.75, 0.92]) {
       curRng = r;
+      fairEng.shopFreeRerollsUsed = 0;
+      fairEng.shopFreeRerollsTotalUsed = 0;
       fairEng.rerollShop(true);
       const oc = fairEng.shopOffers.find((o) => o.isOverclock);
       if (oc) rolledIds.add(oc.defId);
@@ -2111,6 +2138,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     let saw2WeaponsEarly = false;
     const firstSlotKinds = new Set<string>();
     for (let i = 0; i < 30; i++) {
+      earlyEng.shopFreeRerollsUsed = 0;
+      earlyEng.shopFreeRerollsTotalUsed = 0;
       earlyEng.rerollShop(true);
       const wc = earlyEng.shopOffers.filter((o) => o.kind === 'weapon').length;
       earlyWeaponSum += wc;
@@ -2132,6 +2161,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     lateEng.waveIndex = 6; // W7
     let lateWeaponSum = 0;
     for (let i = 0; i < 30; i++) {
+      lateEng.shopFreeRerollsUsed = 0;
+      lateEng.shopFreeRerollsTotalUsed = 0;
       lateEng.rerollShop(true);
       lateWeaponSum += lateEng.shopOffers.filter((o) => o.kind === 'weapon').length;
     }
@@ -2141,6 +2172,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const pinnedOffer = earlyEng.shopOffers[2];
     earlyEng.toggleLockOffer(pinnedOffer.offerId);
     for (let i = 0; i < 8; i++) {
+      earlyEng.shopFreeRerollsUsed = 0;
+      earlyEng.shopFreeRerollsTotalUsed = 0;
       earlyEng.rerollShop(true);
       expect(earlyEng.shopOffers[2].offerId).toBe(pinnedOffer.offerId);
     }
@@ -2155,6 +2188,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     let sawWithSwap = false;
     let saw3Items = false;
     for (let i = 0; i < 30; i++) {
+      endEng.shopFreeRerollsUsed = 0;
+      endEng.shopFreeRerollsTotalUsed = 0;
       endEng.rerollShop(true);
       const ocs = endEng.shopOffers.filter((o) => o.isOverclock);
       const swaps = endEng.shopOffers.filter((o) => o.kind === 'weapon' && !o.isOverclock);
