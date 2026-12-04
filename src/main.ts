@@ -583,6 +583,10 @@ function paintWeaponThumbs(root: ParentNode): void {
     const h = Number(el.dataset.h ?? '76');
     el.width = w * dpr;
     el.height = h * dpr;
+    if (el.classList.length === 0 && !el.style.width) {
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+    }
     const ctx = el.getContext('2d');
     if (ctx) {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1352,8 +1356,8 @@ function renderLobbyOverlay(): void {
           const seen = snap.codex.weapons.includes(w.id);
           return `
             <div class="codex-card ${seen ? '' : 'undiscovered'}">
-              <div style="height:56px;display:flex;align-items:center;justify-content:center;">
-                <canvas data-weapon-thumb="${w.id}" data-weapon-tier="2" data-w="94" data-h="54"></canvas>
+              <div class="codex-weapon-art">
+                <canvas class="codex-weapon-canvas" data-weapon-thumb="${w.id}" data-weapon-tier="2" data-w="84" data-h="46"></canvas>
               </div>
               <div class="codex-title" style="color:${seen ? w.color : '#64748b'}">
                 <span>${seen ? w.name : '???'}</span>

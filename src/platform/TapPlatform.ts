@@ -79,7 +79,11 @@ export class TapPlatformAdapter {
   }
 
   public isMiniGameEnv(): boolean {
-    return this.getRuntime() !== null;
+    if (this.getRuntime() !== null) return true;
+    if (typeof navigator !== 'undefined') {
+      return /TapTap|MicroMessenger|MiniGame/i.test(navigator.userAgent ?? '');
+    }
+    return false;
   }
 
   public isTouchDevice(): boolean {
