@@ -69,7 +69,7 @@ const server = http.createServer((req, res) => {
             '-codec:a',
             'libmp3lame',
             '-b:a',
-            '96k',
+            '192k',
             '-ar',
             '44100',
             '-ac',

@@ -1137,13 +1137,14 @@ export class SoundEngine {
 
     const offlineCtx = new OfflineCtor(2, totalRenderFrames, sampleRate);
     const master = offlineCtx.createGain();
-    master.gain.setValueAtTime(0.92, 0);
+    master.gain.setValueAtTime(1.0, 0);
     if (typeof offlineCtx.createDynamicsCompressor === 'function') {
+      // 与原版电脑端实时引擎完全一致的母带压限参数（温和 6:1，保留动态冲击力）
       const comp = offlineCtx.createDynamicsCompressor();
-      comp.threshold.setValueAtTime(-12, 0);
-      comp.knee.setValueAtTime(16, 0);
-      comp.ratio.setValueAtTime(8, 0);
-      comp.attack.setValueAtTime(0.003, 0);
+      comp.threshold.setValueAtTime(-14, 0);
+      comp.knee.setValueAtTime(18, 0);
+      comp.ratio.setValueAtTime(6, 0);
+      comp.attack.setValueAtTime(0.004, 0);
       comp.release.setValueAtTime(0.14, 0);
       master.connect(comp);
       comp.connect(offlineCtx.destination);
@@ -1170,7 +1171,8 @@ export class SoundEngine {
       if (aL > maxAbs) maxAbs = aL;
       if (aR > maxAbs) maxAbs = aR;
     }
-    const normScale = maxAbs > 0.88 ? 0.88 / maxAbs : 1.0;
+    // 仅在真正接近满幅时柔和限至 0.95（-0.45dB），避免无谓压低响度导致发闷
+    const normScale = maxAbs > 0.95 ? 0.95 / maxAbs : 1.0;
 
     // 标准 44-byte RIFF PCM WAV 编码（44.1kHz, 16-bit, stereo）
     const dataBytes = outFrames * 4;
@@ -1729,7 +1731,7 @@ export class SoundEngine {
     oscB.detune.setValueAtTime(9, time);
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.0, time);
+    filter.Q.setValueAtTime(2.2, time);
     filter.frequency.setValueAtTime(220, time);
     filter.frequency.exponentialRampToValueAtTime(1850, time + Math.min(0.28, dur * 0.35));
     filter.frequency.exponentialRampToValueAtTime(420, time + dur);
@@ -1981,12 +1983,12 @@ export class SoundEngine {
     lfo.stop(time + dur + 0.04);
   }
 
-  /** 平滑连续侧链压低（使用 setTargetAtTime 杜绝快速连打时的总线电平硬跳变爆音） */
+  /** 平滑连续侧链压低（使用 setTargetAtTime 杜绝快速连打跳变，同时保持紧致律动回弹） */
   private triggerSmoothSidechain(graph: BgmSynthGraph, time: number, depth: number, releaseTau: number): void {
     const sc = graph.sidechainBus.gain;
     sc.cancelScheduledValues(time);
-    sc.setTargetAtTime(Math.max(0.25, Math.min(0.95, depth)), time, 0.004);
-    sc.setTargetAtTime(1.0, time + 0.018, releaseTau);
+    sc.setTargetAtTime(Math.max(0.25, Math.min(0.95, depth)), time, 0.0025);
+    sc.setTargetAtTime(1.0, time + 0.01, releaseTau);
   }
 
   /** 和风重型太鼓战鼓（深沉木腔共鸣 + 鼓槌皮面拍击 + 平滑侧链抽吸） */
@@ -2045,7 +2047,7 @@ export class SoundEngine {
       src.stop(time + 0.068);
     }
 
-    this.triggerSmoothSidechain(graph, time, 0.58, 0.06);
+    this.triggerSmoothSidechain(graph, time, 0.56, 0.036);
   }
 
   /** 竹林鬼武者专属：和风木梆/击柝（清脆干爽的双共振木击声，带微起音防咔哒） */
@@ -2219,7 +2221,7 @@ export class SoundEngine {
     modGain.gain.exponentialRampToValueAtTime(12, time + dur);
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.6, time);
+    filter.Q.setValueAtTime(3.4, time);
     filter.frequency.setValueAtTime(1200, time);
     filter.frequency.exponentialRampToValueAtTime(150, time + dur);
 
@@ -2282,7 +2284,7 @@ export class SoundEngine {
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.2, time);
+    filter.Q.setValueAtTime(2.6, time);
     filter.frequency.setValueAtTime(cutoffPeak, time);
     filter.frequency.exponentialRampToValueAtTime(620, time + dur);
 
@@ -2350,8 +2352,8 @@ export class SoundEngine {
     overGain.gain.exponentialRampToValueAtTime(0.01, time + Math.min(0.11, dur));
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(2.4, time);
-    filter.frequency.setValueAtTime(4000, time);
+    filter.Q.setValueAtTime(3.0, time);
+    filter.frequency.setValueAtTime(4200, time);
     filter.frequency.exponentialRampToValueAtTime(680, time + dur);
 
     gain.gain.setValueAtTime(0.0001, time);
@@ -2410,7 +2412,7 @@ export class SoundEngine {
 
     bp.type = 'bandpass';
     bp.Q.setValueAtTime(1.8, time);
-    bp.frequency.setValueAtTime(Math.min(5000, freq * 3.8), time);
+    bp.frequency.setValueAtTime(Math.min(5400, freq * 3.8), time);
     bp.frequency.exponentialRampToValueAtTime(Math.max(420, freq * 1.15), time + dur);
 
     const envEnd = Math.min(dur, 0.32);
@@ -2467,8 +2469,7 @@ export class SoundEngine {
     oscB.detune.setValueAtTime(6, time);
 
     filter.type = 'lowpass';
-    // 温和收敛共振峰 Q（4.6），防止手机小扬声器共振尖峰削波刺耳
-    filter.Q.setValueAtTime(4.6, time);
+    filter.Q.setValueAtTime(7.2, time);
     filter.frequency.setValueAtTime(cutoffPeak, time);
     filter.frequency.exponentialRampToValueAtTime(340, time + dur);
 
@@ -2708,7 +2709,7 @@ export class SoundEngine {
     click.frequency.setValueAtTime(950, time);
     click.frequency.exponentialRampToValueAtTime(140, time + 0.018);
     clickGain.gain.setValueAtTime(0.0001, time);
-    clickGain.gain.linearRampToValueAtTime(peak * 0.45, time + 0.0025);
+    clickGain.gain.linearRampToValueAtTime(peak * 0.45, time + 0.0012);
     clickGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.022);
     clickGain.gain.linearRampToValueAtTime(0, time + 0.026);
     click.connect(clickGain);
@@ -2722,7 +2723,7 @@ export class SoundEngine {
     click.start(time);
     click.stop(time + 0.03);
 
-    this.triggerSmoothSidechain(graph, time, sidechainDepth, 0.052);
+    this.triggerSmoothSidechain(graph, time, sidechainDepth, 0.032);
   }
 
   private bgmSnare(ctx: BaseAudioContext, graph: BgmSynthGraph, dest: AudioNode, time: number, peak: number): void {
@@ -3019,16 +3020,16 @@ export class SoundEngine {
     this.noiseBuffer = this.createNoiseBuffer(ctx);
     this.getSaturationCurve();
 
-    // 柔和总控余量 + 砖墙安全限幅器，杜绝手机小扬声器峰值削波爆音
+    // 透明保护限幅器（阈值 -2dB，仅在 BGM + 大招 SFX 同时叠加超峰时兜底，绝不对已做完母带的静态 MP3 二次压扁！）
     const masterTrim = ctx.createGain();
-    masterTrim.gain.setValueAtTime(this.mobileAudio ? 0.84 : 0.92, ctx.currentTime);
+    masterTrim.gain.setValueAtTime(1.0, ctx.currentTime);
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.setValueAtTime(-10, ctx.currentTime);
-      limiter.knee.setValueAtTime(12, ctx.currentTime);
+      limiter.threshold.setValueAtTime(-2.5, ctx.currentTime);
+      limiter.knee.setValueAtTime(6, ctx.currentTime);
       limiter.ratio.setValueAtTime(12, ctx.currentTime);
       limiter.attack.setValueAtTime(0.002, ctx.currentTime);
-      limiter.release.setValueAtTime(0.12, ctx.currentTime);
+      limiter.release.setValueAtTime(0.1, ctx.currentTime);
       masterTrim.connect(limiter);
       limiter.connect(ctx.destination);
     } else {
