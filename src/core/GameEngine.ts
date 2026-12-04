@@ -1598,7 +1598,7 @@ export class GameEngine {
         maxRadius: radius,
         color: primaryCol,
         accentColor: '#fef08a',
-        kind: 'plasma',
+        kind: 'emp_blast',
         life: 0.45,
         maxLife: 0.45,
         rotation: 0,

@@ -124,6 +124,12 @@ export class RigRenderer {
   private reactMaglockSprite: HTMLCanvasElement | null = null;
   /** 预烘焙 96×96 怪物元素附着边缘柔晕贴图（火/冰/雷/碎甲，1 次 drawImage 零卡顿） */
   private statusGlowSprites = new Map<string, HTMLCanvasElement>();
+  /** 预烘焙 5 张英雄专属大招 320×320 / 256×256 高清底图（0 逐帧 createRadialGradient、0 setLineDash） */
+  private ultFlameWheelSprite: HTMLCanvasElement | null = null;
+  private ultThunderDomainSprite: HTMLCanvasElement | null = null;
+  private ultShadowVoidSprite: HTMLCanvasElement | null = null;
+  private ultFrostDomainSprite: HTMLCanvasElement | null = null;
+  private ultCyberOverdriveSprite: HTMLCanvasElement | null = null;
   private classicFlameVortexSprite: HTMLCanvasElement | null = null;
   private classicShotgunPelletSprite: HTMLCanvasElement | null = null;
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
@@ -579,6 +585,327 @@ export class RigRenderer {
         gctx.fill();
         this.statusGlowSprites.set(key, sc);
       }
+    }
+
+    // 2B-3. 预烘焙 5 张英雄专属奥义大招高清贴图（赤焰狐忍 / 雷霆机甲猫 / 影皇灵猫 / 霜月剑猫 / 星穹双枪兔）
+    // (1) 赤焰狐忍 · 焚天炎轮（320×320：6 道九尾狐火螺旋流焰 + 金色神社印环）
+    const ufw = document.createElement('canvas');
+    ufw.width = 320;
+    ufw.height = 320;
+    const ufwCtx = ufw.getContext('2d');
+    if (ufwCtx) {
+      ufwCtx.translate(160, 160);
+      const bg = ufwCtx.createRadialGradient(0, 0, 38, 0, 0, 152);
+      bg.addColorStop(0, 'rgba(251, 146, 60, 0)');
+      bg.addColorStop(0.58, 'rgba(234, 88, 12, 0.24)');
+      bg.addColorStop(0.84, 'rgba(251, 146, 60, 0.42)');
+      bg.addColorStop(0.95, 'rgba(244, 63, 94, 0.2)');
+      bg.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ufwCtx.fillStyle = bg;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      ufwCtx.fill();
+
+      // 6 道优雅卷曲的九尾狐火螺旋焰带
+      const segs = 20;
+      for (let k = 0; k < 6; k++) {
+        const baseA = (k / 6) * Math.PI * 2;
+        const span = 1.05;
+        ufwCtx.fillStyle = k % 2 === 0 ? 'rgba(251, 146, 60, 0.78)' : 'rgba(244, 63, 94, 0.68)';
+        ufwCtx.beginPath();
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const rad = 112 + u * 30;
+          if (i === 0) ufwCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        for (let i = segs; i >= 0; i--) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.75);
+          const rad = 112 + u * 30 - 19 * taper;
+          ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ufwCtx.closePath();
+        ufwCtx.fill();
+
+        // 炽金内焰脊线
+        ufwCtx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+        ufwCtx.lineWidth = 2.2;
+        ufwCtx.beginPath();
+        for (let i = 2; i <= segs - 2; i++) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const rad = 109 + u * 29;
+          if (i === 2) ufwCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ufwCtx.stroke();
+      }
+
+      ufwCtx.strokeStyle = 'rgba(254, 240, 138, 0.76)';
+      ufwCtx.lineWidth = 2.6;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 134, 0, Math.PI * 2);
+      ufwCtx.stroke();
+      ufwCtx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
+      ufwCtx.lineWidth = 1.8;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 96, 0, Math.PI * 2);
+      ufwCtx.stroke();
+      this.ultFlameWheelSprite = ufw;
+    }
+
+    // (2) 雷霆机甲猫 · 天雷劫域（320×320：赛博轨道雷达刻度环 + 内六角雷暴定位网 + 4 主信标菱晶）
+    const utd = document.createElement('canvas');
+    utd.width = 320;
+    utd.height = 320;
+    const utdCtx = utd.getContext('2d');
+    if (utdCtx) {
+      utdCtx.translate(160, 160);
+      const bg = utdCtx.createRadialGradient(0, 0, 14, 0, 0, 152);
+      bg.addColorStop(0, 'rgba(56, 189, 248, 0.2)');
+      bg.addColorStop(0.65, 'rgba(250, 204, 21, 0.1)');
+      bg.addColorStop(0.92, 'rgba(56, 189, 248, 0.22)');
+      bg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      utdCtx.fillStyle = bg;
+      utdCtx.beginPath();
+      utdCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      utdCtx.fill();
+
+      // 外围全息分段刻度环（预烘焙 24 段圆弧，运行期零 setLineDash 开销！）
+      utdCtx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      utdCtx.lineWidth = 3.2;
+      for (let k = 0; k < 24; k++) {
+        const a0 = (k / 24) * Math.PI * 2;
+        utdCtx.beginPath();
+        utdCtx.arc(0, 0, 144, a0, a0 + 0.17);
+        utdCtx.stroke();
+      }
+      // 内侧青蓝轨道定位圈 + 48 枚精密雷达刻度线
+      utdCtx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      utdCtx.lineWidth = 2.0;
+      utdCtx.beginPath();
+      utdCtx.arc(0, 0, 132, 0, Math.PI * 2);
+      utdCtx.stroke();
+
+      utdCtx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+      utdCtx.lineWidth = 1.5;
+      for (let k = 0; k < 36; k++) {
+        const a = (k / 36) * Math.PI * 2;
+        const inner = k % 3 === 0 ? 120 : 126;
+        utdCtx.beginPath();
+        utdCtx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        utdCtx.lineTo(Math.cos(a) * 132, Math.sin(a) * 132);
+        utdCtx.stroke();
+      }
+
+      // 内六角轨道雷暴瞄准格
+      utdCtx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+      utdCtx.lineWidth = 1.8;
+      utdCtx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        if (k === 0) utdCtx.moveTo(Math.cos(a) * 96, Math.sin(a) * 96);
+        else utdCtx.lineTo(Math.cos(a) * 96, Math.sin(a) * 96);
+      }
+      utdCtx.closePath();
+      utdCtx.stroke();
+
+      // 4 枚主方向金色信标节点
+      utdCtx.fillStyle = '#fef08a';
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        const nx = Math.cos(a) * 144;
+        const ny = Math.sin(a) * 144;
+        utdCtx.beginPath();
+        utdCtx.moveTo(nx, ny - 7);
+        utdCtx.lineTo(nx + 7, ny);
+        utdCtx.lineTo(nx, ny + 7);
+        utdCtx.lineTo(nx - 7, ny);
+        utdCtx.closePath();
+        utdCtx.fill();
+      }
+      this.ultThunderDomainSprite = utd;
+    }
+
+    // (3) 影皇灵猫 · 影界绝狱（320×320：深渊黑洞事件视界 + 紫金引力吸积盘 + 4 道向心吸入旋流）
+    const usv = document.createElement('canvas');
+    usv.width = 320;
+    usv.height = 320;
+    const usvCtx = usv.getContext('2d');
+    if (usvCtx) {
+      usvCtx.translate(160, 160);
+      const voidGrad = usvCtx.createRadialGradient(0, 0, 10, 0, 0, 152);
+      voidGrad.addColorStop(0, 'rgba(6, 2, 18, 0.96)');
+      voidGrad.addColorStop(0.22, 'rgba(24, 6, 56, 0.84)');
+      voidGrad.addColorStop(0.48, 'rgba(147, 51, 234, 0.42)');
+      voidGrad.addColorStop(0.76, 'rgba(251, 191, 36, 0.16)');
+      voidGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      usvCtx.fillStyle = voidGrad;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      usvCtx.fill();
+
+      // 4 道丝滑向心引力吸入紫金旋流
+      const spSegs = 22;
+      for (let k = 0; k < 4; k++) {
+        const baseA = (k / 4) * Math.PI * 2;
+        usvCtx.strokeStyle = k % 2 === 0 ? 'rgba(192, 132, 252, 0.84)' : 'rgba(253, 224, 71, 0.72)';
+        usvCtx.lineWidth = 3.4;
+        usvCtx.lineCap = 'round';
+        usvCtx.beginPath();
+        for (let i = 0; i <= spSegs; i++) {
+          const u = i / spSegs;
+          const a = baseA + u * 2.1;
+          const rad = 142 * (1 - u * 0.78);
+          if (i === 0) usvCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else usvCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        usvCtx.stroke();
+      }
+
+      // 外围皇冠紫金封印断环
+      usvCtx.strokeStyle = 'rgba(192, 132, 252, 0.82)';
+      usvCtx.lineWidth = 2.6;
+      for (let k = 0; k < 12; k++) {
+        const a0 = (k / 12) * Math.PI * 2;
+        usvCtx.beginPath();
+        usvCtx.arc(0, 0, 138, a0, a0 + 0.34);
+        usvCtx.stroke();
+      }
+      // 黑洞爱因斯坦光子环
+      usvCtx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
+      usvCtx.lineWidth = 3.0;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 28, 0, Math.PI * 2);
+      usvCtx.stroke();
+      usvCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      usvCtx.lineWidth = 1.4;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 25, 0, Math.PI * 2);
+      usvCtx.stroke();
+      this.ultShadowVoidSprite = usv;
+    }
+
+    // (4) 霜月剑猫 · 极寒冰域（320×320：六瓣切面霜月冰莲曼陀罗法阵 + 双银青月环）
+    const ufd = document.createElement('canvas');
+    ufd.width = 320;
+    ufd.height = 320;
+    const ufdCtx = ufd.getContext('2d');
+    if (ufdCtx) {
+      ufdCtx.translate(160, 160);
+      const mist = ufdCtx.createRadialGradient(0, 0, 12, 0, 0, 152);
+      mist.addColorStop(0, 'rgba(224, 242, 254, 0.32)');
+      mist.addColorStop(0.58, 'rgba(56, 189, 248, 0.2)');
+      mist.addColorStop(0.88, 'rgba(103, 232, 249, 0.26)');
+      mist.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ufdCtx.fillStyle = mist;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      ufdCtx.fill();
+
+      // 双层银青寒月外环
+      ufdCtx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+      ufdCtx.lineWidth = 3.2;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 144, 0, Math.PI * 2);
+      ufdCtx.stroke();
+      ufdCtx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+      ufdCtx.lineWidth = 1.6;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 132, 0, Math.PI * 2);
+      ufdCtx.stroke();
+
+      // 6 瓣切面霜月冰莲晶矛 + 内交错六角晶环
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        ufdCtx.save();
+        ufdCtx.rotate(a);
+        ufdCtx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+        ufdCtx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
+        ufdCtx.lineWidth = 1.6;
+        ufdCtx.beginPath();
+        ufdCtx.moveTo(142, 0);
+        ufdCtx.lineTo(86, -15);
+        ufdCtx.lineTo(24, 0);
+        ufdCtx.lineTo(86, 15);
+        ufdCtx.closePath();
+        ufdCtx.fill();
+        ufdCtx.stroke();
+
+        // 中脊纯白冰光
+        ufdCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ufdCtx.lineWidth = 1.8;
+        ufdCtx.beginPath();
+        ufdCtx.moveTo(30, 0);
+        ufdCtx.lineTo(136, 0);
+        ufdCtx.stroke();
+        ufdCtx.restore();
+      }
+      // 交错 6 枚副冰晶花瓣
+      ufdCtx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
+      ufdCtx.lineWidth = 1.6;
+      ufdCtx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        if (k === 0) ufdCtx.moveTo(Math.cos(a) * 102, Math.sin(a) * 102);
+        else ufdCtx.lineTo(Math.cos(a) * 102, Math.sin(a) * 102);
+      }
+      ufdCtx.closePath();
+      ufdCtx.stroke();
+      this.ultFrostDomainSprite = ufd;
+    }
+
+    // (5) 星穹双枪兔 · 星穹狂潮（256×256：青粉霓虹赛博超频仪表环 + 双加速器扫弧 + 四角锁框）
+    const uco = document.createElement('canvas');
+    uco.width = 256;
+    uco.height = 256;
+    const ucoCtx = uco.getContext('2d');
+    if (ucoCtx) {
+      ucoCtx.translate(128, 128);
+      const glow = ucoCtx.createRadialGradient(0, 0, 62, 0, 0, 120);
+      glow.addColorStop(0, 'rgba(34, 211, 238, 0)');
+      glow.addColorStop(0.58, 'rgba(34, 211, 238, 0.22)');
+      glow.addColorStop(0.82, 'rgba(244, 114, 182, 0.28)');
+      glow.addColorStop(1, 'rgba(244, 114, 182, 0)');
+      ucoCtx.fillStyle = glow;
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 120, 0, Math.PI * 2);
+      ucoCtx.fill();
+
+      // 双色赛博超频外扫弧（霓虹青 + 电音品红）
+      ucoCtx.lineWidth = 4.2;
+      ucoCtx.lineCap = 'round';
+      ucoCtx.strokeStyle = 'rgba(34, 211, 238, 0.94)';
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 106, -0.8, 0.8);
+      ucoCtx.stroke();
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 106, Math.PI - 0.8, Math.PI + 0.8);
+      ucoCtx.stroke();
+
+      ucoCtx.strokeStyle = 'rgba(244, 114, 182, 0.94)';
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 96, Math.PI * 0.5 - 0.72, Math.PI * 0.5 + 0.72);
+      ucoCtx.stroke();
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 96, -Math.PI * 0.5 - 0.72, -Math.PI * 0.5 + 0.72);
+      ucoCtx.stroke();
+
+      // 24 格超频转速刻度
+      ucoCtx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ucoCtx.lineWidth = 1.8;
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const rIn = k % 2 === 0 ? 80 : 84;
+        ucoCtx.beginPath();
+        ucoCtx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+        ucoCtx.lineTo(Math.cos(a) * 89, Math.sin(a) * 89);
+        ucoCtx.stroke();
+      }
+      this.ultCyberOverdriveSprite = uco;
     }
 
     // 2B. 现网原版（main 分支）128×128 烈焰漩涡 + 36×16 炽焰霰弹贴图（供 VisualProfile 热切换 100% 真实对比）
@@ -1115,58 +1442,100 @@ export class RigRenderer {
       ctx.globalAlpha = Math.max(0.12, fade);
 
       if (z.kind === 'thunder_storm') {
-        // 🌩️ 天雷劫域：320px 暗雷电浆领域 + 双旋转电弧环
-        const grad = ctx.createRadialGradient(0, 0, z.radius * 0.1, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-        grad.addColorStop(0.7, 'rgba(250, 204, 21, 0.09)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (isClassicVfx || !this.ultThunderDomainSprite) {
+          // 现网原版（main）：暗雷电浆领域 + 双旋转虚线电弧环
+          const grad = ctx.createRadialGradient(0, 0, z.radius * 0.1, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+          grad.addColorStop(0.7, 'rgba(250, 204, 21, 0.09)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([16, 10]);
-        ctx.save();
-        ctx.rotate(z.rotation * 0.45);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.96, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([16, 10]);
+          ctx.save();
+          ctx.rotate(z.rotation * 0.45);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.96, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
 
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 12]);
-        ctx.save();
-        ctx.rotate(-z.rotation * 0.65);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.68, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        ctx.setLineDash([]);
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 12]);
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.65);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.68, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.setLineDash([]);
+        } else {
+          // 路线 B：雷霆机甲猫 · 赛博轨道雷暴矩阵（双层对转预烘焙雷达底图 + 4 座轨道雷暴浮游塔，0 setLineDash）
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.12;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.28);
+          ctx.globalAlpha = Math.max(0.14, fade) * 0.88;
+          ctx.drawImage(this.ultThunderDomainSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.44;
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.48);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.5;
+          ctx.drawImage(this.ultThunderDomainSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 4 座环绕边界的机甲轨道引雷浮游塔
+          const pylonR = z.radius * 0.94;
+          for (let k = 0; k < 4; k++) {
+            const a = z.rotation * 0.42 + (k / 4) * Math.PI * 2;
+            const px = Math.cos(a) * pylonR;
+            const py = Math.sin(a) * pylonR;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(a + Math.PI * 0.5);
+            ctx.globalAlpha = fade * 0.95;
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(0, -10);
+            ctx.lineTo(7, 2);
+            ctx.lineTo(0, 8);
+            ctx.lineTo(-7, 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(0, -1, 3.2 + Math.sin(t * 14 + k) * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
       } else if (z.kind === 'frost_domain') {
-        // ❄️ 极寒冰域：暴风雪地面六芒冰阵 + 临近碎裂脉冲光圈
-        const almostBoom = z.life < 0.8;
-        const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
-        grad.addColorStop(0, almostBoom ? 'rgba(224, 242, 254, 0.32)' : 'rgba(56, 189, 248, 0.22)');
-        grad.addColorStop(0.75, 'rgba(56, 189, 248, 0.12)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
+        // ❄️ 霜月剑猫 · 极寒冰域：暴风雪地面六芒冰阵 + 临近碎裂脉冲光圈
+        const almostBoom = z.life < 0.85;
+        if (isClassicVfx || !this.ultFrostDomainSprite) {
+          const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
+          grad.addColorStop(0, almostBoom ? 'rgba(224, 242, 254, 0.32)' : 'rgba(56, 189, 248, 0.22)');
+          grad.addColorStop(0.75, 'rgba(56, 189, 248, 0.12)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = almostBoom ? '#ffffff' : '#67e8f9';
-        ctx.lineWidth = almostBoom ? 3.5 : 2.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.strokeStyle = almostBoom ? '#ffffff' : '#67e8f9';
+          ctx.lineWidth = almostBoom ? 3.5 : 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.stroke();
 
-        ctx.save();
-        ctx.rotate(z.rotation * 0.35);
-        if (isClassicVfx) {
-          // 现网原版（main）：6 道旋转冰晶射线
+          ctx.save();
+          ctx.rotate(z.rotation * 0.35);
           ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
           ctx.lineWidth = 2;
           for (let k = 0; k < 6; k++) {
@@ -1176,49 +1545,76 @@ export class RigRenderer {
             ctx.lineTo(Math.cos(a) * z.radius * 0.9, Math.sin(a) * z.radius * 0.9);
             ctx.stroke();
           }
+          ctx.restore();
         } else {
-          // 路线 B：旋转六瓣硬边切面冰晶矛阵
-          ctx.fillStyle = 'rgba(186, 230, 253, 0.38)';
-          ctx.strokeStyle = 'rgba(224, 242, 254, 0.85)';
-          ctx.lineWidth = 1.6;
+          // 路线 B：霜月剑猫 · 六瓣霜月冰莲曼陀罗法阵 + 6 枚环绕寒月冰瓣 + 终爆前过冷白闪渐强
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.12;
+          const boomPulse = almostBoom ? 0.85 + Math.sin(t * 24) * 0.15 : 0.84;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.24);
+          ctx.globalAlpha = Math.max(0.14, fade) * boomPulse;
+          ctx.drawImage(this.ultFrostDomainSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.32;
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.38 + Math.PI / 6);
+          ctx.globalAlpha = Math.max(0.12, fade) * (almostBoom ? 0.72 : 0.45);
+          ctx.drawImage(this.ultFrostDomainSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 6 枚沿冰域边缘飘逸旋飞的霜月冰瓣
           for (let k = 0; k < 6; k++) {
-            const a = (k / 6) * Math.PI * 2;
-            const ca = Math.cos(a), sa = Math.sin(a);
-            const px = -sa * 9, py = ca * 9;
+            const a = z.rotation * 0.55 + (k / 6) * Math.PI * 2;
+            const pr = z.radius * (0.76 + Math.sin(t * 3.2 + k) * 0.08);
+            const px = Math.cos(a) * pr;
+            const py = Math.sin(a) * pr;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(a + Math.PI * 0.5);
+            ctx.fillStyle = almostBoom ? '#ffffff' : '#a5f3fc';
+            ctx.globalAlpha = fade * 0.86;
             ctx.beginPath();
-            ctx.moveTo(ca * z.radius * 0.94, sa * z.radius * 0.94);
-            ctx.lineTo(ca * z.radius * 0.56 + px, sa * z.radius * 0.56 + py);
-            ctx.lineTo(ca * z.radius * 0.14, sa * z.radius * 0.14);
-            ctx.lineTo(ca * z.radius * 0.56 - px, sa * z.radius * 0.56 - py);
+            ctx.moveTo(11, 0);
+            ctx.quadraticCurveTo(0, -6.5, -13, 0);
+            ctx.quadraticCurveTo(0, 2.5, 11, 0);
             ctx.closePath();
             ctx.fill();
+            ctx.restore();
+          }
+
+          if (almostBoom) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.2;
+            ctx.globalAlpha = (0.5 + Math.sin(t * 28) * 0.45) * fade;
+            ctx.beginPath();
+            ctx.arc(0, 0, z.radius * (0.88 + (0.85 - z.life) * 0.14), 0, Math.PI * 2);
             ctx.stroke();
           }
         }
-        ctx.restore();
       } else if (z.kind === 'flame_vortex') {
-        // 🔥 焚天炎轮：护体旋转火环 + 4 颗绕身爆燃火球
-        const grad = ctx.createRadialGradient(0, 0, z.radius * 0.35, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(251, 146, 60, 0)');
-        grad.addColorStop(0.75, 'rgba(251, 146, 60, 0.24)');
-        grad.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (isClassicVfx || !this.ultFlameWheelSprite) {
+          // 现网原版（main）：护体旋转火环 + 4 颗圆球火弹
+          const grad = ctx.createRadialGradient(0, 0, z.radius * 0.35, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(251, 146, 60, 0)');
+          grad.addColorStop(0.75, 'rgba(251, 146, 60, 0.24)');
+          grad.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.92, 0, Math.PI * 2);
-        ctx.stroke();
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.92, 0, Math.PI * 2);
+          ctx.stroke();
 
-        for (let k = 0; k < 4; k++) {
-          const a = z.rotation * 1.6 + (k / 4) * Math.PI * 2;
-          const ox = Math.cos(a) * z.radius * 0.88;
-          const oy = Math.sin(a) * z.radius * 0.88;
-          if (isClassicVfx) {
-            // 现网原版（main）：4 颗圆球火弹
+          for (let k = 0; k < 4; k++) {
+            const a = z.rotation * 1.6 + (k / 4) * Math.PI * 2;
+            const ox = Math.cos(a) * z.radius * 0.88;
+            const oy = Math.sin(a) * z.radius * 0.88;
             ctx.fillStyle = '#fef08a';
             ctx.beginPath();
             ctx.arc(ox, oy, 11, 0, Math.PI * 2);
@@ -1226,37 +1622,71 @@ export class RigRenderer {
             ctx.strokeStyle = '#f97316';
             ctx.lineWidth = 3;
             ctx.stroke();
-          } else {
+          }
+        } else {
+          // 路线 B：赤焰狐忍 · 六尾狐火螺旋炎轮 + 5 团长尾炽金狐火灵彗
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.16;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.85);
+          ctx.globalAlpha = Math.max(0.16, fade) * 0.92;
+          ctx.drawImage(this.ultFlameWheelSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.48;
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.15);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.56;
+          ctx.drawImage(this.ultFlameWheelSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 5 团沿外环疾驰的赤焰狐火灵彗
+          for (let k = 0; k < 5; k++) {
+            const a = z.rotation * 1.55 + (k / 5) * Math.PI * 2;
+            const ox = Math.cos(a) * z.radius * 0.88;
+            const oy = Math.sin(a) * z.radius * 0.88;
             ctx.save();
             ctx.translate(ox, oy);
             ctx.rotate(a + Math.PI / 2);
-            ctx.fillStyle = '#ea580c';
+            ctx.globalAlpha = fade * 0.96;
+            ctx.fillStyle = '#f97316';
             ctx.beginPath();
-            ctx.moveTo(14, 0);
-            ctx.quadraticCurveTo(0, -11, -28, 0);
-            ctx.quadraticCurveTo(0, 11, 14, 0);
+            ctx.moveTo(16, 0);
+            ctx.quadraticCurveTo(0, -12, -34, 0);
+            ctx.quadraticCurveTo(0, 12, 16, 0);
             ctx.closePath();
             ctx.fill();
-            ctx.fillStyle = '#fef08a';
+            ctx.fillStyle = '#fde047';
             ctx.beginPath();
-            ctx.moveTo(11, 0);
-            ctx.quadraticCurveTo(1, -6.5, -16, 0);
-            ctx.quadraticCurveTo(1, 6.5, 11, 0);
+            ctx.moveTo(13, 0);
+            ctx.quadraticCurveTo(2, -7, -20, 0);
+            ctx.quadraticCurveTo(2, 7, 13, 0);
             ctx.closePath();
             ctx.fill();
             ctx.fillStyle = '#ffffff';
             ctx.beginPath();
-            ctx.arc(4, 0, 4.5, 0, Math.PI * 2);
+            ctx.arc(5, 0, 5, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
         }
       } else if (z.kind === 'bullet_storm') {
-        // 🔫 星穹狂潮：3 架悬浮无人机炮台（现网原版圆球 vs 路线 B 装甲无人机）
+        // 🔫 星穹双枪兔 · 星穹狂潮：赛博超频仪表环 + 3 架带等离子尾焰的装甲浮游炮
+        if (!isClassicVfx && this.ultCyberOverdriveSprite) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const dialSize = 166;
+          ctx.rotate(z.rotation * 1.35);
+          ctx.globalAlpha = fade * 0.86;
+          ctx.drawImage(this.ultCyberOverdriveSprite, -dialSize * 0.5, -dialSize * 0.5, dialSize, dialSize);
+          ctx.restore();
+        }
+
         for (let k = 0; k < 3; k++) {
-          const a = z.rotation * 1.4 + (k / 3) * Math.PI * 2;
-          const ox = Math.cos(a) * (isClassicVfx ? 52 : 54);
-          const oy = Math.sin(a) * (isClassicVfx ? 52 : 54);
+          const a = z.rotation * 1.45 + (k / 3) * Math.PI * 2;
+          const orbitR = isClassicVfx ? 52 : 60;
+          const ox = Math.cos(a) * orbitR;
+          const oy = Math.sin(a) * orbitR;
           if (isClassicVfx) {
             ctx.fillStyle = z.color;
             ctx.beginPath();
@@ -1266,6 +1696,18 @@ export class RigRenderer {
             ctx.lineWidth = 1.8;
             ctx.stroke();
           } else {
+            // 浮游炮青粉等离子轨道推进尾焰弧
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = k % 2 === 0 ? '#22d3ee' : '#f472b6';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = fade * 0.72;
+            ctx.beginPath();
+            ctx.arc(0, 0, orbitR, a - 0.58, a - 0.08);
+            ctx.stroke();
+            ctx.restore();
+
             ctx.save();
             ctx.translate(ox, oy);
             ctx.rotate(a + Math.PI / 2);
@@ -1273,55 +1715,102 @@ export class RigRenderer {
             ctx.strokeStyle = '#090e1a';
             ctx.lineWidth = 2;
             ctx.beginPath();
-            ctx.moveTo(12, 0);
-            ctx.lineTo(-4, -9);
-            ctx.lineTo(-9, 0);
-            ctx.lineTo(-4, 9);
+            ctx.moveTo(14, 0);
+            ctx.lineTo(-4, -10);
+            ctx.lineTo(-10, 0);
+            ctx.lineTo(-4, 10);
             ctx.closePath();
             ctx.fill();
             ctx.stroke();
-            ctx.fillStyle = z.color;
+            ctx.fillStyle = k % 2 === 0 ? '#22d3ee' : '#f472b6';
             ctx.beginPath();
-            ctx.moveTo(9, 0);
-            ctx.lineTo(-2, -5.5);
-            ctx.lineTo(-5, 0);
-            ctx.lineTo(-2, 5.5);
+            ctx.moveTo(10.5, 0);
+            ctx.lineTo(-2, -6);
+            ctx.lineTo(-5.5, 0);
+            ctx.lineTo(-2, 6);
             ctx.closePath();
             ctx.fill();
             ctx.fillStyle = '#ffffff';
             ctx.beginPath();
-            ctx.arc(2, 0, 2.6, 0, Math.PI * 2);
+            ctx.arc(3, 0, 3.0, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
           }
         }
       } else if (z.kind === 'shadow_singularity') {
-        // 🌌 影界绝狱：虚空引力黑洞奇点 + 紫金吸力旋涡
-        const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(15, 5, 36, 0.88)');
-        grad.addColorStop(0.35, 'rgba(168, 85, 247, 0.34)');
-        grad.addColorStop(0.8, 'rgba(251, 191, 36, 0.14)');
-        grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (isClassicVfx || !this.ultShadowVoidSprite) {
+          // 现网原版（main）：虚空引力黑洞奇点 + 紫金吸力旋涡
+          const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(15, 5, 36, 0.88)');
+          grad.addColorStop(0.35, 'rgba(168, 85, 247, 0.34)');
+          grad.addColorStop(0.8, 'rgba(251, 191, 36, 0.14)');
+          grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([12, 8]);
-        ctx.save();
-        ctx.rotate(-z.rotation * 1.2);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.82, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        ctx.setLineDash([]);
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([12, 8]);
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.2);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.82, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.setLineDash([]);
 
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        ctx.arc(0, 0, 12 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, 0, 12 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // 路线 B：影皇灵猫 · 深渊黑洞吸积盘 + 反向紫金封印环 + 日食事件视界核心（0 setLineDash）
+          const size = z.radius * 2.16;
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.15);
+          ctx.globalAlpha = Math.max(0.18, fade) * 0.96;
+          ctx.drawImage(this.ultShadowVoidSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const sealSize = z.radius * 2.26;
+          ctx.rotate(z.rotation * 0.45);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.42;
+          ctx.drawImage(this.ultShadowVoidSprite, -sealSize * 0.5, -sealSize * 0.5, sealSize, sealSize);
+          ctx.restore();
+
+          // 中心深渊日食奇点（纯黑核 + 金白爱因斯坦光子环 + 皇冠四芒星闪）
+          const coreR = 13 + Math.sin(t * 14 + z.id) * 2.2;
+          ctx.fillStyle = '#060212';
+          ctx.beginPath();
+          ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.rotate(t * 3.5);
+          const sr = coreR * 1.65;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = fade * 0.92;
+          ctx.beginPath();
+          ctx.moveTo(0, -sr);
+          ctx.lineTo(sr * 0.16, -sr * 0.16);
+          ctx.lineTo(sr, 0);
+          ctx.lineTo(sr * 0.16, sr * 0.16);
+          ctx.lineTo(0, sr);
+          ctx.lineTo(-sr * 0.16, sr * 0.16);
+          ctx.lineTo(-sr, 0);
+          ctx.lineTo(-sr * 0.16, -sr * 0.16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
       ctx.restore();
@@ -3572,14 +4061,47 @@ export class RigRenderer {
   }
 
   private drawAfterimages(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+    // 路线 B：星刃灵猫 / 影皇灵猫瞬步连线赛博速度残影带
+    if (!isClassicVfx && engine.afterimages.length >= 2) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 1; i < engine.afterimages.length; i++) {
+        const prev = engine.afterimages[i - 1];
+        const curr = engine.afterimages[i];
+        const dist = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+        if (dist > 95) continue;
+        const a = Math.min(prev.life / prev.maxLife, curr.life / curr.maxLife);
+        ctx.strokeStyle = curr.color;
+        ctx.lineWidth = 4.2 * a;
+        ctx.globalAlpha = a * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y - 6);
+        ctx.lineTo(curr.x, curr.y - 6);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6 * a;
+        ctx.globalAlpha = a * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y - 12);
+        ctx.lineTo(curr.x, curr.y - 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const tr of engine.afterimages) {
       const a = Math.max(0, tr.life / tr.maxLife);
       ctx.save();
       ctx.translate(tr.x, tr.y);
       ctx.scale(tr.facingX, 1);
-      ctx.globalAlpha = a * 0.36;
+      if (!isClassicVfx) {
+        ctx.globalCompositeOperation = 'lighter';
+      }
+      ctx.globalAlpha = a * (isClassicVfx ? 0.36 : 0.44);
       ctx.fillStyle = tr.color;
-      // 第一版猫侠残影轮廓（猫耳 + 头部 + 战甲 + 发光护目镜条）
+      // 猫侠全息残影轮廓（猫耳 + 头部 + 战甲 + 发光护目镜条）
       ctx.beginPath();
       ctx.arc(0, -11, 12.5, 0, Math.PI * 2);
       ctx.roundRect(-10, -3, 20, 16, 5);
@@ -3590,6 +4112,13 @@ export class RigRenderer {
       ctx.lineTo(13, -31);
       ctx.lineTo(13, -16);
       ctx.fill();
+      if (!isClassicVfx) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.globalAlpha = a * 0.52;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = a * (isClassicVfx ? 0.36 : 0.72);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(-7, -14, 17, 4.5);
       ctx.restore();
@@ -3609,8 +4138,22 @@ export class RigRenderer {
       ctx.translate(sw.x, sw.y);
       ctx.rotate(sw.rotation + p * (sw.kind === 'flame_vortex' ? 2.4 : sw.kind === 'arcane_hex' ? 1.1 : 0.4));
 
-      if (sw.kind === 'frost_star' || (sw.kind === 'react_maglock' && isClassicVfx)) {
-        // 6 瓣冰晶新星法阵
+      if (sw.kind === 'frost_star' && !isClassicVfx && this.ultFrostDomainSprite) {
+        // 路线 B：霜月剑猫冰域开启与终焉碎冰核爆（预烘焙霜月冰莲贴图 + 炽白绽放闪核，告别细棍雪花）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.18;
+        ctx.globalAlpha = Math.pow(alpha, 1.05) * 0.96;
+        ctx.drawImage(this.ultFrostDomainSprite, -size * 0.5, -size * 0.5, size, size);
+        if (p < 0.65) {
+          const echoSize = r * 1.54;
+          ctx.save();
+          ctx.rotate(-p * 1.4 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.65) * 0.72;
+          ctx.drawImage(this.ultFrostDomainSprite, -echoSize * 0.5, -echoSize * 0.5, echoSize, echoSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'frost_star' || (sw.kind === 'react_maglock' && isClassicVfx)) {
+        // 现网原版（main）：6 瓣冰晶新星法阵
         ctx.globalAlpha = alpha * 0.22;
         ctx.fillStyle = sw.color;
         ctx.beginPath();
@@ -4032,12 +4575,62 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染瞬发贯穿激光光柱（棱镜激光炮 / 次元斩 / 弹幕过载射线） */
+  /** 渲染瞬发贯穿激光光柱（棱镜激光炮 / 星刃与影皇次元裂隙斩 / 弹幕过载射线） */
   private drawBeams(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (const b of engine.beams) {
       const alpha = Math.max(0, b.life / b.maxLife);
       const w = b.width * (0.45 + 0.55 * alpha);
       this.drawLaserBeamSprite(ctx, b.x1, b.y1, b.x2, b.y2, w, b.color, b.color, b.coreColor, alpha, 1.15, 0.75);
+
+      // 路线 B：大招宽幅次元裂隙斩追加两侧空间裂纹回波 + 首尾双端四芒星闪
+      if (!isClassicVfx && b.width >= 14) {
+        const dx = b.x2 - b.x1;
+        const dy = b.y2 - b.y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const ang = Math.atan2(dy, dx);
+        const spread = w * (0.68 + (1 - alpha) * 0.55);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = Math.max(1.4, w * 0.14);
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.beginPath();
+        ctx.moveTo(b.x1 + nx * spread, b.y1 + ny * spread);
+        ctx.lineTo(b.x2 + nx * spread, b.y2 + ny * spread);
+        ctx.moveTo(b.x1 - nx * spread, b.y1 - ny * spread);
+        ctx.lineTo(b.x2 - nx * spread, b.y2 - ny * spread);
+        ctx.stroke();
+
+        // 起止双端次元十字星闪
+        const star = Math.min(30, b.width * 0.85) * alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = alpha * 0.96;
+        for (const pt of [
+          { x: b.x1, y: b.y1 },
+          { x: b.x2, y: b.y2 },
+        ]) {
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(ang + 0.4);
+          ctx.beginPath();
+          ctx.moveTo(0, -star);
+          ctx.lineTo(star * 0.18, -star * 0.18);
+          ctx.lineTo(star * 1.35, 0);
+          ctx.lineTo(star * 0.18, star * 0.18);
+          ctx.lineTo(0, star);
+          ctx.lineTo(-star * 0.18, star * 0.18);
+          ctx.lineTo(-star * 1.35, 0);
+          ctx.lineTo(-star * 0.18, -star * 0.18);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
     }
   }
 
@@ -4414,7 +5007,7 @@ export class RigRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // 4. 内侧细锐速度余波弧
+      // 4. 内侧细锐速度余波弧（大招级巨型弧斩额外追加 X 型错角余晖弧）
       ctx.strokeStyle = '#ffffff';
       ctx.lineWidth = 2 * fade;
       ctx.beginPath();
@@ -4422,6 +5015,25 @@ export class RigRenderer {
       const echoEnd = a0 + (a1 - a0) * 0.94;
       ctx.arc(0, 0, Math.max(12, rOut - thickMax * 0.95), echoStart, echoEnd);
       ctx.stroke();
+
+      if (s.radius >= 110) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.rotate(0.46);
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 5.5 * fade;
+        ctx.globalAlpha = fade * 0.65;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut * 0.88, echoStart, echoEnd);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.0 * fade;
+        ctx.globalAlpha = fade * 0.9;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut * 0.88, echoStart + 0.12, echoEnd);
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // 5. 刀锋前端四芒星闪光
       if (p < 0.62) {
