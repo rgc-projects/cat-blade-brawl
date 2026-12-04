@@ -55,8 +55,8 @@ import {
   WeaponTier,
 } from './types';
 
-export const ARENA_W = 1480;
-export const ARENA_H = 1040;
+export const ARENA_W = 1800;
+export const ARENA_H = 1380;
 export const MAX_WEAPONS = 6;
 /** 影皇灵猫场上可同时存在的虚空影阵上限（2 轮起终点双阵 = 4 座，超限按 FIFO 引爆最旧影阵终结斩） */
 export const MAX_SHADOW_SINGULARITIES = 4;

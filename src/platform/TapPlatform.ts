@@ -53,7 +53,10 @@ interface TapMiniRuntime {
   onHide?(cb: () => void): void;
   onShow?(cb: () => void): void;
   showToast?(opts: { title: string; icon?: string; duration?: number }): void;
+  vibrateShort?(opts: { type?: 'light' | 'medium' | 'heavy'; success?: () => void; fail?: () => void }): void;
 }
+
+export type HapticLevel = 'light' | 'medium' | 'heavy';
 
 export const HEALTH_GAME_NOTICE =
   '抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。';
@@ -158,6 +161,35 @@ export class TapPlatformAdapter {
         fail: () => resolve({ id: 'guest', nickname: '访客玩家', platform: 'taptap-minigame' }),
       });
     });
+  }
+
+  private lastVibrateMs = 0;
+
+  /**
+   * 移动端轻触觉震动反馈（优先调用小游戏原生 tap/wx.vibrateShort，Web 手机端降级 navigator.vibrate，桌面端静默无感）
+   * 内置 45ms 节流保护，避免高频率事件反复拉起震动马达耗电或发闷
+   */
+  public vibrate(level: HapticLevel = 'light'): void {
+    const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    if (now - this.lastVibrateMs < 45) return;
+    this.lastVibrateMs = now;
+    const rt = this.getRuntime();
+    if (rt?.vibrateShort) {
+      try {
+        rt.vibrateShort({ type: level });
+        return;
+      } catch {
+        // fallback below
+      }
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function' && this.isTouchDevice()) {
+      try {
+        const ms = level === 'heavy' ? 28 : level === 'medium' ? 16 : 9;
+        navigator.vibrate(ms);
+      } catch {
+        // ignore unsupported browser restrictions
+      }
+    }
   }
 
   public submitEndlessScore(wave: number, kills: number): void {

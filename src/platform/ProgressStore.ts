@@ -86,6 +86,7 @@ export interface ProgressSnapshot {
   showDamageNumbers: boolean;
   showPerfOverlay: boolean;
   screenShakeEnabled: boolean;
+  hapticsEnabled: boolean;
   skillHand: SkillHandMode;
   tutorialSeenCombat: boolean;
   tutorialSeenShop: boolean;
@@ -303,6 +304,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     showDamageNumbers: true,
     showPerfOverlay: false,
     screenShakeEnabled: true,
+    hapticsEnabled: true,
     skillHand: 'right',
     tutorialSeenCombat: false,
     tutorialSeenShop: false,
@@ -503,6 +505,7 @@ export class ProgressStore {
         showDamageNumbers: parsed.showDamageNumbers !== false,
         showPerfOverlay: Boolean(parsed.showPerfOverlay),
         screenShakeEnabled: parsed.screenShakeEnabled !== false,
+        hapticsEnabled: parsed.hapticsEnabled !== false,
         skillHand: parsed.skillHand === 'left' ? 'left' : 'right',
         tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
@@ -833,6 +836,15 @@ export class ProgressStore {
 
   public setScreenShakeEnabled(flag: boolean): void {
     this.data.screenShakeEnabled = flag;
+    this.save();
+  }
+
+  public getHapticsEnabled(): boolean {
+    return this.data.hapticsEnabled !== false;
+  }
+
+  public setHapticsEnabled(flag: boolean): void {
+    this.data.hapticsEnabled = flag;
     this.save();
   }
 

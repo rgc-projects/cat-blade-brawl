@@ -10,7 +10,7 @@ import {
   getWavePreviewInfo,
   getWaveSpecForRun,
 } from '@core/chapters';
-import { ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@core/GameEngine';
+import { ARENA_H, ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
 import { getTalentUpgradeCost } from '@core/meta';
@@ -611,8 +611,10 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
     expect(Math.abs(landscape.viewW / landscape.viewH - 844 / 390)).toBeLessThan(0.01);
 
     const pBounds = computeCameraBounds(portrait.viewW, portrait.viewH, 'portrait');
+    expect(ARENA_W).toBe(1800);
+    expect(ARENA_H).toBe(1380);
     expect(pBounds.minY).toBeLessThanOrEqual(-180);
-    expect(pBounds.maxY).toBeGreaterThanOrEqual(1040 - portrait.viewH + 250);
+    expect(pBounds.maxY).toBeGreaterThanOrEqual(ARENA_H - portrait.viewH + 250);
     expect(pBounds.focusOffsetY).toBeGreaterThan(0);
   });
 
@@ -2717,6 +2719,45 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       else g.AudioContext = prevAudioCtx;
       if (prevOfflineCtx === undefined) delete g.OfflineAudioContext;
       else g.OfflineAudioContext = prevOfflineCtx;
+    }
+  });
+
+  it('persists hapticsEnabled across save-code roundtrips and invokes mini-game vibrateShort', () => {
+    const makeMem = (): StorageBackend => {
+      const m = new Map<string, string>();
+      return {
+        getItem: (k) => m.get(k) ?? null,
+        setItem: (k, v) => {
+          m.set(k, v);
+        },
+      };
+    };
+    const store = new ProgressStore(makeMem());
+    expect(store.getHapticsEnabled()).toBe(true);
+    store.setHapticsEnabled(false);
+    expect(store.getHapticsEnabled()).toBe(false);
+
+    const code = store.exportSaveCode();
+    const store2 = new ProgressStore(makeMem());
+    const res = store2.importSaveCode(code);
+    expect(res.ok).toBe(true);
+    expect(store2.getHapticsEnabled()).toBe(false);
+
+    const calls: string[] = [];
+    const g = globalThis as unknown as { wx?: unknown };
+    const prevWx = g.wx;
+    g.wx = {
+      vibrateShort: (opts: { type?: string }) => {
+        calls.push(opts.type ?? 'default');
+      },
+    };
+    try {
+      const adapter = new TapPlatformAdapter();
+      adapter.vibrate('medium');
+      expect(calls).toEqual(['medium']);
+    } finally {
+      if (prevWx === undefined) delete g.wx;
+      else g.wx = prevWx;
     }
   });
 });

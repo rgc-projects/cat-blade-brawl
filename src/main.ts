@@ -6,7 +6,9 @@ import {
   ENEMY_CODEX_META,
   getWeaponSellPrice,
   ITEMS,
+  RESONANCE_RECIPES,
   SYNERGIES,
+  SYNERGY_LIST,
   TIER_META,
   WEAPON_LIST,
   WEAPONS,
@@ -29,6 +31,7 @@ import {
 import {
   AGE_RATING_CONTENT,
   AGE_RATING_TITLE,
+  HapticLevel,
   HEALTH_GAME_NOTICE,
   PRIVACY_POLICY_CONTENT,
   PRIVACY_POLICY_TITLE,
@@ -81,7 +84,17 @@ const renderer = new RigRenderer(canvas);
 const sound = new SoundEngine();
 const joystick = new TouchJoystick(stageRoot, () => engine.phase === 'combat' && !engine.paused);
 
-engine.onSound = (ev) => sound.play(ev);
+function triggerHaptic(level: HapticLevel = 'light'): void {
+  if (!progressStore.getHapticsEnabled()) return;
+  tapPlatform.vibrate(level);
+}
+
+engine.onSound = (ev) => {
+  sound.play(ev);
+  if (ev === 'ult' || ev === 'merge') triggerHaptic('medium');
+  else if (ev === 'wave_clear') triggerHaptic('heavy');
+  else if (ev === 'buy' || ev === 'hurt') triggerHaptic('light');
+};
 engine.onDiscover = (kind, id) => progressStore.recordDiscovery(kind, id);
 adManager.setHooks({
   onBeforeShow: () => sound.setAdMuted(true),
@@ -239,6 +252,8 @@ let pauseView: 'dps' | 'settings' | 'confirm_quit' = 'dps';
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
 let inspectedEnemyKind: EnemyKind | null = null;
+let inspectedWeaponId: string | null = null;
+let resonanceGuideOpen = false;
 let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
@@ -1037,6 +1052,74 @@ function resetOverlayScrollKeys(): void {
   lastOverlayModalKey = '';
 }
 
+/** 共享「属性刃相共鸣 & 武器羁绊」速查弹窗（大厅图鉴与局内星穹军械库均可一键打开） */
+function buildResonanceGuideModalHtml(): string {
+  if (!resonanceGuideOpen) return '';
+  const recipesHtml = RESONANCE_RECIPES.map((r) => {
+    const e1 = ELEMENT_META[r.elements[0]];
+    const e2 = ELEMENT_META[r.elements[1]];
+    return `
+      <div class="resonance-recipe-card" style="--res-col:${r.color}">
+        <div class="resonance-recipe-head">
+          <div class="resonance-formula">
+            <span class="elem-chip" style="color:${e1.color};background:${e1.bg};border-color:${e1.color}55">${e1.short}·${e1.label}</span>
+            <span class="formula-op">+</span>
+            <span class="elem-chip" style="color:${e2.color};background:${e2.bg};border-color:${e2.color}55">${e2.short}·${e2.label}</span>
+            <span class="formula-op">→</span>
+            <strong class="resonance-result-badge" style="color:${r.color}">${r.badge}</strong>
+          </div>
+        </div>
+        <div class="resonance-summary">${r.summary}</div>
+        <div class="resonance-detail">${r.detail}</div>
+        <div class="resonance-tip">💡 ${r.tip}</div>
+      </div>
+    `;
+  }).join('');
+
+  const synRowsHtml = SYNERGY_LIST.map(
+    (s) => `
+      <div class="resonance-syn-row">
+        <span class="resonance-syn-name" style="color:${s.color}">${getSynergyIconSvg(s.tag, 14)} ${s.name}</span>
+        <span class="resonance-syn-tiers">${s.tiers.map((t) => `${t.threshold}件：${t.summary}`).join(' · ')}</span>
+      </div>
+    `,
+  ).join('');
+
+  return `
+    <div class="modal-backdrop" id="resonance-guide-backdrop" style="z-index:54;">
+      <div class="modal-card resonance-guide-modal">
+        <div class="modal-header">
+          <div>
+            <div class="brand-title" style="font-size:19px;">⚡ 刃相共鸣与羁绊速查</div>
+            <div class="brand-code">装备不同属性武器交替命中即可触发共鸣（单怪冷却 0.55 秒）</div>
+          </div>
+          <button id="btn-close-resonance-guide" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+        </div>
+        <div class="resonance-recipe-list">${recipesHtml}</div>
+        <div class="resonance-syn-box">
+          <div class="enemy-detail-label" style="margin-bottom:4px;">五大武器羁绊阈值（2 / 4 / 6 件激活）</div>
+          <div class="resonance-syn-list">${synRowsHtml}</div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function bindResonanceGuideClose(rerender: () => void): void {
+  document.getElementById('btn-close-resonance-guide')?.addEventListener('click', () => {
+    sound.playUiClick();
+    resonanceGuideOpen = false;
+    rerender();
+  });
+  document.getElementById('resonance-guide-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      resonanceGuideOpen = false;
+      rerender();
+    }
+  });
+}
+
 // ===== 1. 全舞台英雄展示大厅 =====
 function renderLobbyOverlay(): void {
   const lobbyPageKey =
@@ -1047,15 +1130,19 @@ function renderLobbyOverlay(): void {
         : `lobby:${lobbyTab}`;
   const lobbyModalKey = legalModal
     ? `legal:${legalModal}`
-    : settingsOpen
-      ? 'settings'
-      : loadoutPickerSlot !== null
-        ? `loadout:${loadoutPickerSlot}`
-        : inspectedEnemyKind !== null
-          ? `enemy-detail:${inspectedEnemyKind}`
-          : mobileDrawer
-            ? `drawer:${mobileDrawer}`
-            : '';
+    : resonanceGuideOpen
+      ? 'resonance-guide'
+      : settingsOpen
+        ? 'settings'
+        : loadoutPickerSlot !== null
+          ? `loadout:${loadoutPickerSlot}`
+          : inspectedEnemyKind !== null
+            ? `enemy-detail:${inspectedEnemyKind}`
+            : inspectedWeaponId !== null
+              ? `weapon-detail:${inspectedWeaponId}`
+              : mobileDrawer
+                ? `drawer:${mobileDrawer}`
+                : '';
   const restoreScroll = beginOverlayRender(lobbyPageKey, lobbyModalKey);
 
   const snap = progressStore.getSnapshot();
@@ -1424,16 +1511,19 @@ function renderLobbyOverlay(): void {
     codexSubTab === 'weapons'
       ? WEAPON_LIST.map((w) => {
           const seen = snap.codex.weapons.includes(w.id);
+          const elem = w.element ? ELEMENT_META[w.element] : null;
           return `
-            <div class="codex-card ${seen ? '' : 'undiscovered'}">
+            <div class="codex-card codex-weapon-card ${seen ? '' : 'undiscovered'}" role="button" tabindex="0" data-inspect-weapon="${w.id}">
               <div class="codex-weapon-art">
                 <canvas class="codex-weapon-canvas" data-weapon-thumb="${w.id}" data-weapon-tier="2" data-w="84" data-h="46"></canvas>
+                ${elem ? `<span class="codex-weapon-elem-pill" style="color:${elem.color};background:${elem.bg};border-color:${elem.color}55">${elem.short}·${elem.label}</span>` : ''}
               </div>
-              <div class="codex-title" style="color:${seen ? w.color : '#64748b'}">
+              <div class="codex-title" style="color:${seen ? w.color : '#94a3b8'}">
                 <span>${seen ? w.name : '???'}</span>
                 <span style="font-size:10px;">伤害 ${w.baseDamage}</span>
               </div>
               <div class="codex-desc">${seen ? w.description : '在星穹军械库购买或装备后解锁收录'}</div>
+              <div class="codex-enemy-cta">${seen ? '点击查看 3/4 阶质变 ›' : '点击预览武器档案 ›'}</div>
             </div>
           `;
         }).join('')
@@ -1625,7 +1715,10 @@ function renderLobbyOverlay(): void {
                 <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
                 <button class="nav-tab ${codexSubTab === 'music' ? 'active' : ''}" type="button" data-codex-tab="music">${ICONS.music(12)} 原声 (12)</button>
               </div>
-              <span class="pill">图鉴 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
+              <div class="codex-bar-right">
+                <button id="btn-open-resonance-guide" class="btn btn-cyan codex-guide-btn" type="button">⚡ 共鸣配方</button>
+                <span class="pill">图鉴 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
+              </div>
             </div>
             ${
               codexSubTab === 'music'
@@ -1772,6 +1865,12 @@ function renderLobbyOverlay(): void {
             <span>镜头震动与重武器后坐反馈</span>
             <button id="btn-toggle-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
               ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+            </button>
+          </div>
+          <div class="setting-row">
+            <span>移动端轻触觉震动（大招/升阶/破盾）</span>
+            <button id="btn-toggle-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
+              ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
             </button>
           </div>
           <div class="setting-row">
@@ -2143,12 +2242,111 @@ function renderLobbyOverlay(): void {
         })()
       : '';
 
+  const weaponDetailModalHtml =
+    inspectedWeaponId !== null && WEAPONS[inspectedWeaponId]
+      ? (() => {
+          const w = WEAPONS[inspectedWeaponId];
+          const seen = snap.codex.weapons.includes(w.id);
+          const elem = w.element ? ELEMENT_META[w.element] : null;
+          const m = progressStore.getWeaponMastery(w.id);
+          const isMax = m.level >= WEAPON_MASTERY_MAX_LEVEL;
+          const nextTarget = isMax ? m.kills : WEAPON_MASTERY_KILL_MILESTONES[m.level];
+          const masteryPct = isMax ? 100 : Math.min(100, Math.round((m.kills / Math.max(1, nextTarget)) * 100));
+          const idx = Math.max(0, WEAPON_LIST.findIndex((item) => item.id === w.id));
+          const synTagsHtml = w.tags
+            .map((tag) => {
+              const s = SYNERGIES[tag];
+              return `<span class="enemy-habitat-pill" style="color:${s.color};border-color:${s.color}55">${getSynergyIconSvg(tag, 12)} ${s.name}</span>`;
+            })
+            .join('');
+          const styleLabel = w.style === 'slash' ? '挥砍近战' : w.style === 'thrust' ? '突刺长柄' : '远程弹道';
+          return `
+            <div class="modal-backdrop" id="weapon-detail-backdrop" style="z-index:50;">
+              <div class="modal-card enemy-detail-modal weapon-detail-modal">
+                <div class="modal-header enemy-detail-header">
+                  <div class="enemy-detail-title-group">
+                    <div class="enemy-detail-title-row">
+                      <span class="enemy-detail-name" style="color:${seen ? w.color : '#cbd5e1'}">${seen ? w.name : '未收录武器'}</span>
+                      ${elem ? `<span class="elem-chip" style="color:${elem.color};background:${elem.bg};border-color:${elem.color}55">${elem.short}·${elem.label}</span>` : ''}
+                    </div>
+                    <div class="enemy-detail-sub-row">
+                      <span class="enemy-detail-role">${styleLabel}</span>
+                      <span>售价 ${w.price} 金币</span>
+                    </div>
+                  </div>
+                  <button id="btn-close-weapon-detail" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+                </div>
+
+                <div class="enemy-detail-stage weapon-detail-stage" style="--enemy-accent:${w.color}">
+                  <canvas class="weapon-detail-stage-canvas" data-weapon-thumb="${w.id}" data-weapon-tier="4" data-w="188" data-h="106"></canvas>
+                  <span class="enemy-stage-tag">${seen ? 'TIER IV // 神阶涂装预览' : 'LOCKED // 军械库购入解锁'}</span>
+                </div>
+
+                <div class="enemy-detail-stats-grid">
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">基础伤害</span>
+                    <strong class="enemy-stat-v" style="color:#fb923c">${w.baseDamage}</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">攻击间隔</span>
+                    <strong class="enemy-stat-v" style="color:#38bdf8">${w.cooldownSec.toFixed(2)}s</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">基础暴击</span>
+                    <strong class="enemy-stat-v" style="color:#fde047">${Math.round(w.critChance * 100)}%</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">有效射程</span>
+                    <strong class="enemy-stat-v" style="color:#34d399">${w.range}</strong>
+                  </div>
+                </div>
+
+                <div class="enemy-detail-section">
+                  <div class="enemy-detail-label">所属羁绊与属性</div>
+                  <div class="enemy-habitat-row">
+                    ${synTagsHtml}
+                    <button id="btn-weapon-to-resonance" class="btn btn-ghost" type="button" style="padding:2px 8px;font-size:11px;">⚡ 查看共鸣配方</button>
+                  </div>
+                </div>
+
+                <div class="weapon-evo-grid">
+                  <div class="weapon-evo-card t3">
+                    <div class="weapon-evo-tag">★ 三阶紫色质变</div>
+                    <div class="weapon-evo-text">${w.evolutionT3 ?? '大幅强化攻击范围与暴击伤害'}</div>
+                  </div>
+                  <div class="weapon-evo-card t4">
+                    <div class="weapon-evo-tag">✦ 四阶神阶终极质变</div>
+                    <div class="weapon-evo-text">${w.evolutionT4 ?? '解锁神阶终极弹道与无尽超限锻造'}</div>
+                  </div>
+                </div>
+
+                <div class="enemy-detail-section">
+                  <div class="prog-row" style="font-size:11.5px;">
+                    <span class="enemy-detail-label" style="color:${isMax ? '#fde047' : '#cbd5e1'}">${isMax ? '★ Lv.5 传家宝已满阶（开局直接二阶）' : `熟练度 Lv.${m.level}/${WEAPON_MASTERY_MAX_LEVEL}（累计击败 ${m.kills}/${nextTarget}）`}</span>
+                    <span style="font-family:var(--font-mono);color:#67e8f9;">${masteryPct}%</span>
+                  </div>
+                  <div class="prog-track"><div class="prog-fill" style="width:${masteryPct}%"></div></div>
+                </div>
+
+                <div class="enemy-detail-lore">${seen ? w.description : '在局内星穹军械库购买或合成该武器后即可永久收录图鉴，并可在英雄出战页自由装配带出。'}</div>
+
+                <div class="enemy-detail-nav">
+                  <button id="btn-weapon-prev" class="btn btn-ghost enemy-nav-btn" type="button">‹ 上一把</button>
+                  <span class="enemy-nav-index">${idx + 1} / ${WEAPON_LIST.length}</span>
+                  <button id="btn-weapon-next" class="btn btn-ghost enemy-nav-btn" type="button">下一把 ›</button>
+                </div>
+              </div>
+            </div>
+          `;
+        })()
+      : '';
+
   overlayRoot.innerHTML = `
     <div class="screen-shell lobby-shell" style="position:relative;">
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.25</span>
+          <span class="brand-code">CYBER BLADE // V1.26</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2189,6 +2387,8 @@ function renderLobbyOverlay(): void {
       ${settingsModalHtml}
       ${loadoutModalHtml}
       ${enemyDetailModalHtml}
+      ${weaponDetailModalHtml}
+      ${buildResonanceGuideModalHtml()}
       ${legalModalHtml}
     </div>
   `;
@@ -2204,7 +2404,7 @@ function renderLobbyOverlay(): void {
     portraitTargets = [];
     enemyPortraitTargets = [];
   }
-  if (lobbyTab === 'codex' && codexSubTab === 'weapons') paintWeaponThumbs(overlayRoot);
+  if ((lobbyTab === 'codex' && codexSubTab === 'weapons') || inspectedWeaponId !== null) paintWeaponThumbs(overlayRoot);
   if (lobbyTab === 'codex' && codexSubTab === 'enemies') paintEnemyThumbs(overlayRoot);
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-open-loadout]').forEach((btn) => {
@@ -2375,6 +2575,7 @@ function renderLobbyOverlay(): void {
       sound.playUiClick();
       codexSubTab = btn.dataset.codexTab as CodexSubTab;
       inspectedEnemyKind = null;
+      inspectedWeaponId = null;
       if (codexSubTab !== 'music' && jukeboxPreview !== null) {
         jukeboxPreview = null;
         syncMusicMode();
@@ -2382,6 +2583,60 @@ function renderLobbyOverlay(): void {
       renderLobbyOverlay();
     });
   });
+
+  document.getElementById('btn-open-resonance-guide')?.addEventListener('click', () => {
+    sound.playUiClick();
+    resonanceGuideOpen = true;
+    renderLobbyOverlay();
+  });
+  bindResonanceGuideClose(() => renderLobbyOverlay());
+
+  overlayRoot.querySelectorAll<HTMLElement>('[data-inspect-weapon]').forEach((card) => {
+    const openDetail = () => {
+      sound.playUiClick();
+      inspectedWeaponId = card.dataset.inspectWeapon ?? null;
+      renderLobbyOverlay();
+    };
+    card.addEventListener('click', openDetail);
+    card.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openDetail();
+      }
+    });
+  });
+
+  document.getElementById('btn-close-weapon-detail')?.addEventListener('click', () => {
+    sound.playUiClick();
+    inspectedWeaponId = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('weapon-detail-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      inspectedWeaponId = null;
+      renderLobbyOverlay();
+    }
+  });
+
+  document.getElementById('btn-weapon-to-resonance')?.addEventListener('click', () => {
+    sound.playUiClick();
+    resonanceGuideOpen = true;
+    renderLobbyOverlay();
+  });
+
+  const stepInspectedWeapon = (delta: -1 | 1): void => {
+    if (inspectedWeaponId === null) return;
+    sound.playUiClick();
+    const curIdx = Math.max(0, WEAPON_LIST.findIndex((item) => item.id === inspectedWeaponId));
+    const nextIdx = (curIdx + delta + WEAPON_LIST.length) % WEAPON_LIST.length;
+    inspectedWeaponId = WEAPON_LIST[nextIdx].id;
+    renderLobbyOverlay();
+  };
+
+  document.getElementById('btn-weapon-prev')?.addEventListener('click', () => stepInspectedWeapon(-1));
+  document.getElementById('btn-weapon-next')?.addEventListener('click', () => stepInspectedWeapon(1));
 
   overlayRoot.querySelectorAll<HTMLElement>('[data-inspect-enemy]').forEach((card) => {
     const openDetail = () => {
@@ -2551,6 +2806,15 @@ function renderLobbyOverlay(): void {
     renderLobbyOverlay();
   });
 
+  document.getElementById('btn-toggle-haptics')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getHapticsEnabled();
+    progressStore.setHapticsEnabled(next);
+    if (next) triggerHaptic('medium');
+    showToast(next ? '已开启移动端轻触觉震动反馈' : '已关闭移动端触觉震动');
+    renderLobbyOverlay();
+  });
+
   document.getElementById('btn-toggle-skill-hand')?.addEventListener('click', () => {
     sound.playUiClick();
     const next = progressStore.getSkillHand() === 'left' ? 'right' : 'left';
@@ -2703,6 +2967,8 @@ function renderLobbyOverlay(): void {
       sound.playUiClick();
       lobbyTab = btn.dataset.lobbyTab as LobbyTab;
       inspectedEnemyKind = null;
+      inspectedWeaponId = null;
+      resonanceGuideOpen = false;
       if (lobbyTab !== 'codex' && jukeboxPreview !== null) {
         jukeboxPreview = null;
         syncMusicMode();
@@ -2863,7 +3129,13 @@ function renderLobbyOverlay(): void {
 function renderShopOverlay(): void {
   const restoreScroll = beginOverlayRender(
     `shop:w${engine.waveIndex}`,
-    shopStatsOpen ? 'shop-stats' : selectedSellUid !== null ? `sell:${selectedSellUid}` : '',
+    resonanceGuideOpen
+      ? 'resonance-guide'
+      : shopStatsOpen
+        ? 'shop-stats'
+        : selectedSellUid !== null
+          ? `sell:${selectedSellUid}`
+          : '',
   );
   const nextWaveNum = engine.waveIndex + 2;
 
@@ -3227,6 +3499,7 @@ function renderShopOverlay(): void {
 
         <div class="topbar-right">
           <span class="pill gold-pill" style="font-size:16px;padding:6px 14px;">${ICONS.coin(16)} <strong>${engine.gold}</strong></span>
+          <button id="btn-shop-resonance-guide" class="btn btn-cyan shop-guide-btn" type="button" title="查看三属性共鸣配方与五大羁绊">⚡ 共鸣</button>
           <button id="btn-open-shop-stats" class="btn btn-ghost mob-only-btn" type="button">
             属性·羁绊${activeSynCount > 0 ? ` (${activeSynCount})` : ''}
           </button>
@@ -3326,12 +3599,20 @@ function renderShopOverlay(): void {
       </div>
 
       ${statsSheetHtml}
+      ${buildResonanceGuideModalHtml()}
       ${isModalInspector ? mobSellBarHtml : ''}
     </div>
   `;
 
   restoreScroll();
   paintWeaponThumbs(overlayRoot);
+
+  document.getElementById('btn-shop-resonance-guide')?.addEventListener('click', () => {
+    sound.playUiClick();
+    resonanceGuideOpen = true;
+    renderShopOverlay();
+  });
+  bindResonanceGuideClose(() => renderShopOverlay());
 
   document.getElementById('btn-dismiss-shop-ftue')?.addEventListener('click', () => {
     sound.playUiClick();
@@ -3517,6 +3798,7 @@ function renderBlessingOverlay(): void {
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-blessing]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (engine.chooseBlessing(btn.dataset.pickBlessing!)) {
+        triggerHaptic('medium');
         persistCurrentRunCheckpoint();
         lastPhase = engine.phase;
         syncMusicMode();
@@ -3609,6 +3891,12 @@ function renderPauseOverlay(): void {
         <span>镜头震动与重武器后坐</span>
         <button id="btn-pause-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
           ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+        </button>
+      </div>
+      <div class="setting-row">
+        <span>移动端轻触觉震动</span>
+        <button id="btn-pause-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+          ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
         </button>
       </div>
       <div class="setting-row">
@@ -3829,6 +4117,14 @@ function renderPauseOverlay(): void {
       engine.camKickX = 0;
       engine.camKickY = 0;
     }
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-haptics')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = !progressStore.getHapticsEnabled();
+    progressStore.setHapticsEnabled(next);
+    if (next) triggerHaptic('medium');
     renderPauseOverlay();
   });
 
@@ -4356,6 +4652,55 @@ engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
 syncMusicMode();
 renderOverlay();
 requestAnimationFrame(loop);
+
+// ===== 赛博猫侠开机品牌加载页（顺滑预热音频 + 首触毫秒级解锁高保真 BGM） =====
+(() => {
+  const splashEl = document.getElementById('cyber-splash');
+  if (!splashEl) return;
+  const params = new URLSearchParams(window.location.search);
+  if (params.has('bakeBgm') || params.get('skipSplash') === '1') {
+    splashEl.remove();
+    return;
+  }
+  const fillEl = document.getElementById('splash-prog-fill');
+  const statusEl = document.getElementById('splash-status');
+  const ctaEl = document.getElementById('btn-splash-enter');
+
+  // 立即静默预拉取当前地图的大厅与战斗高保真 MP3 字节流
+  const activeTheme = selectedEndless ? 'endless' : selectedChapterId;
+  sound.warmUpStaticTrack(activeTheme, 'menu');
+  sound.warmUpStaticTrack(activeTheme, 'combat');
+
+  requestAnimationFrame(() => {
+    if (fillEl) fillEl.style.width = '100%';
+  });
+  window.setTimeout(() => {
+    if (statusEl) statusEl.textContent = '星穹矩阵已就绪 · 全骨骼 120FPS 引擎待命';
+    ctaEl?.classList.add('ready');
+  }, 420);
+
+  let dismissed = false;
+  const dismissSplash = (): void => {
+    if (dismissed) return;
+    dismissed = true;
+    sound.unlockAudio();
+    sound.playUiClick();
+    triggerHaptic('light');
+    syncMusicMode();
+    splashEl.classList.add('leaving');
+    window.setTimeout(() => {
+      splashEl.remove();
+    }, 240);
+  };
+
+  splashEl.addEventListener('click', dismissSplash);
+  splashEl.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') {
+      ev.preventDefault();
+      dismissSplash();
+    }
+  });
+})();
 
 if (import.meta.env.DEV) {
   const bakeTarget = new URLSearchParams(window.location.search).get('bakeBgm');

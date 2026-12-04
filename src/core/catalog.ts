@@ -36,6 +36,50 @@ export const ELEMENT_META: Record<
   thunder: { label: '磁暴', short: '雷', color: '#fde047', bg: 'rgba(250, 204, 21, 0.16)' },
 };
 
+export interface ResonanceRecipeDef {
+  id: 'plasma_burst' | 'quench_shatter' | 'mag_lock';
+  name: string;
+  badge: string;
+  elements: [ElementType, ElementType];
+  color: string;
+  summary: string;
+  detail: string;
+  tip: string;
+}
+
+export const RESONANCE_RECIPES: ResonanceRecipeDef[] = [
+  {
+    id: 'plasma_burst',
+    name: '电浆爆',
+    badge: '⚡电浆爆',
+    elements: ['fire', 'thunder'],
+    color: '#fb923c',
+    summary: '118px 电浆爆破 + 2 道高压连锁电弧',
+    detail: '对范围内妖灵造成 1.15× 炽电爆破（温和顿挫不乱炸飞），并额外弹跳 2 道电弧清剿残血。',
+    tip: '适合疾风双刃/绯月镰刀 + 磁暴电弧圈/赛博微冲，怪海清屏极爽！',
+  },
+  {
+    id: 'quench_shatter',
+    name: '淬裂',
+    badge: '🔥淬裂',
+    elements: ['fire', 'ice'],
+    color: '#fb7185',
+    summary: '1.45× 单体高额爆发 + 迸射 3 枚霜火碎刃',
+    detail: '炽刃骤冷触发淬火崩裂，瞬间引爆 1.45× 额外爆发伤害并向四周迸射 3 枚穿透碎刃。',
+    tip: '攻坚重甲精英与章节 Boss 首选，搭配散射雷铳/紫晶法杖压血线极快！',
+  },
+  {
+    id: 'mag_lock',
+    name: '磁锁',
+    badge: '❄️磁锁',
+    elements: ['ice', 'thunder'],
+    color: '#67e8f9',
+    summary: '电磁定身 + 3.5 秒全伤 +25% 破甲 + 脉冲震荡',
+    detail: '冻结麻痹目标并施加 3.5 秒碎甲易伤（承受所有伤害 +25%），同时释放 95px 脉冲震荡。',
+    tip: '克制纸伞妖灵、冲锋妖狼与高护甲巨傀，聚能激光柱 + 星钢太刀轻松常驻破甲！',
+  },
+];
+
 export const TIER_META: Record<
   WeaponTier,
   { label: string; color: string; dmgMult: number; cdMult: number; priceMult: number }

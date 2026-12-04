@@ -2039,11 +2039,73 @@ body {
 }
 
 .codex-weapon-art {
-  height: 48px;
+  position: relative;
+  width: 100%;
+  height: 52px;
+  min-height: 52px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 50%, rgba(30, 41, 59, 0.56), rgba(9, 13, 28, 0.78));
+  border: 1px solid rgba(148, 163, 184, 0.14);
   display: flex;
   align-items: center;
   justify-content: center;
   overflow: hidden;
+  margin-bottom: 2px;
+}
+
+.codex-weapon-card {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.codex-weapon-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.62);
+  background: rgba(18, 28, 56, 0.96);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
+}
+
+.codex-weapon-card:active {
+  transform: scale(0.98);
+}
+
+.codex-weapon-card.undiscovered {
+  opacity: 0.72;
+}
+
+.codex-weapon-elem-pill {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 3px;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.codex-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.codex-guide-btn {
+  padding: 5px 11px;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.shop-guide-btn {
+  padding: 6px 10px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }
 
 .codex-weapon-canvas {
@@ -6716,5 +6778,346 @@ html.has-capsule .result-card-compact {
 
   .resume-run-info {
     font-size: 11px;
+  }
+}
+
+/* ============================================================================
+   V1.26 武器详情质变卡 + 共鸣配方速查弹窗 + 赛博猫侠开机品牌页
+   ============================================================================ */
+.elem-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  line-height: 1.3;
+}
+
+.weapon-detail-stage {
+  height: 118px;
+}
+
+.weapon-detail-stage-canvas {
+  width: 188px;
+  height: 106px;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.weapon-evo-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.weapon-evo-card {
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.weapon-evo-card.t3 {
+  background: rgba(88, 28, 135, 0.28);
+  border: 1px solid rgba(192, 132, 252, 0.42);
+}
+
+.weapon-evo-card.t4 {
+  background: rgba(120, 53, 15, 0.28);
+  border: 1px solid rgba(251, 191, 36, 0.46);
+}
+
+.weapon-evo-tag {
+  font-size: 10.5px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.weapon-evo-card.t3 .weapon-evo-tag {
+  color: #d8b4fe;
+}
+
+.weapon-evo-card.t4 .weapon-evo-tag {
+  color: #fde047;
+}
+
+.weapon-evo-text {
+  font-size: 12px;
+  line-height: 1.42;
+  color: #f1f5f9;
+  font-weight: 700;
+}
+
+.resonance-guide-modal {
+  width: min(480px, 94vw);
+  max-height: calc(100vh - var(--mini-top-band) - 24px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.resonance-recipe-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.resonance-recipe-card {
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid color-mix(in srgb, var(--res-col, #38bdf8) 42%, rgba(148, 163, 184, 0.2));
+  border-radius: 7px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.resonance-formula {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.formula-op {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 900;
+  color: #64748b;
+}
+
+.resonance-result-badge {
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.03em;
+}
+
+.resonance-summary {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #f8fafc;
+}
+
+.resonance-detail {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+}
+
+.resonance-tip {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #7dd3fc;
+}
+
+.resonance-syn-box {
+  background: rgba(9, 13, 28, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 7px;
+  padding: 9px 11px;
+}
+
+.resonance-syn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.resonance-syn-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: 5px;
+  border-bottom: 1px dashed rgba(148, 163, 184, 0.12);
+}
+
+.resonance-syn-row:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.resonance-syn-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.resonance-syn-tiers {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #94a3b8;
+}
+
+/* 赛博猫侠开机品牌加载页 */
+.cyber-splash {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: calc(var(--mini-top-band) + 28px) 22px max(18px, calc(var(--safe-bottom) + 14px));
+  background:
+    radial-gradient(circle at 50% 38%, rgba(56, 189, 248, 0.2), rgba(15, 23, 42, 0.92) 55%),
+    linear-gradient(180deg, #060914 0%, #0b1227 55%, #070b18 100%);
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+
+.cyber-splash.leaving {
+  opacity: 0;
+  transform: scale(1.03);
+  pointer-events: none;
+}
+
+.splash-inner {
+  margin: auto 0;
+  width: min(360px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 10px;
+}
+
+.splash-crest {
+  filter: drop-shadow(0 0 22px rgba(56, 189, 248, 0.55));
+  animation: splashFloat 2.8s ease-in-out infinite;
+}
+
+@keyframes splashFloat {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-6px);
+  }
+}
+
+.splash-kicker {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #67e8f9;
+  opacity: 0.9;
+}
+
+.splash-title {
+  margin: 0;
+  font-size: 38px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  background: linear-gradient(92deg, #67e8f9 0%, #f8fafc 46%, #fb7185 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  text-shadow: 0 6px 26px rgba(56, 189, 248, 0.24);
+}
+
+.splash-tagline {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  letter-spacing: 0.04em;
+}
+
+.splash-prog-wrap {
+  width: 100%;
+  max-width: 268px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.splash-prog-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.92);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  overflow: hidden;
+}
+
+.splash-prog-fill {
+  width: 14%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #67e8f9, #f43f5e);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.splash-status {
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.splash-cta-btn {
+  margin-top: 10px;
+  padding: 12px 30px;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.92), rgba(244, 63, 94, 0.88));
+  border: 1px solid rgba(103, 232, 249, 0.72);
+  clip-path: var(--cut-sm);
+  box-shadow: 0 0 24px rgba(56, 189, 248, 0.36);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.splash-cta-btn.ready {
+  animation: splashPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes splashPulse {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: 0 0 22px rgba(56, 189, 248, 0.38);
+  }
+  50% {
+    transform: scale(1.035);
+    box-shadow: 0 0 32px rgba(244, 63, 94, 0.52);
+  }
+}
+
+.splash-audio-note {
+  font-size: 11px;
+  color: #67e8f9;
+  opacity: 0.85;
+}
+
+.splash-health-notice {
+  max-width: 420px;
+  text-align: center;
+  font-size: 10px;
+  line-height: 1.5;
+  color: rgba(148, 163, 184, 0.62);
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .codex-bar-right {
+    justify-content: space-between;
+  }
+
+  .weapon-evo-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .splash-title {
+    font-size: 32px;
   }
 }
