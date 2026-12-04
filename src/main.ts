@@ -25,7 +25,7 @@ import {
   tapPlatform,
 } from '@platform/TapPlatform';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
-import { BgmMode, BgmTheme, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
+import { BgmMode, BgmTheme, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
 import { getChapterEmblemSvg, getSkillIconSvg, getSynergyIconSvg, getTalentIconSvg, ICONS } from '@render/UiIcons';
 
@@ -298,6 +298,9 @@ function syncMusicMode(): void {
     }
   } else {
     sound.setMusicMode('menu');
+    // 预拉取当前地图的大厅与战斗静态 MP3 字节流，首触毫秒级出声、开战 0ms 秒切
+    sound.warmUpStaticTrack(activeTheme, 'menu');
+    sound.warmUpStaticTrack(activeTheme, 'combat');
   }
 }
 
@@ -4028,3 +4031,24 @@ engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
 syncMusicMode();
 renderOverlay();
 requestAnimationFrame(loop);
+
+if (import.meta.env.DEV) {
+  const bakeTarget = new URLSearchParams(window.location.search).get('bakeBgm');
+  if (bakeTarget) {
+    void (async () => {
+      const tracks = listAllBgmTrackSpecs();
+      for (const t of tracks) {
+        const { wav, loopDur, paddedDur } = await sound.renderPaddedLoopWav(t.theme, t.mode, t.bossPhase, 44100);
+        await fetch(
+          `${bakeTarget}/upload?file=${encodeURIComponent(t.fileName)}&loopDur=${loopDur.toFixed(6)}&paddedDur=${paddedDur.toFixed(6)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/octet-stream' },
+            body: wav,
+          },
+        );
+      }
+      await fetch(`${bakeTarget}/done`, { method: 'POST' });
+    })();
+  }
+}

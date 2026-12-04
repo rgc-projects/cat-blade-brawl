@@ -31,7 +31,7 @@ import {
   HIGH_QUALITY_MAX_PIXELS,
   RigRenderer,
 } from '@render/RigRenderer';
-import { MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
+import { BGM_MP3_PAD_SEC, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
   it('solves 2-bone IK preserving exact bone segment lengths', () => {
@@ -2633,6 +2633,71 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       expect(fallbackSfx.getBgmPlaybackEngine()).toBe('realtime');
       fallbackSfx.toggleMute();
       expect(fallbackSfx.getBgmPlaybackEngine()).toBe('idle');
+
+      // 校验大厂级静态 MP3 模式：fetch + decodeAudioData 命中 static-mp3 引擎、0.25s 周期不变循环点、自动预测预载相邻曲目
+      const specs = listAllBgmTrackSpecs();
+      expect(specs).toHaveLength(20);
+      expect(BGM_MP3_PAD_SEC).toBeCloseTo(0.25, 3);
+
+      const gWin = globalThis as unknown as {
+        window?: { location: { href: string } };
+        fetch?: (url: string) => Promise<{ ok: boolean; headers: { get: (k: string) => string }; arrayBuffer: () => Promise<ArrayBuffer> }>;
+      };
+      const prevWin = gWin.window;
+      const prevFetch = gWin.fetch;
+      const fetchedUrls: string[] = [];
+      const startedStaticLoops: Array<{ loopStart: number; loopEnd: number }> = [];
+
+      class MockStaticAudioCtx extends MockBaseCtx {
+        public decodeAudioData(_buf: ArrayBuffer, okCb?: (b: ReturnType<typeof makeBuffer>) => void) {
+          // 返回 10.5s 含首尾 0.25s 缓冲窗的模拟解码音频
+          const decoded = makeBuffer(2, Math.round(10.5 * 44100), 44100);
+          okCb?.(decoded);
+          return Promise.resolve(decoded);
+        }
+        public override createBufferSource() {
+          const base = super.createBufferSource();
+          const origStart = base.start;
+          base.start = () => {
+            origStart();
+            if (base.loop) {
+              startedStaticLoops.push({ loopStart: base.loopStart, loopEnd: base.loopEnd });
+            }
+          };
+          return base;
+        }
+      }
+
+      try {
+        g.AudioContext = MockStaticAudioCtx;
+        gWin.window = { location: { href: 'https://cat-blade-brawl.gcrdev.top/' } };
+        gWin.fetch = async (url: string) => {
+          fetchedUrls.push(url);
+          return {
+            ok: true,
+            headers: { get: () => 'audio/mpeg' },
+            arrayBuffer: async () => new ArrayBuffer(4096),
+          };
+        };
+        const mp3Sfx = new SoundEngine();
+        mp3Sfx.previewTrack('bamboo', 'menu');
+        await new Promise((r) => setTimeout(r, 20));
+
+        expect(mp3Sfx.getBgmPlaybackEngine()).toBe('static-mp3');
+        expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/bamboo_menu_p1.mp3'))).toBe(true);
+        // 大厅播放后自动静默预载当前地图战斗曲
+        expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/bamboo_combat_p1.mp3'))).toBe(true);
+        expect(startedStaticLoops).toHaveLength(1);
+        expect(startedStaticLoops[0].loopStart).toBeCloseTo(BGM_MP3_PAD_SEC, 3);
+        expect(startedStaticLoops[0].loopEnd).toBeCloseTo(BGM_MP3_PAD_SEC + 10.0, 2);
+        mp3Sfx.toggleMute();
+        expect(mp3Sfx.getBgmPlaybackEngine()).toBe('idle');
+      } finally {
+        if (prevWin === undefined) delete gWin.window;
+        else gWin.window = prevWin;
+        if (prevFetch === undefined) delete gWin.fetch;
+        else gWin.fetch = prevFetch;
+      }
     } finally {
       if (prevAudioCtx === undefined) delete g.AudioContext;
       else g.AudioContext = prevAudioCtx;
