@@ -284,33 +284,77 @@ export function drawHdWeaponInHand(
     drawWeaponFxFront(ctx, fxParams);
   }
 
-  // 突刺类武器（雷霆长枪 / 磁暴电弧圈）在突刺爆发帧追加 2K 硬边破风枪尖锥光与音爆环
+  // 突刺类武器（雷霆长枪等）在突刺爆发帧追加 2K 硬边音爆破风枪尖锥光 + 双重压缩音爆环 + 破风速度线
   if (isStrike && spec.thrustFlareColor) {
+    const tier = fxCtx?.tier ?? 1;
+    const isSpear = defId === 'spear';
+    const coneBoost = isSpear ? 1 + (tier - 1) * 0.14 : 1;
     const tipX = dw * (1 - spec.pivotU) + 2;
-    ctx.globalAlpha = 0.92;
+    const tipReach = 38 * coneBoost;
+    const halfW = 12 * coneBoost;
+
+    ctx.save();
+    // 1. 外层深色对比边 + 雷霆金/主色高速音爆锥
+    ctx.globalAlpha = 0.94;
     ctx.fillStyle = spec.thrustFlareColor;
     ctx.beginPath();
-    ctx.moveTo(tipX + 34, 0);
-    ctx.lineTo(tipX - 8, -11);
+    ctx.moveTo(tipX + tipReach, 0);
+    ctx.lineTo(tipX - 10, -halfW);
     ctx.lineTo(tipX - 2, 0);
-    ctx.lineTo(tipX - 8, 11);
+    ctx.lineTo(tipX - 10, halfW);
     ctx.closePath();
     ctx.fill();
 
+    // 2. 纯白炽热贯通枪芯 + 加法高亮
+    ctx.globalCompositeOperation = 'lighter';
     ctx.fillStyle = '#ffffff';
+    ctx.globalAlpha = 0.96;
     ctx.beginPath();
-    ctx.moveTo(tipX + 28, 0);
-    ctx.lineTo(tipX - 2, -4.5);
+    ctx.moveTo(tipX + tipReach * 0.88, 0);
+    ctx.lineTo(tipX - 3, -halfW * 0.4);
     ctx.lineTo(tipX + 2, 0);
-    ctx.lineTo(tipX - 2, 4.5);
+    ctx.lineTo(tipX - 3, halfW * 0.4);
     ctx.closePath();
     ctx.fill();
 
+    // 3. 双重倾斜音爆压缩环（前窄急促 + 后宽扩张，哈迪斯长枪突刺手感）
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.3;
+    ctx.globalAlpha = 0.95;
     ctx.beginPath();
-    ctx.ellipse(tipX + 2, 0, 4.5, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(tipX + 5, 0, 4.2, 13.5 * coneBoost, 0, 0, Math.PI * 2);
     ctx.stroke();
+
+    ctx.strokeStyle = tier >= 4 ? '#fde047' : spec.thrustFlareColor;
+    ctx.lineWidth = 1.9;
+    ctx.globalAlpha = 0.78;
+    ctx.beginPath();
+    ctx.ellipse(tipX - 8, 0, 5.8, 17.5 * coneBoost, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // 4. 两侧锋利线性破风速针（高阶追加金白电流穿刺纹）
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.globalAlpha = 0.88;
+    ctx.beginPath();
+    ctx.moveTo(tipX - 14, -halfW * 0.78);
+    ctx.lineTo(tipX + tipReach * 0.68, -halfW * 0.24);
+    ctx.moveTo(tipX - 14, halfW * 0.78);
+    ctx.lineTo(tipX + tipReach * 0.68, halfW * 0.24);
+    ctx.stroke();
+
+    if (isSpear && tier >= 3) {
+      ctx.strokeStyle = tier >= 4 ? '#fef08a' : '#7dd3fc';
+      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(tipX - 18, 0);
+      ctx.lineTo(tipX - 4, -5);
+      ctx.lineTo(tipX + 10, 4);
+      ctx.lineTo(tipX + tipReach * 0.92, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   ctx.restore();
