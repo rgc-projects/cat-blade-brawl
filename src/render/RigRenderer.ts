@@ -9,6 +9,7 @@ import {
   onHdWeaponSpriteReady,
   preloadHdWeaponSprites,
 } from './weaponSprites';
+import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
@@ -1247,98 +1248,124 @@ export class RigRenderer {
   private drawEquippedWeapon(ctx: CanvasRenderingContext2D, w: EquippedWeapon, skin: HeroSkinDef): void {
     const def = WEAPONS[w.defId];
     const tierColor = TIER_META[w.tier].color;
+    const profile = getVisualProfile();
+    const isClassicVfx = profile.vfxPack === 'classic_v1';
 
-    // 1. 路线 B：三层硬边动态刀光扇形残影（angleHistory Tapered Smear + 刀尖星芒）
+    // 1. 挥砍动态刀光扇形残影（支持 VisualProfile 热切：初版单层弧 vs 路线 B 三层硬边 + 刀尖星芒）
     if (def.style === 'slash' && w.angleHistory.length > 1) {
       const n = w.angleHistory.length;
-      const outerR = def.visualLength + 20;
+      const outerR = def.visualLength + (isClassicVfx ? 16 : 20);
       const midR = def.visualLength + 12;
       const innerR = 14;
       ctx.save();
 
-      // 深色硬边轮廓外切层
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const a = w.angleHistory[i];
-        const k = i / (n - 1);
-        const r = outerR - (1 - k) * 7;
-        const x = w.mountX + Math.cos(a) * r;
-        const y = w.mountY + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = n - 1; i >= 0; i--) {
-        const a = w.angleHistory[i];
-        const k = i / (n - 1);
-        const r = innerR + (1 - k) * (outerR - innerR) * 0.65;
-        ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
-      }
-      ctx.closePath();
-      ctx.fillStyle = def.color;
-      ctx.globalAlpha = 0.44;
-      ctx.fill();
-
-      // 内层高亮主刃带
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const a = w.angleHistory[i];
-        const k = i / (n - 1);
-        const r = outerR - (1 - k) * 5;
-        const x = w.mountX + Math.cos(a) * r;
-        const y = w.mountY + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = n - 1; i >= 0; i--) {
-        const a = w.angleHistory[i];
-        const k = i / (n - 1);
-        const r = midR - k * 8;
-        ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
-      }
-      ctx.closePath();
-      ctx.fillStyle = def.accentColor;
-      ctx.globalAlpha = 0.68;
-      ctx.fill();
-
-      // 外缘纯白锋利弧线
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const a = w.angleHistory[i];
-        const k = i / (n - 1);
-        const r = outerR - (1 - k) * 5;
-        const x = w.mountX + Math.cos(a) * r;
-        const y = w.mountY + Math.sin(a) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.8;
-      ctx.globalAlpha = 0.96;
-      ctx.stroke();
-
-      // 挥砍瞬间刀尖 4 芒星闪
-      if (w.animState === 'strike') {
-        const tipA = w.angleHistory[n - 1];
-        const tipX = w.mountX + Math.cos(tipA) * outerR;
-        const tipY = w.mountY + Math.sin(tipA) * outerR;
-        const s = 12;
-        ctx.translate(tipX, tipY);
-        ctx.rotate(tipA + 0.35);
-        ctx.fillStyle = '#ffffff';
-        ctx.globalAlpha = 0.95;
+      if (isClassicVfx) {
         ctx.beginPath();
-        ctx.moveTo(0, -s);
-        ctx.lineTo(s * 0.2, -s * 0.2);
-        ctx.lineTo(s * 1.1, 0);
-        ctx.lineTo(s * 0.2, s * 0.2);
-        ctx.lineTo(0, s);
-        ctx.lineTo(-s * 0.2, s * 0.2);
-        ctx.lineTo(-s * 1.1, 0);
-        ctx.lineTo(-s * 0.2, -s * 0.2);
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const x = w.mountX + Math.cos(a) * outerR;
+          const y = w.mountY + Math.sin(a) * outerR;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          ctx.lineTo(w.mountX + Math.cos(a) * innerR, w.mountY + Math.sin(a) * innerR);
+        }
         ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.34;
         ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.globalAlpha = 0.85;
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // 深色硬边轮廓外切层
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 7;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = innerR + (1 - k) * (outerR - innerR) * 0.65;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.44;
+        ctx.fill();
+
+        // 内层高亮主刃带
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 5;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = midR - k * 8;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.accentColor;
+        ctx.globalAlpha = 0.68;
+        ctx.fill();
+
+        // 外缘纯白锋利弧线
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 5;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.8;
+        ctx.globalAlpha = 0.96;
+        ctx.stroke();
+
+        // 挥砍瞬间刀尖 4 芒星闪
+        if (w.animState === 'strike') {
+          const tipA = w.angleHistory[n - 1];
+          const tipX = w.mountX + Math.cos(tipA) * outerR;
+          const tipY = w.mountY + Math.sin(tipA) * outerR;
+          const s = 12;
+          ctx.translate(tipX, tipY);
+          ctx.rotate(tipA + 0.35);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = 0.95;
+          ctx.beginPath();
+          ctx.moveTo(0, -s);
+          ctx.lineTo(s * 0.2, -s * 0.2);
+          ctx.lineTo(s * 1.1, 0);
+          ctx.lineTo(s * 0.2, s * 0.2);
+          ctx.lineTo(0, s);
+          ctx.lineTo(-s * 0.2, s * 0.2);
+          ctx.lineTo(-s * 1.1, 0);
+          ctx.lineTo(-s * 0.2, -s * 0.2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
     }
 
     // 2. 武器本体位置（叠加突刺前冲或弹簧后坐力位移）
@@ -1351,8 +1378,10 @@ export class RigRenderer {
     ctx.rotate(w.renderAngle);
     ctx.scale(1, flipY);
 
-    // 优先绘制路线 B 高清赛博武侠 PNG 贴图；其余武器无缝回退至精致矢量几何
-    const drewHdSprite = drawHdWeaponInHand(ctx, w.defId, tierColor, w.animState === 'strike');
+    // 按当前 weaponPack 插件决定渲染高清 PNG 还是初版矢量几何
+    const drewHdSprite =
+      profile.weaponPack === 'route_b_hd' &&
+      drawHdWeaponInHand(ctx, w.defId, tierColor, w.animState === 'strike');
     if (!drewHdSprite) {
       drawWeaponGeometry(ctx, w.defId, tierColor, def.color, def.accentColor, def.visualLength, w.animState === 'strike');
     }
@@ -1371,38 +1400,51 @@ export class RigRenderer {
     ctx.arc(-1.5, 0, 4.2, Math.PI * 0.65, Math.PI * 1.35);
     ctx.stroke();
 
-    // 路线 B：锯齿硬边番剧级枪口爆发闪光（Muzzle Flash Cone）
+    // 枪口闪光（支持初版十字星 vs 路线 B 锯齿硬边爆发火焰扇）
     if (w.muzzleFlashTimer > 0) {
       const mf = w.muzzleFlashTimer / 0.085;
-      const mx = def.visualLength + 6;
-      const coneLen = (w.defId === 'shotgun' ? 36 : 24) * (0.55 + mf * 0.55);
-      const coneHalf = (w.defId === 'shotgun' ? 16 : 10) * mf;
-      ctx.globalAlpha = mf;
-      // 外层锯齿火焰扇
-      ctx.fillStyle = def.color;
-      ctx.beginPath();
-      ctx.moveTo(mx - 2, 0);
-      ctx.lineTo(mx + coneLen * 0.72, -coneHalf);
-      ctx.lineTo(mx + coneLen * 0.52, -coneHalf * 0.34);
-      ctx.lineTo(mx + coneLen, 0);
-      ctx.lineTo(mx + coneLen * 0.52, coneHalf * 0.34);
-      ctx.lineTo(mx + coneLen * 0.72, coneHalf);
-      ctx.closePath();
-      ctx.fill();
-      // 内层亮芯舌焰
-      ctx.fillStyle = def.accentColor;
-      ctx.beginPath();
-      ctx.moveTo(mx - 1, 0);
-      ctx.lineTo(mx + coneLen * 0.62, -coneHalf * 0.45);
-      ctx.lineTo(mx + coneLen * 0.78, 0);
-      ctx.lineTo(mx + coneLen * 0.62, coneHalf * 0.45);
-      ctx.closePath();
-      ctx.fill();
-      // 纯白炽热核
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(mx + 2, 0, 5.5 * mf, 0, Math.PI * 2);
-      ctx.fill();
+      if (isClassicVfx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = mf;
+        ctx.beginPath();
+        ctx.arc(def.visualLength + 5, 0, 8 * mf, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = def.accentColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(def.visualLength + 5, -13 * mf);
+        ctx.lineTo(def.visualLength + 5, 13 * mf);
+        ctx.moveTo(def.visualLength - 3, 0);
+        ctx.lineTo(def.visualLength + 18 * mf, 0);
+        ctx.stroke();
+      } else {
+        const mx = def.visualLength + 6;
+        const coneLen = (w.defId === 'shotgun' ? 36 : 24) * (0.55 + mf * 0.55);
+        const coneHalf = (w.defId === 'shotgun' ? 16 : 10) * mf;
+        ctx.globalAlpha = mf;
+        ctx.fillStyle = def.color;
+        ctx.beginPath();
+        ctx.moveTo(mx - 2, 0);
+        ctx.lineTo(mx + coneLen * 0.72, -coneHalf);
+        ctx.lineTo(mx + coneLen * 0.52, -coneHalf * 0.34);
+        ctx.lineTo(mx + coneLen, 0);
+        ctx.lineTo(mx + coneLen * 0.52, coneHalf * 0.34);
+        ctx.lineTo(mx + coneLen * 0.72, coneHalf);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = def.accentColor;
+        ctx.beginPath();
+        ctx.moveTo(mx - 1, 0);
+        ctx.lineTo(mx + coneLen * 0.62, -coneHalf * 0.45);
+        ctx.lineTo(mx + coneLen * 0.78, 0);
+        ctx.lineTo(mx + coneLen * 0.62, coneHalf * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(mx + 2, 0, 5.5 * mf, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
 
     ctx.restore();
@@ -2618,7 +2660,9 @@ export class RigRenderer {
 
   /** 渲染大招与特色武器冲击波/法阵/冰星/火龙卷/血月环 */
   private drawShockwaves(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const customVfx = getActiveCustomVfxRenderer();
     for (const sw of engine.shockwaves) {
+      if (customVfx?.drawShockwave?.(ctx, sw)) continue;
       const p = 1 - sw.life / sw.maxLife;
       const alpha = Math.max(0, 1 - p);
       const r = Math.max(10, sw.maxRadius * (0.22 + 0.78 * (1 - Math.pow(1 - p, 2.2))));
@@ -2966,8 +3010,34 @@ export class RigRenderer {
   }
 
   private drawSlashBursts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const profile = getVisualProfile();
+    const customVfx = getActiveCustomVfxRenderer();
     const steps = 16;
     for (const s of engine.slashBursts) {
+      if (customVfx?.drawSlashBurst?.(ctx, s)) continue;
+
+      if (profile.vfxPack === 'classic_v1') {
+        const p = 1 - s.life / s.maxLife;
+        const a = 1 - p;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.angle + p * 0.25);
+        ctx.globalAlpha = a;
+        const rOut = s.radius * (0.8 + p * 0.25);
+        const rIn = Math.max(12, rOut - 24 * (1 - p * 0.5));
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut, -s.spread / 2, s.spread / 2);
+        ctx.arc(0, 0, rIn, s.spread / 2, -s.spread / 2, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
       const p = 1 - s.life / s.maxLife;
       const fade = Math.max(0, 1 - p * p);
       // 路线 B：2K 硬边尖尾番剧弯月刀光（两头锋利收尖 + 深色外切边 + 纯白刃核 + 内弧速度线 + 刀尖星芒）
@@ -3175,8 +3245,30 @@ export class RigRenderer {
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const profile = getVisualProfile();
+    const customVfx = getActiveCustomVfxRenderer();
+    const isClassicVfx = profile.vfxPack === 'classic_v1';
     for (const p of engine.projectiles) {
+      if (customVfx?.drawProjectile?.(ctx, p, t)) continue;
       ctx.save();
+      if (isClassicVfx && !p.fromEnemy) {
+        // 初版 V1 经典圆头弹道（供 VisualProfile 热切换直观看差距）
+        ctx.strokeStyle = p.color;
+        ctx.globalAlpha = 0.72;
+        ctx.lineWidth = p.sourceWeaponDefId === 'shotgun' ? 8 : Math.max(4, p.radius * 1.25);
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(p.x, p.y);
+        ctx.lineTo(p.x - p.vx * 0.042, p.y - p.vy * 0.042);
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, Math.max(3.5, p.radius * 0.85), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        continue;
+      }
       if (p.shape === 'wave') {
         // 路线 B：6 剑刃羁绊 2K 硬边尖尾弯月星刃剑气
         ctx.translate(p.x, p.y);
@@ -3433,13 +3525,17 @@ export class RigRenderer {
     const maxX = this.camX + this.viewW + 40;
     const minY = this.camY - 40;
     const maxY = this.camY + this.viewH + 40;
+    const vfxPack = getVisualProfile().vfxPack;
     for (const pt of engine.particles) {
       if (pt.shape !== 'spark' && pt.shape !== 'circle') continue;
       if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
       const lifeRatio = Math.max(0, pt.life / pt.maxLife);
       ctx.globalAlpha = lifeRatio;
       ctx.fillStyle = pt.color;
-      if (pt.shape === 'spark') {
+      if (pt.shape === 'spark' && vfxPack === 'pixelfx_dev') {
+        const s = Math.max(3, Math.round(pt.size * 1.6));
+        ctx.fillRect(Math.round(pt.x - s * 0.5), Math.round(pt.y - s * 0.5), s, s);
+      } else if (pt.shape === 'spark' && vfxPack !== 'classic_v1') {
         // 路线 B：沿速度方向拉伸的 2K 硬边菱形碎芒（零 save/restore 开销，告别普通小圆点）
         const speed = Math.hypot(pt.vx, pt.vy);
         const dx = speed > 1 ? pt.vx / speed : 1;
@@ -4402,12 +4498,15 @@ export function renderWeaponThumb(
   ctx.arc(0, 0, Math.min(width, height) * 0.56, 0, Math.PI * 2);
   ctx.fill();
 
-  // 优先绘制路线 B 高清赛博武器 PNG 贴图（解码完成后自动重绘当前缩略图）
-  if (!drawHdWeaponInThumb(ctx, defId, width, height)) {
-    onHdWeaponSpriteReady(defId, () => {
-      renderWeaponThumb(ctx, width, height, defId, tier);
-    });
-    // 斜 32° 展陈角度，按武器长度自动居中缩放（回退矢量）
+  // 按当前 weaponPack 决定绘制高清赛博武器 PNG 还是初版矢量几何
+  const useHdThumb = getVisualProfile().weaponPack === 'route_b_hd';
+  if (!useHdThumb || !drawHdWeaponInThumb(ctx, defId, width, height)) {
+    if (useHdThumb) {
+      onHdWeaponSpriteReady(defId, () => {
+        renderWeaponThumb(ctx, width, height, defId, tier);
+      });
+    }
+    // 斜 32° 展陈角度，按武器长度自动居中缩放（初版或加载中回退）
     const scale = Math.min(width / (def.visualLength + 30), height / 38) * 0.96;
     ctx.rotate(-0.56);
     ctx.scale(scale, scale);

@@ -12,6 +12,8 @@ import { ARENA_H, ARENA_W, GameEngine, InputState } from '@core/GameEngine';
 import { HEROES, HERO_LIST, HERO_SKINS, resolveHeroSkin } from '@core/heroes';
 import { ChapterId, EliteAffix, EnemyKind, HeroId, WeaponTier } from '@core/types';
 import { RigRenderer } from '@render/RigRenderer';
+import { getVisualProfile, setVisualProfile, VfxPackId, WeaponPackId } from '@render/visualProfile';
+import { registerDevPixelfxPack } from './packs/pixelfxVfxPack';
 
 export interface DevVfxLabHooks {
   onOpen?: () => void;
@@ -300,6 +302,8 @@ const LAB_STYLE = `
 
 export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   if (document.getElementById('dev-vfx-lab-fab')) return;
+  // 仅开发环境注册 pixelfx 像素对比插件包（正式构建 0 字节自动剔除）
+  registerDevPixelfxPack();
 
   // 1. 注入独立作用域样式（仅开发环境生效）
   const style = document.createElement('style');
@@ -341,6 +345,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     </div>
     <div class="dev-lab-body">
       <aside class="dev-lab-sidebar">
+        <div class="dev-lab-sec" style="margin:8px 8px 0;padding:8px;border-color:rgba(56,189,248,0.32);background:rgba(14,165,233,0.08);" id="dev-lab-profile-box"></div>
         <div class="dev-lab-tabs">
           <button class="dev-lab-tab active" data-tab="weapons">🗡️ 武器/阶变</button>
           <button class="dev-lab-tab" data-tab="heroes">🌟 英雄/奥义</button>
@@ -362,10 +367,89 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   document.body.appendChild(overlay);
 
   const canvas = overlay.querySelector<HTMLCanvasElement>('#dev-lab-canvas')!;
+  const profileBoxEl = overlay.querySelector<HTMLDivElement>('#dev-lab-profile-box')!;
   const panelEl = overlay.querySelector<HTMLDivElement>('#dev-lab-panel')!;
   const fpsEl = overlay.querySelector<HTMLDivElement>('#dev-lab-fps')!;
   const countsEl = overlay.querySelector<HTMLDivElement>('#dev-lab-counts')!;
   const infoEl = overlay.querySelector<HTMLDivElement>('#dev-lab-active-info')!;
+
+  const WEAPON_PACK_LABELS: Record<WeaponPackId, string> = {
+    route_b_hd: '路线B 高清PNG',
+    classic_v1: '初版矢量 V1',
+  };
+  const VFX_PACK_LABELS: Record<VfxPackId, string> = {
+    route_b_2k: '路线B 2K硬边',
+    pixelfx_dev: 'pixelfx 像素',
+    classic_v1: '初版经典 V1',
+  };
+
+  function renderProfileSwitcher(): void {
+    const p = getVisualProfile();
+    profileBoxEl.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'dev-lab-sec-title';
+    head.innerHTML = `<span>🎨 视觉版本混搭器（热切换）</span><span style="color:#fde047;font-family:monospace;">同步主游戏</span>`;
+    profileBoxEl.appendChild(head);
+
+    // 1. 武器外观插槽
+    const rowW = document.createElement('div');
+    rowW.className = 'dev-lab-grid-2';
+    (['route_b_hd', 'classic_v1'] as WeaponPackId[]).forEach((wid) => {
+      const b = document.createElement('button');
+      b.className = `dev-lab-btn${p.weaponPack === wid ? ' active' : ''}`;
+      b.dataset.wpack = wid;
+      b.textContent = `🗡️ ${WEAPON_PACK_LABELS[wid]}`;
+      b.onclick = () => {
+        setVisualProfile({ weaponPack: wid });
+        renderProfileSwitcher();
+        updateHudLabel();
+      };
+      rowW.appendChild(b);
+    });
+    profileBoxEl.appendChild(rowW);
+
+    // 2. 战斗特效插槽
+    const rowV = document.createElement('div');
+    rowV.className = 'dev-lab-grid-3';
+    (['route_b_2k', 'pixelfx_dev', 'classic_v1'] as VfxPackId[]).forEach((vid) => {
+      const b = document.createElement('button');
+      b.className = `dev-lab-btn${p.vfxPack === vid ? ' active' : ''}`;
+      b.dataset.vpack = vid;
+      b.textContent = VFX_PACK_LABELS[vid];
+      b.onclick = () => {
+        setVisualProfile({ vfxPack: vid });
+        renderProfileSwitcher();
+        updateHudLabel();
+      };
+      rowV.appendChild(b);
+    });
+    profileBoxEl.appendChild(rowV);
+
+    // 3. 常用混搭一键预设
+    const rowPre = document.createElement('div');
+    rowPre.className = 'dev-lab-grid-4';
+    const combos: Array<{ label: string; w: WeaponPackId; v: VfxPackId }> = [
+      { label: '✨全路线B', w: 'route_b_hd', v: 'route_b_2k' },
+      { label: '🧱全初版', w: 'classic_v1', v: 'classic_v1' },
+      { label: '👾高清+像素', w: 'route_b_hd', v: 'pixelfx_dev' },
+      { label: '🔀旧武+新效', w: 'classic_v1', v: 'route_b_2k' },
+    ];
+    for (const c of combos) {
+      const b = document.createElement('button');
+      b.className = 'dev-lab-btn';
+      b.style.padding = '4px 4px';
+      b.style.fontSize = '10.5px';
+      b.textContent = c.label;
+      b.onclick = () => {
+        setVisualProfile({ weaponPack: c.w, vfxPack: c.v });
+        renderProfileSwitcher();
+        updateHudLabel();
+      };
+      rowPre.appendChild(b);
+    }
+    profileBoxEl.appendChild(rowPre);
+  }
 
   // 4. 隔离实例：真实 GameEngine + 真实 RigRenderer（绝不污染正式存档/局内状态）
   let labEngine: GameEngine | null = null;
@@ -518,16 +602,18 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   }
 
   function updateHudLabel(): void {
+    const vp = getVisualProfile();
+    const vpTag = `[${WEAPON_PACK_LABELS[vp.weaponPack]} × ${VFX_PACK_LABELS[vp.vfxPack]}]`;
     if (state.tab === 'weapons') {
       const w = WEAPONS[state.weaponId];
-      infoEl.textContent = `${w.name} ×${state.weaponCount} · ${TIER_META[state.weaponTier].label} · ${w.evolutionT4}`;
+      infoEl.textContent = `${w.name} ×${state.weaponCount} · ${TIER_META[state.weaponTier].label} · ${vpTag}`;
     } else if (state.tab === 'heroes') {
       const h = HEROES[state.heroId];
-      infoEl.textContent = `${h.name} · 奥义「${h.skill.name}」`;
+      infoEl.textContent = `${h.name} · 奥义「${h.skill.name}」 · ${vpTag}`;
     } else {
       const e = ENEMIES[state.enemyKind];
       const aff = state.enemyAffix !== 'none' ? ` [${ELITE_AFFIX_META[state.enemyAffix].label}]` : '';
-      infoEl.textContent = `${e.isBoss ? '👑 首领 ' : '妖灵 '}${e.name}${aff}`;
+      infoEl.textContent = `${e.isBoss ? '👑 首领 ' : '妖灵 '}${e.name}${aff} · ${vpTag}`;
     }
   }
 
@@ -902,6 +988,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       applyWeaponSetup();
     }
     syncCanvasSize();
+    renderProfileSwitcher();
     renderPanel();
     updateHudLabel();
     lastTs = 0;
