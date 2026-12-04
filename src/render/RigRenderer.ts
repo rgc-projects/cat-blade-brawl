@@ -1291,9 +1291,9 @@ export class RigRenderer {
     });
     ctx.restore();
 
-    // === 5. 悬浮赛博猫爪握持环身武器 ===
+    // === 5. 悬浮赛博猫爪握持环身武器（含动静分离实时附魔与 T1~T4 神阶觉醒） ===
     for (const w of engine.weapons) {
-      this.drawEquippedWeapon(ctx, w, skin);
+      this.drawEquippedWeapon(ctx, w, skin, engine.elapsedSec);
     }
 
     // V1.22 相位护盾环与环绕护盾晶核（每层显示一颗环绕青色光球）
@@ -1361,7 +1361,12 @@ export class RigRenderer {
   /**
    * 渲染环身挂载的武器（含动态多边形刀光 Smear、真实 3 阶段挥砍/突刺/后坐力、主题猫爪握柄与枪口闪光）
    */
-  private drawEquippedWeapon(ctx: CanvasRenderingContext2D, w: EquippedWeapon, skin: HeroSkinDef): void {
+  private drawEquippedWeapon(
+    ctx: CanvasRenderingContext2D,
+    w: EquippedWeapon,
+    skin: HeroSkinDef,
+    timeSec: number,
+  ): void {
     const def = WEAPONS[w.defId];
     const tierColor = TIER_META[w.tier].color;
     const profile = getVisualProfile();
@@ -1494,10 +1499,16 @@ export class RigRenderer {
     ctx.rotate(w.renderAngle);
     ctx.scale(1, flipY);
 
-    // 按当前 weaponPack 插件决定渲染高清 PNG 还是初版矢量几何
+    // 按当前 weaponPack 插件决定渲染高清 PNG（含动静分离实时附魔）还是现网矢量几何
     const drewHdSprite =
       profile.weaponPack === 'route_b_hd' &&
-      drawHdWeaponInHand(ctx, w.defId, tierColor, w.animState === 'strike');
+      drawHdWeaponInHand(ctx, w.defId, tierColor, w.animState === 'strike', {
+        tier: w.tier,
+        overclockLevel: w.overclockLevel,
+        timeSec,
+        seed: w.uid * 0.73,
+        enableFx: !isClassicVfx,
+      });
     if (!drewHdSprite) {
       drawWeaponGeometry(ctx, w.defId, tierColor, def.color, def.accentColor, def.visualLength, w.animState === 'strike');
     }

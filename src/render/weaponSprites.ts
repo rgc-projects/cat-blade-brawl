@@ -5,6 +5,14 @@
  * - Node / Vitest 无 DOM 环境下安全回退为矢量几何
  */
 
+import { WeaponTier } from '@core/types';
+import {
+  drawWeaponFxBack,
+  drawWeaponFxFront,
+  getWeaponSelfSpinAngle,
+  WeaponFxRenderParams,
+} from './weaponFx';
+
 export interface HdWeaponSpriteSpec {
   readonly url: string;
   /** 贴图原始宽高比（w / h），用于保持精确比例 */
@@ -98,7 +106,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   thunder_bomb: {
     url: './weapons/thunder_bomb.png',
-    aspect: 300 / 180,
+    aspect: 300 / 205,
     combatWidth: 42,
     pivotU: 0.22,
     pivotV: 0.50,
@@ -188,8 +196,16 @@ export function onHdWeaponSpriteReady(defId: string, onReady: () => void): void 
   }
 }
 
+export interface HdWeaponLiveFxContext {
+  tier: WeaponTier;
+  overclockLevel: number;
+  timeSec: number;
+  seed: number;
+  enableFx: boolean;
+}
+
 /**
- * 绘制局内手持高清武器 PNG（以握柄锚点为原点，+X 水平朝前）
+ * 绘制局内手持高清武器 PNG（以握柄锚点为原点，+X 水平朝前，支持动静分离实时附魔与 T1~T4 神阶觉醒）
  * @returns 是否成功绘制高清贴图（返回 false 时由调用方回退到矢量几何）
  */
 export function drawHdWeaponInHand(
@@ -197,6 +213,7 @@ export function drawHdWeaponInHand(
   defId: string,
   tierColor: string,
   isStrike: boolean,
+  fxCtx?: HdWeaponLiveFxContext,
 ): boolean {
   const spec = HD_WEAPON_SPRITE_SPECS[defId];
   if (!spec) return false;
@@ -208,12 +225,48 @@ export function drawHdWeaponInHand(
   const dx = -dw * spec.pivotU;
   const dy = -dh * spec.pivotV;
 
+  const fxParams: WeaponFxRenderParams | null =
+    fxCtx && fxCtx.enableFx
+      ? {
+          defId,
+          tier: fxCtx.tier,
+          bonusTier: fxCtx.overclockLevel,
+          tierColor,
+          dx,
+          dy,
+          dw,
+          dh,
+          timeSec: fxCtx.timeSec,
+          seed: fxCtx.seed,
+          isStrike,
+        }
+      : null;
+
   ctx.save();
+  // 1. 后景动态附魔层（T4 神阶外辉光晕 + 3D 环绕星珠背面弧段）
+  if (fxParams) {
+    drawWeaponFxBack(ctx, fxParams);
+  }
+
+  // 2. 武器静态高光底图（星环飞刃等支持自转积木的武器绕中心平滑旋转）
   ctx.imageSmoothingEnabled = true;
   if ('imageSmoothingQuality' in ctx) {
     ctx.imageSmoothingQuality = 'high';
   }
-  ctx.drawImage(entry.img, dx, dy, dw, dh);
+  const spinAngle = fxParams
+    ? getWeaponSelfSpinAngle(defId, fxParams.tier, fxParams.timeSec, fxParams.seed, isStrike)
+    : 0;
+  if (spinAngle !== 0) {
+    const cx = dx + dw * 0.5;
+    const cy = dy + dh * 0.5;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(spinAngle);
+    ctx.drawImage(entry.img, -dw * 0.5, -dh * 0.5, dw, dh);
+    ctx.restore();
+  } else {
+    ctx.drawImage(entry.img, dx, dy, dw, dh);
+  }
 
   // 高阶品级护手/核心能量点缀（T1~T4 阶数一眼可辨）
   ctx.fillStyle = tierColor;
@@ -221,6 +274,11 @@ export function drawHdWeaponInHand(
   ctx.beginPath();
   ctx.arc(dw * (0.34 - spec.pivotU), 0, isStrike ? 3.2 : 2.2, 0, Math.PI * 2);
   ctx.fill();
+
+  // 3. 前景动态附魔层（14Hz 实时跳跃电弧、双轨充能流、流光扫芒、能量芯呼吸、3D 星珠正面弧段）
+  if (fxParams) {
+    drawWeaponFxFront(ctx, fxParams);
+  }
 
   // 突刺类武器（雷霆长枪 / 磁暴电弧圈）在突刺爆发帧追加 2K 硬边破风枪尖锥光与音爆环
   if (isStrike && spec.thrustFlareColor) {

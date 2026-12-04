@@ -13,6 +13,7 @@ import { HEROES, HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { ChapterId, EliteAffix, EnemyKind, HeroId, WeaponTier } from '@core/types';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { getVisualProfile, setVisualProfile, VfxPackId, WeaponPackId } from '@render/visualProfile';
+import { setWeaponFxDebugOverride, WeaponFxAtomId } from '@render/weaponFx';
 import { registerDevPixelfxPack } from './packs/pixelfxVfxPack';
 
 export interface DevVfxLabHooks {
@@ -553,8 +554,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     weaponTier: 4 as WeaponTier,
     loadout: [
       { id: 'katana', tier: 4 },
-      { id: 'shotgun', tier: 4 },
+      { id: 'arc_coil', tier: 4 },
+      { id: 'laser_prism', tier: 4 },
+      { id: 'chakram', tier: 4 },
     ] as LoadoutSlot[],
+    fxTestMode: 'default' as 'default' | 'electric_arc' | 'crystal_orbit' | 'overclock',
     invincibleDummies: true,
     // Tab 2: Heroes
     heroId: HERO_LIST[0].id as HeroId,
@@ -832,7 +836,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       }
       secDock.appendChild(dockGrid);
 
-      // 阶数切换（同步更新所有已装备武器阶数，一键对比 T1~T4）
+      // 阶数切换（同步更新所有已装备武器阶数，一键对比 T1~T4 武器逐阶觉醒！）
       const gTier = document.createElement('div');
       gTier.className = 'dev-lab-grid-4';
       ([1, 2, 3, 4] as WeaponTier[]).forEach((t) => {
@@ -849,6 +853,42 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         gTier.appendChild(b);
       });
       secDock.appendChild(gTier);
+
+      // 武器本体动态附魔测试覆写（仅 DEV 沙盒：可测试单积木跨武器混搭或预览神阶+3幻彩）
+      const gFxTest = document.createElement('div');
+      gFxTest.className = 'dev-lab-grid-4';
+      const fxModes: Array<{
+        id: 'default' | 'electric_arc' | 'crystal_orbit' | 'overclock';
+        label: string;
+        atoms?: WeaponFxAtomId[];
+        simBonus?: number;
+      }> = [
+        { id: 'default', label: '✨默认专属' },
+        { id: 'electric_arc', label: '⚡测电弧', atoms: ['electric_arc'] },
+        { id: 'crystal_orbit', label: '🪐测星轨', atoms: ['crystal_orbit'] },
+        { id: 'overclock', label: '🌈神阶+3', simBonus: 3 },
+      ];
+      for (const fm of fxModes) {
+        const b = document.createElement('button');
+        b.className = `dev-lab-btn${state.fxTestMode === fm.id ? ' active' : ''}`;
+        b.style.padding = '3.5px 3px';
+        b.style.fontSize = '10.2px';
+        b.textContent = fm.label;
+        b.onclick = () => {
+          state.fxTestMode = fm.id;
+          if (fm.id === 'default') {
+            setWeaponFxDebugOverride(null);
+          } else {
+            setWeaponFxDebugOverride({
+              extraAtoms: fm.atoms,
+              simulatedBonusTier: fm.simBonus,
+            });
+          }
+          renderPanel();
+        };
+        gFxTest.appendChild(b);
+      }
+      secDock.appendChild(gFxTest);
 
       // 槽位快捷操作
       const gDockAct = document.createElement('div');
@@ -1319,6 +1359,9 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     isOpen = false;
     cancelAnimationFrame(rafId);
     keys.clear();
+    // 退出特效库时自动清除 DEV 附魔覆写，绝不污染主游戏体验
+    state.fxTestMode = 'default';
+    setWeaponFxDebugOverride(null);
     overlay.classList.add('hidden');
     hooks.onClose?.();
   }
