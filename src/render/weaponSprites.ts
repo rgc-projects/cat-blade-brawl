@@ -10,6 +10,7 @@ import {
   drawWeaponFxBack,
   drawWeaponFxFront,
   getWeaponSelfSpinAngle,
+  getWeaponTierScale,
   WeaponFxRenderParams,
 } from './weaponFx';
 
@@ -220,7 +221,10 @@ export function drawHdWeaponInHand(
   const entry = ensureSpriteEntry(defId);
   if (!entry || !entry.loaded || entry.img.naturalWidth <= 0) return false;
 
-  const dw = spec.combatWidth;
+  // 阶数体量威压放大（T1/T2=1.00×，T3=1.04×，T4 神阶=1.14×，神阶超限=1.18×）
+  const tierScale =
+    fxCtx && fxCtx.enableFx ? getWeaponTierScale(fxCtx.tier, fxCtx.overclockLevel) : 1.0;
+  const dw = spec.combatWidth * tierScale;
   const dh = dw / spec.aspect;
   const dx = -dw * spec.pivotU;
   const dy = -dh * spec.pivotV;
