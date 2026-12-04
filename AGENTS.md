@@ -1,20 +1,21 @@
-# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.25）
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.27）
 
 ## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
-- **设计理念**：纯代码程序化骨骼 × 6 武器肉鸽动作割草游戏，**零外部图片/音频依赖**，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
+- **设计理念**：程序化骨骼 × 预烘焙高清武器 PNG（`public/weapons/*.png`）× 预烘焙 2K 满帧特效的 6 武器肉鸽动作割草游戏，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
 - **线上部署与 GitHub 操作**：
   - GitHub 主分支：`rgc-projects/cat-blade-brawl` (`main`) → Cloudflare Workers 自动部署至 `cat-blade-brawl.gcrdev.top`
   - **所有 `rgc-projects` 组织的 GitHub 操作（`git push` / `gh` 命令）默认通过 WSL 中的 `gh` 与 WSL `git` 执行**（见上一级 `E:\AI\google\AGENTS.md`）。
-  - TapTap H5 包：运行 `npm run pack:h5` 生成 `releases/cat-blade-brawl-h5.zip`（**未获用户明确确认前，不执行远程上传**）
+  - TapTap H5 包：运行 `npm run pack:h5` 生成 `releases/cat-blade-brawl-h5.zip`（**未获用户明确确认前，不执行远程上传或 `submit-review`**）
 
 | 目录 | 职责 | 边界红线 |
 | :--- | :--- | :--- |
 | `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
-| `src/render/` | 纯代码 2D 骨骼与特效渲染器（`RigRenderer.ts`）+ Web Audio 合成音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值 |
+| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离实时附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
+| `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
 | `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
 | `src/main.ts` & `src/styles.css` | UI 渲染、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环、弹窗与响应式适配 | 保持轻 DOM，战斗期高频更新必须走脏检查缓存 |
-| `tests/` | Vitest 单元测试（`tests/engine.test.ts`） | 任何核心机制、数值公式、渲染 DPR 逻辑修改均需补充断言并全部通过 |
+| `tests/` | Vitest 单元测试（`tests/engine.test.ts`，58 项） | 任何核心机制、数值公式、渲染 DPR 逻辑与合规文案修改均需补充断言并全部通过 |
 
 ---
 
@@ -24,9 +25,11 @@
    - 主循环使用相位精确的 `60 / 90 / 120 FPS` 帧率锁（默认 `120`，持久化于 `ProgressStore.targetFps`），防止 165Hz+ 显示器无上限空跑导致浏览器合成器过载。
 2. **移动端 WebView 半屏自愈**：
    - `RigRenderer.render()` **每一帧**必须强制 `ctx.setTransform(dpr, 0, 0, dpr, 0, 0)`，并监听 `contextrestored` 事件重设矩阵，防止微信/移动端 WebView GPU 上下文重置后画面退化为半屏。
-3. **高频特效必须离屏预烘焙或合批**：
-   - 激光束、光晕球、冲击波环、散弹尾迹、伤害数字全部使用离屏缓存贴图/位图图集（禁止在高频主循环里使用 `shadowBlur` 或多段 `lineCap='round'` 描边）。
-   - 闪电链必须按样式合批绘制；敌人渲染须先做视口裁剪（viewport culling）。
+3. **高频特效必须离屏预烘焙或合批（V1.27 视觉与性能双铁律）**：
+   - 激光束、光晕球、冲击波环、EMP 爆裂双贴图（`256×256`）、三大元素共鸣贴图（`256×256`）、5 大英雄持续奥义领域底图（`320×320 / 256×256`）、散弹火舌、伤害数字全部使用离屏预烘焙贴图/位图图集（严禁在高频渲染循环里使用 `shadowBlur`、逐帧 `createRadialGradient`、运行时 `setLineDash` 或单爆炸 30+ 次 `arc` 循环）。
+   - **禁止用低分辨率（如 `64×64`）光栅贴图替代细锐武器符文环**：近景 2× 缩放会发糊发厚，近景武器光环保持轻量锐利矢量，大范围爆炸/领域/元素反应使用 `256×256` / `320×320` 预烘焙贴图。
+   - **禁止“带刺毛刺”造型**：闪电链必须使用**首尾闭合分流再汇聚的液态等离子子弧**，爆炸波环禁止使用低段数锯齿折线和外插菱形刺。
+   - 闪电链必须按样式合批绘制；敌人渲染须先做视口裁剪（viewport culling），且怪物元素状态特效必须压在红色攻击预警线与血条下方。
 4. **UI 与 CSS 避坑**：
    - 战斗 HUD 禁止使用 `backdrop-filter: blur`。
    - 移动端 `position: fixed` 弹窗（如武器详情浮层）**绝不能**挂载在带有 `clip-path` 的祖先容器（如 `.rack-box`）内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层，否则会被裁切。
