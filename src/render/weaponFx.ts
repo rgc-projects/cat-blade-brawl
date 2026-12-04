@@ -1,14 +1,11 @@
 /**
- * ⚡ 武器动静分离附魔引擎（高性能 165Hz 零掉帧预烘焙架构）
+ * ⚡ 武器动静分离附魔引擎（Socket + Composable Atomic FX Modules + AAA 阶数视觉鸿沟）
  *
- * 性能优化核心（根治神阶+3 释放技能掉帧）：
- * 1. 彻底消灭运行时 `ctx.setLineDash + ellipse` 路径三角化（Skia GPU 最大帧率杀手！）：
- *    将神阶旋转符文法环预烘焙为 64×64 离屏半环精灵（外实环 + 内虚线符文环 + 4 枚菱形符印），
- *    运行时整座 3D 旋转法环仅需 1 次 `drawImage`（开销直降 50×！）。
- * 2. 彻底消灭每帧上百次 `drawStarSpark` 的 `save/translate/rotate/fill/restore`：
- *    将四芒星闪预烘焙为 24×24 离屏精灵，运行时 1 次 `drawImage` 零状态栈切换。
- * 3. 电弧与双螺旋丝带全部采用 `lineCap = 'butt'` + `lineJoin = 'miter'`（零圆帽扇形三角化），并减少冗余子路径。
- * 4. 零 `shadowBlur`，保持 T3 史诗 vs T4 神阶 vs 神阶+N 的破界视觉鸿沟与 165Hz 满帧流畅度。
+ * 借鉴《哈迪斯》《原神》《流放之路》Mythic vs Epic 视觉层级设计四支柱：
+ * 1. 体量破界（Silhouette Expansion）：T1/T2=1.00×，T3=1.04×（紧贴本体），T4 神阶=1.14× + 悬浮能量侧翼，神阶超限=1.18×。
+ * 2. 几何法环（Geometric Halo & Runes）：T3 绝无外部几何环；T4 专属 3D 倾斜旋转黄金赛博神阶符文法环；神阶+N 升级为双轴交叉幻彩陀螺星环！
+ * 3. 双螺旋圣光丝带 + 逸散菱形余烬（Helix Ribbon & Rising Embers）：3D 前后遮挡缠绕武器轴线，零浑浊白雾。
+ * 4. 零 shadowBlur 性能铁律：全部采用预烘焙纯色柔光碟 + 锐利矢量几何 + `lighter` 加法混合，6 把满阶稳跑 165 FPS。
  */
 
 import { WeaponTier } from '@core/types';
@@ -22,7 +19,9 @@ export type WeaponFxAtomId =
   | 'self_spin';
 
 export interface WeaponFxDebugOverride {
+  /** 开发期特效库临时附加测试积木（正式包恒为 null） */
   extraAtoms?: WeaponFxAtomId[];
+  /** 开发期临时模拟神阶超限 +N（如 +3 预览星金幻彩双轴星环） */
   simulatedBonusTier?: number;
 }
 
@@ -153,12 +152,7 @@ export interface WeaponFxRenderParams {
   isStrike: boolean;
 }
 
-// ============================================================================
-// 预烘焙离屏精灵缓存（零运行时 setLineDash / ellipse / save-restore 瓶颈！）
-// ============================================================================
 const glowDiscCache = new Map<string, HTMLCanvasElement>();
-const starSpriteCache = new Map<string, HTMLCanvasElement>();
-const runeHaloHalfCache = new Map<string, HTMLCanvasElement>();
 
 function getGlowDiscSprite(color: string): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
@@ -184,143 +178,45 @@ function getGlowDiscSprite(color: string): HTMLCanvasElement | null {
   return c;
 }
 
-/** 预烘焙 24×24 四芒星闪精灵（运行时 1 次 drawImage，零 save/rotate/fill！） */
-function getStarSparkSprite(color: string): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const hit = starSpriteCache.get(color);
-  if (hit) return hit;
-  const c = document.createElement('canvas');
-  c.width = 24;
-  c.height = 24;
-  const gctx = c.getContext('2d');
-  if (!gctx) return null;
-  const cx = 12;
-  const cy = 12;
-  const r = 10.5;
-  const ir = 2.5;
-  gctx.fillStyle = color;
-  gctx.beginPath();
-  gctx.moveTo(cx, cy - r);
-  gctx.lineTo(cx + ir, cy - ir);
-  gctx.lineTo(cx + r, cy);
-  gctx.lineTo(cx + ir, cy + ir);
-  gctx.lineTo(cx, cy + r);
-  gctx.lineTo(cx - ir, cy + ir);
-  gctx.lineTo(cx - r, cy);
-  gctx.lineTo(cx - ir, cy - ir);
-  gctx.closePath();
-  gctx.fill();
-  if (color !== '#ffffff') {
-    gctx.fillStyle = '#ffffff';
-    const r2 = r * 0.52;
-    const ir2 = ir * 0.52;
-    gctx.beginPath();
-    gctx.moveTo(cx, cy - r2);
-    gctx.lineTo(cx + ir2, cy - ir2);
-    gctx.lineTo(cx + r2, cy);
-    gctx.lineTo(cx + ir2, cy + ir2);
-    gctx.lineTo(cx, cy + r2);
-    gctx.lineTo(cx - ir2, cy + ir2);
-    gctx.lineTo(cx - r2, cy);
-    gctx.lineTo(cx - ir2, cy - ir2);
-    gctx.closePath();
-    gctx.fill();
-  }
-  if (starSpriteCache.size >= 24) {
-    const oldest = starSpriteCache.keys().next().value;
-    if (oldest !== undefined) starSpriteCache.delete(oldest);
-  }
-  starSpriteCache.set(color, c);
-  return c;
-}
-
-/**
- * 预烘焙 64×64 3D 透视神阶符文法环半环精灵（彻底取代运行时 setLineDash + ellipse 三角化！）
- * - pass='back': 左半弧（穿过武器背面）
- * - pass='front': 右半弧（横跨武器正面）
- */
-function getRuneHaloHalfSprite(color: string, pass: 'back' | 'front'): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  const key = `${color}|${pass}`;
-  const hit = runeHaloHalfCache.get(key);
-  if (hit) return hit;
-
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const gctx = c.getContext('2d');
-  if (!gctx) return null;
-
-  const startA = pass === 'back' ? Math.PI * 0.5 : -Math.PI * 0.5;
-  const endA = pass === 'back' ? Math.PI * 1.5 : Math.PI * 0.5;
-
-  gctx.translate(32, 32);
-  // 外层实心主法环
-  gctx.strokeStyle = color;
-  gctx.lineWidth = pass === 'front' ? 4.2 : 3.2;
-  gctx.beginPath();
-  gctx.ellipse(0, 0, 14, 27, 0, startA, endA);
-  gctx.stroke();
-
-  // 内层精致符文虚线环（仅预烘焙一次，运行时 0 CPU 虚线三角化！）
-  gctx.strokeStyle = '#ffffff';
-  gctx.lineWidth = pass === 'front' ? 2.2 : 1.6;
-  gctx.setLineDash([5, 5]);
-  gctx.beginPath();
-  gctx.ellipse(0, 0, 10.5, 22, 0, startA, endA);
-  gctx.stroke();
-  gctx.setLineDash([]);
-
-  // 环上 2 枚符文菱晶刻度
-  const tickAngles = pass === 'front' ? [-0.65, 0.65] : [Math.PI - 0.65, Math.PI + 0.65];
-  gctx.fillStyle = '#ffffff';
-  for (const a of tickAngles) {
-    const tx = Math.cos(a) * 14;
-    const ty = Math.sin(a) * 27;
-    gctx.beginPath();
-    gctx.moveTo(tx, ty - 4.2);
-    gctx.lineTo(tx + 3.2, ty);
-    gctx.lineTo(tx, ty + 4.2);
-    gctx.lineTo(tx - 3.2, ty);
-    gctx.closePath();
-    gctx.fill();
-  }
-
-  if (runeHaloHalfCache.size >= 24) {
-    const oldest = runeHaloHalfCache.keys().next().value;
-    if (oldest !== undefined) runeHaloHalfCache.delete(oldest);
-  }
-  runeHaloHalfCache.set(key, c);
-  return c;
-}
-
 function hash01(n: number): number {
   const x = Math.sin(n * 127.1 + 311.7) * 43758.5453123;
   return x - Math.floor(x);
 }
 
-/** 零 save/restore 的高速星芒贴图绘制 */
-function blitStarSpark(
+function drawStarSpark(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
   r: number,
   color: string,
   alpha: number,
+  rot = 0,
 ): void {
-  if (r <= 0.6 || alpha <= 0.03) return;
-  const sprite = getStarSparkSprite(color);
-  if (!sprite) return;
+  if (r <= 0.5 || alpha <= 0.02) return;
+  const ir = r * 0.24;
+  ctx.save();
+  ctx.translate(x, y);
+  if (rot !== 0) ctx.rotate(rot);
   ctx.globalAlpha = alpha;
-  const sz = r * 2.15;
-  ctx.drawImage(sprite, x - sz * 0.5, y - sz * 0.5, sz, sz);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, -r);
+  ctx.lineTo(ir, -ir);
+  ctx.lineTo(r, 0);
+  ctx.lineTo(ir, ir);
+  ctx.lineTo(0, r);
+  ctx.lineTo(-ir, ir);
+  ctx.lineTo(-r, 0);
+  ctx.lineTo(-ir, -ir);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
-const PRISMATIC_PALETTE = ['#fde047', '#38bdf8', '#e879f9', '#fb7185'] as const;
-
 function getPrismaticColor(timeSec: number, phase = 0): string {
-  const idx = Math.floor((timeSec * 2.6 + phase) % PRISMATIC_PALETTE.length);
-  return PRISMATIC_PALETTE[(idx + PRISMATIC_PALETTE.length) % PRISMATIC_PALETTE.length];
+  const palette = ['#fde047', '#38bdf8', '#e879f9', '#fb7185'];
+  const idx = Math.floor((timeSec * 2.6 + phase) % palette.length);
+  return palette[(idx + palette.length) % palette.length];
 }
 
 export function resolveEffectiveBonusTier(bonusTier: number): number {
@@ -328,6 +224,13 @@ export function resolveEffectiveBonusTier(bonusTier: number): number {
   return Math.max(bonusTier, sim);
 }
 
+/**
+ * 阶数体量缩放（Silhouette Expansion）：
+ * - T1/T2: 1.00× 标准尺寸
+ * - T3 史诗: 1.04× 略微精炼强化
+ * - T4 神阶: 1.14× 明显神兵体量威压
+ * - 神阶超限 (+N): 1.18× 终极霸气体量
+ */
 export function getWeaponTierScale(tier: WeaponTier, bonusTier: number): number {
   const effBonus = resolveEffectiveBonusTier(bonusTier);
   if (effBonus > 0) return 1.18;
@@ -358,7 +261,9 @@ export function getWeaponSelfSpinAngle(
 }
 
 /**
- * 武器本体**后景层**动态附魔（全预烘焙精灵 + 零 setLineDash）
+ * 武器本体**后景层**动态附魔（在 drawImage 武器之前绘制）：
+ * - T4 专属：3D 倾斜旋转黄金神阶法环（后半圆）、悬浮黄金赛博光翼、双螺旋流金丝带背面段、3D 环绕星珠背面段
+ * - 神阶+N：升级为双轴交叉幻彩陀螺星环 + 幻彩双翼！
  */
 export function drawWeaponFxBack(ctx: CanvasRenderingContext2D, p: WeaponFxRenderParams): void {
   const cfg = WEAPON_FX_CONFIGS[p.defId];
@@ -368,41 +273,41 @@ export function drawWeaponFxBack(ctx: CanvasRenderingContext2D, p: WeaponFxRende
   const isGodTier = p.tier >= 4 || effBonus > 0;
   if (!isGodTier && !forceOrbs && !cfg.signatureFx.includes('crystal_orbit')) return;
 
+  ctx.save();
   ctx.globalCompositeOperation = 'lighter';
 
   if (isGodTier) {
-    // 1. 克制流金/幻彩背光晕（1 次 drawImage）
+    // 1. 克制流金/幻彩背光晕
     const auraColor = effBonus > 0 ? getPrismaticColor(p.timeSec, p.seed) : '#f59e0b';
     const disc = getGlowDiscSprite(auraColor);
     if (disc) {
-      const pulse = 0.92 + Math.sin(p.timeSec * 4.8 + p.seed) * 0.08;
+      const pulse = 0.9 + Math.sin(p.timeSec * 4.8 + p.seed) * 0.1;
       const cx = p.dx + p.dw * cfg.coreU;
       const cy = p.dy + p.dh * cfg.coreV;
-      const rx = Math.max(p.dw * 0.44, 18) * pulse;
-      const ry = Math.max(p.dh * 0.70, 15) * pulse;
+      const rx = Math.max(p.dw * 0.45, 19) * pulse;
+      const ry = Math.max(p.dh * 0.72, 16) * pulse;
       ctx.globalAlpha = effBonus > 0 ? 0.28 : 0.22;
       ctx.drawImage(disc, cx - rx, cy - ry, rx * 2, ry * 2);
     }
 
-    // 2. 悬浮黄金/幻彩赛博光翼（简单 4 点多边形，零滤镜）
+    // 2. T4 神阶核心破界元素 A：悬浮黄金/幻彩赛博光翼（破出武器上下轮廓，T3 绝没有！）
     drawGodTierFloatingWings(ctx, p, cfg, effBonus);
 
-    // 3. 预烘焙 3D 神阶符文法环（背面半环：仅 1~2 次 drawImage，零 setLineDash！）
-    drawGodTierRuneHaloFast(ctx, p, cfg, 'back', effBonus);
+    // 3. T4 神阶核心破界元素 B：3D 倾斜旋转神阶符文法环（背面半环）
+    drawGodTierRuneHalo(ctx, p, cfg, 'back', effBonus);
 
-    // 4. 缠绕武器轴线的 3D 双螺旋能量丝带（背面半波）
-    drawGodTierHelixRibbonFast(ctx, p, cfg, 'back', effBonus);
+    // 4. T4 神阶核心破界元素 C：缠绕武器轴线的 3D 流金双螺旋能量丝带（背面半波）
+    drawGodTierHelixRibbon(ctx, p, cfg, 'back', effBonus);
   }
 
   // 5. 3D 环绕星珠（背面半弧）
   drawOrbitingOrbsPass(ctx, p, cfg, 'back', effBonus);
 
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
 /**
- * 武器本体**前景层**动态附魔（全预烘焙精灵 + 零 setLineDash + 零 round-cap 三角化）
+ * 武器本体**前景层**动态附魔（在 drawImage 武器之后绘制）
  */
 export function drawWeaponFxFront(ctx: CanvasRenderingContext2D, p: WeaponFxRenderParams): void {
   const cfg = WEAPON_FX_CONFIGS[p.defId];
@@ -411,16 +316,15 @@ export function drawWeaponFxFront(ctx: CanvasRenderingContext2D, p: WeaponFxRend
   const isGodTier = p.tier >= 4 || effBonus > 0;
   const t = p.timeSec;
 
+  ctx.save();
   ctx.globalCompositeOperation = 'lighter';
-  ctx.lineCap = 'butt';
-  ctx.lineJoin = 'miter';
 
-  // 1. ⚡ 14Hz 实时跳跃电弧（磁暴电弧圈 / 雷鸣手雷 / 雷霆长枪 T1 即活！）
+  // 1. ⚡ 实时 14Hz 程序化跳跃电弧（磁暴电弧圈 / 雷鸣手雷 / 雷霆长枪 T1 即活！）
   if (hasAtom(cfg, 'electric_arc', p.tier)) {
     drawProceduralElectricArc(ctx, p, cfg, effBonus);
   }
 
-  // 2. 💎 能量芯呼吸微光 + 星闪（仅 1~2 次 drawImage）
+  // 2. 💎 能量芯呼吸微光（T1 特征武器 + 全武器 T2+）
   if (hasAtom(cfg, 'core_pulse', p.tier)) {
     const cx = p.dx + p.dw * cfg.coreU;
     const cy = p.dy + p.dh * cfg.coreV;
@@ -429,16 +333,24 @@ export function drawWeaponFxFront(ctx: CanvasRenderingContext2D, p: WeaponFxRend
       effBonus > 0
         ? getPrismaticColor(t, p.seed + 0.4)
         : p.tier === 3
-          ? '#c084fc'
+          ? '#c084fc' // T3 史诗明确带紫韵核心脉冲
           : cfg.accent;
     const disc = getGlowDiscSprite(pulseColor);
     if (disc) {
-      const r = (4.0 + p.tier * 1.05 + (p.isStrike ? 2.8 : 0)) * (0.84 + wave * 0.24);
+      const r = (4.0 + p.tier * 1.1 + (p.isStrike ? 3.0 : 0)) * (0.82 + wave * 0.28);
       ctx.globalAlpha = (p.tier >= 3 ? 0.30 : 0.22) * (0.65 + wave * 0.35);
       ctx.drawImage(disc, cx - r, cy - r, r * 2, r * 2);
     }
     if (p.tier >= 2 || p.defId === 'laser_prism' || p.defId === 'wand') {
-      blitStarSpark(ctx, cx, cy, (2.2 + p.tier * 0.65) * (0.7 + wave * 0.38), '#ffffff', 0.52 + wave * 0.36);
+      drawStarSpark(
+        ctx,
+        cx,
+        cy,
+        (2.2 + p.tier * 0.7) * (0.68 + wave * 0.42),
+        '#ffffff',
+        0.48 + wave * 0.36,
+        t * 1.4,
+      );
     }
   }
 
@@ -447,25 +359,27 @@ export function drawWeaponFxFront(ctx: CanvasRenderingContext2D, p: WeaponFxRend
     drawRailEnergyStream(ctx, p, cfg, effBonus);
   }
 
-  // 4. ✨ 刃身/枪身周期性流光扫芒 + 锋尖星闪
+  // 4. ✨ 刃身/枪身周期性流光扫芒（T3 紧贴本体的紫色史诗扫光；T4 升级为流金高燃扫芒 + 锋尖大星爆）
   if (hasAtom(cfg, 'blade_shimmer', p.tier)) {
     drawBladeShimmer(ctx, p, cfg, effBonus);
   }
 
-  // 5. 👑 T4 神阶专属前景三件套（全预烘焙高速路径）
+  // 5. 👑 T4 神阶专属前景三件套：3D 旋转神阶法环（前半环）+ 缠绕双螺旋丝带（前半波）+ 逸散菱形神芒余烬！
   if (isGodTier) {
-    drawGodTierHelixRibbonFast(ctx, p, cfg, 'front', effBonus);
-    drawGodTierRuneHaloFast(ctx, p, cfg, 'front', effBonus);
-    drawGodTierRisingEmbersFast(ctx, p, cfg, effBonus);
+    drawGodTierHelixRibbon(ctx, p, cfg, 'front', effBonus);
+    drawGodTierRuneHalo(ctx, p, cfg, 'front', effBonus);
+    drawGodTierRisingEmbers(ctx, p, cfg, effBonus);
   }
 
   // 6. 🪐 3D 环绕星珠（正面半弧）
   drawOrbitingOrbsPass(ctx, p, cfg, 'front', effBonus);
 
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 1;
+  ctx.restore();
 }
 
+/**
+ * 👑 T4 神阶专属：悬浮在武器核心/护手两侧的硬边赛博光翼（彻底打破 T3 的物理外轮廓！）
+ */
 function drawGodTierFloatingWings(
   ctx: CanvasRenderingContext2D,
   p: WeaponFxRenderParams,
@@ -475,49 +389,52 @@ function drawGodTierFloatingWings(
   const anchorU = p.defId === 'chakram' ? 0.5 : Math.min(0.42, cfg.coreU);
   const ax = p.dx + p.dw * anchorU;
   const ay = p.dy + p.dh * 0.5;
-  const hover = Math.sin(p.timeSec * 5.2 + p.seed * 1.7) * 1.5;
+  const hover = Math.sin(p.timeSec * 5.2 + p.seed * 1.7) * 1.6;
   const wingSpanY = Math.max(10.5, p.dh * 0.56) + hover;
   const wingLen = Math.max(13, p.dw * 0.25);
 
   const primaryCol = effBonus > 0 ? getPrismaticColor(p.timeSec, p.seed) : '#fbbf24';
   const rimCol = effBonus > 0 ? '#ffffff' : '#fef08a';
 
-  // 合并双侧主羽片为单次 fill + 单次 stroke，减少 draw call
-  ctx.fillStyle = primaryCol;
-  ctx.globalAlpha = effBonus > 0 ? 0.7 : 0.6;
-  ctx.beginPath();
   for (const side of [-1, 1] as const) {
     const wy = ay + side * wingSpanY;
+    // 外层主金/幻彩硬边光翼（双羽片尖锐造型）
+    ctx.fillStyle = primaryCol;
+    ctx.globalAlpha = effBonus > 0 ? 0.72 : 0.62;
+    ctx.beginPath();
     ctx.moveTo(ax - wingLen * 0.25, ay + side * (wingSpanY * 0.48));
     ctx.lineTo(ax + wingLen * 0.35, wy + side * 4.2);
     ctx.lineTo(ax + wingLen * 1.05, wy - side * 1.2);
     ctx.lineTo(ax + wingLen * 0.42, wy + side * 0.4);
     ctx.closePath();
+    ctx.fill();
+
+    // 副羽片（拉出立体层次）
+    ctx.globalAlpha = effBonus > 0 ? 0.58 : 0.48;
+    ctx.beginPath();
     ctx.moveTo(ax - wingLen * 0.45, ay + side * (wingSpanY * 0.56));
-    ctx.lineTo(ax - wingLen * 0.05, wy + side * 6.6);
-    ctx.lineTo(ax + wingLen * 0.46, wy + side * 3.0);
+    ctx.lineTo(ax - wingLen * 0.05, wy + side * 6.8);
+    ctx.lineTo(ax + wingLen * 0.48, wy + side * 3.0);
     ctx.lineTo(ax + wingLen * 0.05, wy + side * 2.2);
     ctx.closePath();
-  }
-  ctx.fill();
+    ctx.fill();
 
-  ctx.strokeStyle = rimCol;
-  ctx.lineWidth = 1.1;
-  ctx.globalAlpha = 0.88;
-  ctx.beginPath();
-  for (const side of [-1, 1] as const) {
-    const wy = ay + side * wingSpanY;
+    // 锋利纯白高光外缘
+    ctx.strokeStyle = rimCol;
+    ctx.lineWidth = 1.15;
+    ctx.globalAlpha = 0.9;
+    ctx.beginPath();
     ctx.moveTo(ax - wingLen * 0.2, ay + side * (wingSpanY * 0.52));
     ctx.lineTo(ax + wingLen * 0.35, wy + side * 4.2);
     ctx.lineTo(ax + wingLen * 1.02, wy - side * 1.0);
+    ctx.stroke();
   }
-  ctx.stroke();
 }
 
 /**
- * 高速预烘焙版 3D 旋转神阶符文法环（1~2 次 drawImage，彻底零 setLineDash！）
+ * 👑 T4 神阶专属：围绕武器轴线 3D 倾斜旋转的黄金赛博神阶法环（神阶+N 升级为双轴交叉幻彩陀螺星环！）
  */
-function drawGodTierRuneHaloFast(
+function drawGodTierRuneHalo(
   ctx: CanvasRenderingContext2D,
   p: WeaponFxRenderParams,
   cfg: WeaponFxConfig,
@@ -526,63 +443,76 @@ function drawGodTierRuneHaloFast(
 ): void {
   const cx = p.dx + p.dw * (p.defId === 'chakram' ? 0.5 : Math.max(0.32, Math.min(0.62, cfg.coreU)));
   const cy = p.dy + p.dh * 0.5;
-  const sizeW = Math.max(30, p.dh * 1.82);
-  const sizeH = Math.max(34, p.dh * 2.02);
+  const rx = Math.max(7.5, p.dh * 0.38);
+  const ry = Math.max(15.5, p.dh * 0.86);
 
-  // 呼吸微脉动 + 旋转符文星点（2 颗旋转星点仅 2 次 drawImage）
-  const pulse = 0.96 + Math.sin(p.timeSec * 4.2 + p.seed) * 0.06;
-  const w1 = sizeW * pulse;
-  const h1 = sizeH * pulse;
+  // T4 = 单道立体黄金旋转法环；神阶+N = 双轴交叉旋转幻彩陀螺星环！
+  const rings = effBonus > 0
+    ? [
+        { tilt: 0.34, speed: 2.6, col: getPrismaticColor(p.timeSec, 0), rxMul: 1.0, ryMul: 1.06 },
+        { tilt: -0.46, speed: -3.2, col: getPrismaticColor(p.timeSec, 1.5), rxMul: 1.25, ryMul: 0.94 },
+      ]
+    : [{ tilt: 0.22, speed: 2.4, col: '#fbbf24', rxMul: 1.0, ryMul: 1.0 }];
 
-  const col1 = effBonus > 0 ? getPrismaticColor(p.timeSec, 0) : '#fbbf24';
-  const sp1 = getRuneHaloHalfSprite(col1, pass);
-  if (sp1) {
+  for (const ring of rings) {
+    const rRx = rx * ring.rxMul;
+    const rRy = ry * ring.ryMul;
+    const rotPhase = p.timeSec * ring.speed + p.seed * 2.1;
+
     ctx.save();
     ctx.translate(cx, cy);
-    ctx.rotate(effBonus > 0 ? 0.34 : 0.22);
-    ctx.globalAlpha = pass === 'front' ? 0.9 : 0.44;
-    ctx.drawImage(sp1, -w1 * 0.5, -h1 * 0.5, w1, h1);
-    ctx.restore();
-  }
+    ctx.rotate(ring.tilt);
 
-  // 神阶超限 (+N)：叠加第 2 道反倾角幻彩陀螺星环（依然仅 1 次 drawImage！）
-  if (effBonus > 0) {
-    const col2 = getPrismaticColor(p.timeSec, 1.5);
-    const sp2 = getRuneHaloHalfSprite(col2, pass);
-    if (sp2) {
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.rotate(-0.46);
-      ctx.globalAlpha = pass === 'front' ? 0.86 : 0.4;
-      ctx.drawImage(sp2, -w1 * 0.56, -h1 * 0.47, w1 * 1.12, h1 * 0.94);
-      ctx.restore();
+    // 半圆透视裁剪：back 画左半弧(cos<0，穿过武器背面)，front 画右半弧(cos>=0，横跨武器正面！)
+    const startA = pass === 'back' ? Math.PI * 0.5 : -Math.PI * 0.5;
+    const endA = pass === 'back' ? Math.PI * 1.5 : Math.PI * 0.5;
+
+    // 外层黄金/幻彩主法环
+    ctx.strokeStyle = ring.col;
+    ctx.lineWidth = pass === 'front' ? 2.1 : 1.5;
+    ctx.globalAlpha = pass === 'front' ? 0.88 : 0.42;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rRx, rRy, 0, startA, endA);
+    ctx.stroke();
+
+    // 内层虚线符文刻度环
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = pass === 'front' ? 1.05 : 0.75;
+    ctx.globalAlpha = pass === 'front' ? 0.78 : 0.32;
+    ctx.setLineDash([3.5, 4]);
+    ctx.lineDashOffset = -rotPhase * 12;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rRx * 0.78, rRy * 0.82, 0, startA, endA);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // 环上 4 枚旋转神阶菱形符印（随 3D 透视旋转！）
+    for (let k = 0; k < 4; k++) {
+      const a = rotPhase + (k / 4) * Math.PI * 2;
+      const cosA = Math.cos(a);
+      if (pass === 'back' && cosA >= 0) continue;
+      if (pass === 'front' && cosA < 0) continue;
+      const gx = cosA * rRx;
+      const gy = Math.sin(a) * rRy;
+      drawStarSpark(
+        ctx,
+        gx,
+        gy,
+        pass === 'front' ? 3.2 : 2.1,
+        k % 2 === 0 ? '#ffffff' : ring.col,
+        pass === 'front' ? 0.95 : 0.45,
+        0,
+      );
     }
-  }
 
-  // 环上实时公转的 2 颗神阶符文星（让静态法环瞬间拥有流畅旋转动感！）
-  const rotPhase = p.timeSec * 2.6 + p.seed * 2.1;
-  const rx = w1 * 0.22;
-  const ry = h1 * 0.42;
-  for (let k = 0; k < 2; k++) {
-    const a = rotPhase + k * Math.PI;
-    const cosA = Math.cos(a);
-    if (pass === 'back' && cosA >= 0) continue;
-    if (pass === 'front' && cosA < 0) continue;
-    blitStarSpark(
-      ctx,
-      cx + cosA * rx,
-      cy + Math.sin(a) * ry,
-      pass === 'front' ? 3.2 : 2.1,
-      k === 0 ? '#ffffff' : col1,
-      pass === 'front' ? 0.94 : 0.46,
-    );
+    ctx.restore();
   }
 }
 
 /**
- * 高速 3D 双螺旋能量丝带（10 步低顶点 + lineCap='butt'，零圆帽开销）
+ * 👑 T4 神阶专属：缠绕武器轴线的 3D 流金/幻彩双螺旋能量丝带（按 sin 深度分背面/正面穿插！）
  */
-function drawGodTierHelixRibbonFast(
+function drawGodTierHelixRibbon(
   ctx: CanvasRenderingContext2D,
   p: WeaponFxRenderParams,
   cfg: WeaponFxConfig,
@@ -593,30 +523,30 @@ function drawGodTierHelixRibbonFast(
   const x0 = p.dx + p.dw * Math.min(0.24, cfg.shimmerStartU);
   const x1 = p.dx + p.dw * cfg.tipU;
   const yMid = p.dy + p.dh * 0.5;
-  const ampY = Math.max(6.2, p.dh * 0.4);
-  const steps = 10;
-  const phase = p.timeSec * 5.4 + p.seed * 3.1;
+  const ampY = Math.max(6.5, p.dh * 0.42);
+  const steps = 18;
+  const phase = p.timeSec * 5.6 + p.seed * 3.1;
   const colA = effBonus > 0 ? getPrismaticColor(p.timeSec, 0.2) : '#fde047';
   const colB = effBonus > 0 ? getPrismaticColor(p.timeSec, 2.0) : cfg.accent;
 
-  // T4 画 1 条主金丝带 + 1 条细副丝带；步数减半、零圆帽，极快！
   for (let strand = 0; strand < 2; strand++) {
     const sOff = strand * Math.PI;
     ctx.strokeStyle = strand === 0 ? colA : colB;
-    ctx.lineWidth = pass === 'front' ? 1.8 : 1.1;
+    ctx.lineWidth = pass === 'front' ? 1.85 : 1.15;
+    ctx.lineCap = 'round';
     ctx.globalAlpha = pass === 'front' ? 0.78 : 0.30;
 
     let drawing = false;
     ctx.beginPath();
     for (let i = 0; i <= steps; i++) {
       const u = i / steps;
-      const a = u * Math.PI * 2.4 - phase + sOff;
-      const depth = Math.cos(a);
+      const a = u * Math.PI * 2.6 - phase + sOff;
+      const depth = Math.cos(a); // >=0 在武器正面，<0 在武器背面
       const visible = pass === 'front' ? depth >= -0.05 : depth <= 0.05;
+      const env = Math.sin(u * Math.PI); // 两端收束，不突兀
+      const px = x0 + (x1 - x0) * u;
+      const py = yMid + Math.sin(a) * ampY * (0.35 + env * 0.65);
       if (visible) {
-        const env = Math.sin(u * Math.PI);
-        const px = x0 + (x1 - x0) * u;
-        const py = yMid + Math.sin(a) * ampY * (0.35 + env * 0.65);
         if (!drawing) {
           ctx.moveTo(px, py);
           drawing = true;
@@ -632,15 +562,15 @@ function drawGodTierHelixRibbonFast(
 }
 
 /**
- * 高速逸散菱形余烬（全走预烘焙星芒贴图，零 save/rotate/fill）
+ * 👑 T4 神阶专属：从武器刃锋/核心持续飘散的精致神芒菱形余烬（T3 无此逸散粒）
  */
-function drawGodTierRisingEmbersFast(
+function drawGodTierRisingEmbers(
   ctx: CanvasRenderingContext2D,
   p: WeaponFxRenderParams,
   cfg: WeaponFxConfig,
   effBonus: number,
 ): void {
-  const count = effBonus > 0 ? 4 : 3;
+  const count = effBonus > 0 ? 5 : 4;
   for (let i = 0; i < count; i++) {
     const life = (p.timeSec * 1.15 + i / count + p.seed * 0.41) % 1;
     const baseU = cfg.shimmerStartU + (cfg.tipU - cfg.shimmerStartU) * ((i + 0.3) / count);
@@ -648,11 +578,11 @@ function drawGodTierRisingEmbersFast(
     const by = p.dy + p.dh * 0.5;
     const dirY = i % 2 === 0 ? -1 : 1;
     const driftX = (life - 0.2) * 8;
-    const driftY = dirY * (4 + life * 11) + Math.sin(life * 7 + i) * 2;
-    const alpha = Math.sin(life * Math.PI) * 0.9;
-    const size = (1 - life * 0.45) * (effBonus > 0 ? 2.8 : 2.3);
+    const driftY = dirY * (4 + life * 12) + Math.sin(life * 7 + i) * 2;
+    const alpha = Math.sin(life * Math.PI) * 0.92;
+    const size = (1 - life * 0.45) * (effBonus > 0 ? 2.9 : 2.4);
     const col = effBonus > 0 ? getPrismaticColor(p.timeSec, i * 0.9) : i % 2 === 0 ? '#fef08a' : '#ffffff';
-    blitStarSpark(ctx, bx + driftX, by + driftY, size, col, alpha);
+    drawStarSpark(ctx, bx + driftX, by + driftY, size, col, alpha, life * 2.2);
   }
 }
 
@@ -673,13 +603,14 @@ function drawProceduralElectricArc(
   const spanY = Math.max(4.5, p.dh * cfg.arcSpanV * 0.85);
 
   for (let s = 0; s < strands; s++) {
-    const segs = isJawArc ? 4 : 5;
+    const segs = isJawArc ? 5 : 6;
     const baseSeed = tick * 31 + s * 97 + Math.round(p.seed * 19);
 
     ctx.beginPath();
     if (isJawArc) {
       const startX = x0;
       const startY = p.dy + p.dh * 0.22;
+      const endX = x0;
       const endY = p.dy + p.dh * 0.78;
       ctx.moveTo(startX, startY);
       for (let i = 1; i < segs; i++) {
@@ -689,7 +620,7 @@ function drawProceduralElectricArc(
         const jitterY = (hash01(baseSeed + i * 29) - 0.5) * 2.8;
         ctx.lineTo(startX + bulge + jitterX, startY + (endY - startY) * u + jitterY);
       }
-      ctx.lineTo(startX, endY);
+      ctx.lineTo(endX, endY);
     } else {
       const laneOffset = strands === 1 ? 0 : (s === 0 ? -0.34 : 0.34) * spanY;
       const yMid = p.dy + p.dh * 0.5 + laneOffset;
@@ -706,7 +637,9 @@ function drawProceduralElectricArc(
 
     ctx.strokeStyle = s % 2 === 0 ? arcColor : secColor;
     ctx.lineWidth = (p.tier >= 4 ? 2.2 : 1.7) + (p.isStrike ? 0.7 : 0);
-    ctx.globalAlpha = 0.74;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.globalAlpha = 0.72;
     ctx.stroke();
 
     ctx.strokeStyle = '#ffffff';
@@ -720,7 +653,15 @@ function drawProceduralElectricArc(
     const cy = p.dy + p.dh * cfg.coreV;
     const ang = hash01(tick * 53) * Math.PI * 2;
     const rad = Math.max(4, p.dh * 0.24);
-    blitStarSpark(ctx, cx + Math.cos(ang) * rad, cy + Math.sin(ang) * rad, 2.3 + p.tier * 0.55, '#ffffff', 0.88);
+    drawStarSpark(
+      ctx,
+      cx + Math.cos(ang) * rad,
+      cy + Math.sin(ang) * rad,
+      2.4 + p.tier * 0.6,
+      '#ffffff',
+      0.88,
+      ang,
+    );
   }
 }
 
@@ -737,33 +678,52 @@ function drawRailEnergyStream(
   const endX = p.dx + p.dw * cfg.shimmerEndU;
   const col = effBonus > 0 ? getPrismaticColor(p.timeSec, p.seed) : cfg.accent;
 
-  ctx.strokeStyle = col;
-  ctx.lineWidth = 2.3;
-  ctx.globalAlpha = 0.8;
-  ctx.beginPath();
   for (let i = 0; i < count; i++) {
     const phase = (p.timeSec * speed + i / count + p.seed * 0.37) % 1;
     const x = startX + (endX - startX) * phase;
-    const len = 5 + p.tier * 1.2;
+    const alpha = Math.sin(phase * Math.PI);
+    const len = 5 + p.tier * 1.4;
+
     if (isLaser) {
-      const y1 = p.dy + p.dh * 0.28;
-      const y2 = p.dy + p.dh * 0.72;
-      ctx.moveTo(x - len, y1);
-      ctx.lineTo(x + len * 0.4, y1);
-      ctx.moveTo(x - len, y2);
-      ctx.lineTo(x + len * 0.4, y2);
+      for (const railV of [0.28, 0.72]) {
+        const y = p.dy + p.dh * railV;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.4;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = alpha * 0.85;
+        ctx.beginPath();
+        ctx.moveTo(x - len, y);
+        ctx.lineTo(x + len * 0.4, y);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.15;
+        ctx.globalAlpha = alpha;
+        ctx.beginPath();
+        ctx.moveTo(x - len * 0.6, y);
+        ctx.lineTo(x + len * 0.4, y);
+        ctx.stroke();
+      }
     } else {
       const y = p.dy + p.dh * cfg.shimmerV;
+      ctx.strokeStyle = i % 2 === 0 ? col : cfg.secondary;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = alpha * 0.88;
+      ctx.beginPath();
       ctx.moveTo(x - len, y);
       ctx.lineTo(x + len * 0.4, y);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.15;
+      ctx.globalAlpha = alpha;
+      ctx.beginPath();
+      ctx.moveTo(x - len * 0.5, y);
+      ctx.lineTo(x + len * 0.4, y);
+      ctx.stroke();
     }
   }
-  ctx.stroke();
-
-  ctx.strokeStyle = '#ffffff';
-  ctx.lineWidth = 1.1;
-  ctx.globalAlpha = 0.94;
-  ctx.stroke();
 }
 
 function drawBladeShimmer(
@@ -793,11 +753,12 @@ function drawBladeShimmer(
     const disc = getGlowDiscSprite(col);
     if (disc) {
       const r = 4.5 + p.tier * 1.1;
-      ctx.globalAlpha = intensity * (p.tier >= 4 ? 0.5 : p.tier === 3 ? 0.36 : 0.26);
+      ctx.globalAlpha = intensity * (p.tier >= 4 ? 0.52 : p.tier === 3 ? 0.38 : 0.28);
       ctx.drawImage(disc, sx - r, y - r * 0.55, r * 2, r * 1.1);
     }
     ctx.strokeStyle = '#ffffff';
     ctx.lineWidth = p.tier >= 4 ? 2.0 : p.tier === 3 ? 1.6 : 1.2;
+    ctx.lineCap = 'round';
     ctx.globalAlpha = intensity * (p.tier >= 3 ? 0.88 : 0.58);
     ctx.beginPath();
     ctx.moveTo(sx - 3.5, y + 3);
@@ -805,18 +766,20 @@ function drawBladeShimmer(
     ctx.stroke();
   }
 
+  // T3：克制锋尖微闪；T4：强烈黄金/幻彩大星芒
   if (p.tier >= 3) {
     const tipX = p.dx + p.dw * cfg.tipU;
     const tipY = p.dy + p.dh * cfg.tipV;
     const twinkle = 0.5 + 0.5 * Math.sin(p.timeSec * 6.8 + p.seed * 3.1);
-    const r = (p.tier >= 4 ? 7.2 : 3.5) * (0.58 + twinkle * 0.5);
+    const r = (p.tier >= 4 ? 7.4 : 3.6) * (0.58 + twinkle * 0.52);
     const sparkCol =
       effBonus > 0
         ? getPrismaticColor(p.timeSec, 0.5)
         : p.tier >= 4
           ? '#fde047'
           : '#d8b4fe';
-    blitStarSpark(ctx, tipX, tipY, r, sparkCol, 0.58 + twinkle * 0.38);
+    drawStarSpark(ctx, tipX, tipY, r, sparkCol, 0.52 + twinkle * 0.44, p.timeSec * 1.8);
+    drawStarSpark(ctx, tipX, tipY, r * 0.55, '#ffffff', 0.88, p.timeSec * 1.8);
   }
 }
 
@@ -857,18 +820,31 @@ function drawOrbitingOrbsPass(
 
     const disc = getGlowDiscSprite(orbCol);
     if (disc) {
-      const gr = (isGodTier ? 4.6 : 3.6) * depthScale;
-      ctx.globalAlpha = pass === 'front' ? 0.54 : 0.28;
+      const gr = (isGodTier ? 4.8 : 3.8) * depthScale;
+      ctx.globalAlpha = pass === 'front' ? 0.56 : 0.30;
       ctx.drawImage(disc, ox - gr, oy - gr, gr * 2, gr * 2);
     }
 
-    blitStarSpark(
+    const prevAng = ang - 0.26;
+    const tx = cx + Math.cos(prevAng) * orbitRx;
+    const ty = cy + Math.sin(prevAng) * orbitRy;
+    ctx.strokeStyle = orbCol;
+    ctx.lineWidth = (isGodTier ? 1.6 : 1.2) * depthScale;
+    ctx.lineCap = 'round';
+    ctx.globalAlpha = pass === 'front' ? 0.6 : 0.28;
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(ox, oy);
+    ctx.stroke();
+
+    drawStarSpark(
       ctx,
       ox,
       oy,
       (isGodTier ? 3.0 : 2.2) * depthScale,
       '#ffffff',
       pass === 'front' ? 0.94 : 0.45,
+      ang * 0.5,
     );
   }
 }

@@ -633,10 +633,9 @@ export class RigRenderer {
     const effectiveRaw = rawDpr * Math.max(1, cssScale);
     let dpr: number;
     if (this.nativeSharpness && !this.ecoMode) {
-      // 2.4M 像素预算（超越真 1080P 且零拉伸模糊，同时避免 2K 165Hz 满载神阶技能时 Canvas2D 像素填充带宽见顶）
-      const maxPx = 2_400_000;
+      const maxPx = 3_800_000;
       const budgetDpr = Math.sqrt(maxPx / Math.max(1, this.viewW * this.viewH));
-      dpr = Math.round(Math.max(1, Math.min(2.2, effectiveRaw, budgetDpr)) * 1000) / 1000;
+      dpr = Math.round(Math.max(1, Math.min(2.5, effectiveRaw, budgetDpr)) * 1000) / 1000;
     } else {
       dpr = computeBudgetDpr(this.viewW, this.viewH, effectiveRaw, this.ecoMode);
     }

@@ -426,6 +426,30 @@ const LAB_STYLE = `
   font-size: 11px;
   pointer-events: none;
 }
+.dev-lab-perfbar {
+  position: absolute;
+  bottom: 10px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.84);
+  border: 1px solid rgba(56, 189, 248, 0.32);
+  backdrop-filter: blur(6px);
+  z-index: 6;
+}
+.dev-lab-perf-lbl {
+  font: 800 10.5px/1 system-ui, "PingFang SC", sans-serif;
+  color: #7dd3fc;
+  margin-right: 1px;
+}
+.dev-lab-perfbar .dev-lab-btn {
+  padding: 3.5px 7px;
+  font-size: 10.8px;
+}
 `;
 
 /** 创建 2× HiDPI 锐利实绘小图标画布（图标清晰绝不发糊） */
@@ -509,7 +533,19 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           <div class="dev-lab-stat" id="dev-lab-counts">敌 0 · 弹 0 · 粒 0 · 刀光 0</div>
           <div class="dev-lab-stat" id="dev-lab-active-info">加载中...</div>
         </div>
-        <div class="dev-lab-hint">WASD 移动 · 空格 0CD 放奥义 · 左键点击武器追加槽位 · 右键卸下 · 点击画布放木桩/刷怪</div>
+        <div class="dev-lab-perfbar" id="dev-lab-perfbar">
+          <span class="dev-lab-perf-lbl">画质</span>
+          <button class="dev-lab-btn" data-qual="eco" title="1× 逻辑分辨率（省电模式，同主游戏省电画质）">省电 1×</button>
+          <button class="dev-lab-btn" data-qual="hd" title="2.1M 像素预算（同主游戏高清画质）">高清 2.1M</button>
+          <button class="dev-lab-btn active" data-qual="native" title="最高 3.8M 原生 2K 锐利清晰度">原生 2K</button>
+          <span style="width:1px;height:14px;background:rgba(148,163,184,0.28);margin:0 2px;"></span>
+          <span class="dev-lab-perf-lbl">帧率</span>
+          <button class="dev-lab-btn" data-fps="60">60帧</button>
+          <button class="dev-lab-btn" data-fps="90">90帧</button>
+          <button class="dev-lab-btn active" data-fps="120">120帧</button>
+          <button class="dev-lab-btn" data-fps="0" title="不锁帧，跑满显示器原生 165Hz / 240Hz">不限</button>
+        </div>
+        <div class="dev-lab-hint">WASD 移动 · 空格 0CD 放奥义 · 左键武器追加 · 右键卸下 · 点画布放木桩</div>
       </main>
     </div>
   `;
@@ -540,15 +576,21 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   let isOpen = false;
   let rafId = 0;
   let lastTs = 0;
-  let fpsAccum = 0;
-  let fpsFrames = 0;
+  let nextFrameAt = 0;
+  let perfLastFlush = 0;
+  let perfFrames = 0;
+  let perfStepMs = 0;
+  let perfRenderMs = 0;
 
-  // 状态配置（Tab 1 升级为真实 6 槽多武器自由混搭）
+  // 状态配置（Tab 1 升级为真实 6 槽多武器自由混搭 + 独立画质/帧率压测控制）
   const state = {
     tab: 'weapons' as LabTab,
     chapterId: 'bamboo' as ChapterId,
     timeScale: 1,
     paused: false,
+    quality: 'native' as 'eco' | 'hd' | 'native',
+    /** 0 = 不限（跑满 165Hz/240Hz 原生刷新率），60 / 90 / 120 = 相位锁帧（同主游戏） */
+    targetFps: 120 as 0 | 60 | 90 | 120,
     // Tab 1: Multi-Weapon 6-Slot Loadout
     selectedWeaponId: 'katana',
     weaponTier: 4 as WeaponTier,
@@ -1272,8 +1314,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     panelEl.scrollTop = prevScrollTop;
   }
 
-  function stepLabOnce(dt: number): void {
-    if (!labEngine || !labRenderer) return;
+  function stepLabOnce(dt: number): { stepMs: number; renderMs: number } {
+    if (!labEngine || !labRenderer) return { stepMs: 0, renderMs: 0 };
     if (state.tab !== 'enemies' && state.invincibleDummies) {
       for (const e of labEngine.enemies) {
         e.hp = e.maxHp;
@@ -1289,35 +1331,70 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         state.autoUltTimer = 2.6;
       }
     }
+    const t0 = performance.now();
     labEngine.step(dt, getMoveInput());
+    const t1 = performance.now();
     labRenderer.render(labEngine, dt);
+    const t2 = performance.now();
     countsEl.textContent = `敌 ${labEngine.enemies.length} · 弹 ${labEngine.projectiles.length} · 粒 ${labEngine.particles.length} · 刀光 ${labEngine.slashBursts.length + labEngine.shockwaves.length}`;
+    return { stepMs: t1 - t0, renderMs: t2 - t1 };
   }
 
-  function loop(ts: number): void {
+  function loop(now: number): void {
     if (!isOpen) return;
-    const rawDt = lastTs > 0 ? Math.min(0.05, (ts - lastTs) / 1000) : 1 / 60;
-    lastTs = ts;
-    fpsAccum += rawDt;
-    fpsFrames += 1;
-    if (fpsAccum >= 0.4) {
-      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${state.paused ? 'PAUSED' : `${state.timeScale}×`} · ${canvas.width}×${canvas.height}`;
-      fpsAccum = 0;
-      fpsFrames = 0;
+
+    // 精准相位帧率控制器（与主游戏 main.ts 完全同源：支持 60 / 90 / 120 帧平滑锁帧，或 0=不限跑满 165Hz）
+    if (state.targetFps > 0) {
+      const minIntervalMs = 1000 / state.targetFps;
+      if (now < nextFrameAt - 1.4) {
+        rafId = requestAnimationFrame(loop);
+        return;
+      }
+      if (now - nextFrameAt > minIntervalMs * 2) {
+        nextFrameAt = now + minIntervalMs;
+      } else {
+        nextFrameAt += minIntervalMs;
+      }
     }
+
+    const rawDt = lastTs > 0 ? Math.min(0.05, (now - lastTs) / 1000) : 1 / 60;
+    lastTs = now;
+
     if (!state.paused) {
-      stepLabOnce(rawDt * state.timeScale);
+      const m = stepLabOnce(rawDt * state.timeScale);
+      perfStepMs += m.stepMs;
+      perfRenderMs += m.renderMs;
     } else if (labEngine && labRenderer) {
+      const t0 = performance.now();
       labRenderer.render(labEngine, 0);
+      perfRenderMs += performance.now() - t0;
     }
+
+    perfFrames += 1;
+    const elapsed = now - perfLastFlush;
+    if (elapsed >= 300) {
+      const fps = Math.round((perfFrames * 1000) / Math.max(1, elapsed));
+      const avgStep = (perfStepMs / perfFrames).toFixed(1);
+      const avgRender = (perfRenderMs / perfFrames).toFixed(1);
+      const capTag = state.targetFps === 0 ? '不限' : `${state.targetFps}限`;
+      fpsEl.textContent = `${fps} FPS (${capTag}) · 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms · ${canvas.width}×${canvas.height}`;
+      perfFrames = 0;
+      perfStepMs = 0;
+      perfRenderMs = 0;
+      perfLastFlush = now;
+    }
+
     rafId = requestAnimationFrame(loop);
   }
 
   function syncCanvasSize(): void {
     if (!labRenderer) return;
+    const isEco = state.quality === 'eco';
+    labRenderer.nativeSharpness = state.quality === 'native';
+    if (labEngine) labEngine.ecoMode = isEco;
     const rect = stageEl.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
-      labRenderer.syncViewport(rect.width, rect.height, false);
+      labRenderer.syncViewport(rect.width, rect.height, isEco);
     }
   }
 
@@ -1335,8 +1412,6 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       labEngine.playerY = ARENA_H / 2;
       clearWorldEntities(labEngine);
       labRenderer = new RigRenderer(canvas);
-      // 开启 1:1 桌面原生锐利清晰度，彻底杜绝宽屏/2K 屏拉伸发糊
-      labRenderer.nativeSharpness = true;
       applyWeaponSetup();
     }
     if (!stageResizeObserver && typeof ResizeObserver !== 'undefined') {
@@ -1350,7 +1425,13 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     renderProfileSwitcher();
     renderPanel();
     updateHudLabel();
+    const now = performance.now();
     lastTs = 0;
+    nextFrameAt = now;
+    perfLastFlush = now;
+    perfFrames = 0;
+    perfStepMs = 0;
+    perfRenderMs = 0;
     rafId = requestAnimationFrame(loop);
   }
 
@@ -1399,6 +1480,30 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       state.chapterId = (btn.dataset.ch as ChapterId) || 'bamboo';
       if (labEngine) labEngine.chapterId = state.chapterId;
       overlay.querySelectorAll<HTMLButtonElement>('[data-ch]').forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  // 画质与帧率上限控制（独立压测 165Hz 不限 vs 120/90/60 锁帧，以及 省电 1× / 高清 2.1M / 原生 2K）
+  const perfBar = overlay.querySelector<HTMLDivElement>('#dev-lab-perfbar')!;
+  perfBar.addEventListener('click', (e) => e.stopPropagation());
+  perfBar.querySelectorAll<HTMLButtonElement>('[data-qual]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.quality = (btn.dataset.qual as 'eco' | 'hd' | 'native') || 'native';
+      perfBar.querySelectorAll<HTMLButtonElement>('[data-qual]').forEach((b) => b.classList.toggle('active', b === btn));
+      syncCanvasSize();
+    });
+  });
+  perfBar.querySelectorAll<HTMLButtonElement>('[data-fps]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const v = Number(btn.dataset.fps);
+      state.targetFps = v === 60 ? 60 : v === 90 ? 90 : v === 120 ? 120 : 0;
+      perfBar.querySelectorAll<HTMLButtonElement>('[data-fps]').forEach((b) => b.classList.toggle('active', b === btn));
+      const now = performance.now();
+      nextFrameAt = now;
+      perfLastFlush = now;
+      perfFrames = 0;
+      perfStepMs = 0;
+      perfRenderMs = 0;
     });
   });
 
