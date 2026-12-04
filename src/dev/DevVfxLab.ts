@@ -4,14 +4,14 @@
  * 工程隔离机制（业界标准 Vite 编译期 Tree-Shaking）：
  * - 本文件仅在 `src/main.ts` 的 `if (import.meta.env.DEV) { import('./dev/DevVfxLab')... }` 分支中动态加载。
  * - `vite build` 生产打包时 `import.meta.env.DEV` 被静态替换为 `false`，Rollup 死代码消除会把本模块及全部 CSS/文案彻底剥离（正式包 0 字节、无任何隐藏入口）。
- * - 内部直接驱动真实 `GameEngine (sandboxMode = true)` + `RigRenderer`，100% 复现局内全部武器阶变、元素共鸣、6 英雄奥义与 16 种妖灵/Boss 攻击模组。
+ * - 内部直接驱动真实 `GameEngine (sandboxMode = true)` + `RigRenderer (nativeSharpness = true)`，100% 复现局内全部武器阶变、多武器自由混搭、元素共鸣、6 英雄奥义与 16 种妖灵/Boss 攻击模组。
  */
 
 import { ELITE_AFFIX_LIST, ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { ARENA_H, ARENA_W, GameEngine, InputState } from '@core/GameEngine';
-import { HEROES, HERO_LIST, HERO_SKINS, resolveHeroSkin } from '@core/heroes';
+import { HEROES, HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { ChapterId, EliteAffix, EnemyKind, HeroId, WeaponTier } from '@core/types';
-import { RigRenderer } from '@render/RigRenderer';
+import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { getVisualProfile, setVisualProfile, VfxPackId, WeaponPackId } from '@render/visualProfile';
 import { registerDevPixelfxPack } from './packs/pixelfxVfxPack';
 
@@ -21,6 +21,11 @@ export interface DevVfxLabHooks {
 }
 
 type LabTab = 'weapons' | 'heroes' | 'enemies';
+
+interface LoadoutSlot {
+  id: string;
+  tier: WeaponTier;
+}
 
 const LAB_STYLE = `
 .dev-lab-fab {
@@ -69,13 +74,16 @@ const LAB_STYLE = `
   display: none;
 }
 .dev-lab-topbar {
-  height: 48px;
+  min-height: 46px;
+  height: auto;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 0 14px;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  column-gap: 10px;
+  padding: 6px 14px;
   background: rgba(15, 23, 42, 0.96);
   border-bottom: 1px solid rgba(148, 163, 184, 0.2);
 }
@@ -87,6 +95,7 @@ const LAB_STYLE = `
   font-weight: 800;
   color: #ffffff;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 .dev-lab-pill {
   padding: 2px 7px;
@@ -99,17 +108,19 @@ const LAB_STYLE = `
 .dev-lab-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: wrap;
 }
 .dev-lab-btn {
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 7px;
   border: 1px solid rgba(148, 163, 184, 0.25);
   background: rgba(30, 41, 59, 0.82);
   color: #cbd5e1;
-  font: 600 11.5px/1.1 system-ui, "PingFang SC", sans-serif;
+  font: 600 11.5px/1.15 system-ui, "PingFang SC", sans-serif;
   cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
   transition: all 0.12s ease;
 }
 .dev-lab-btn:hover {
@@ -140,7 +151,7 @@ const LAB_STYLE = `
   display: flex;
 }
 .dev-lab-sidebar {
-  width: 326px;
+  width: 356px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -152,7 +163,7 @@ const LAB_STYLE = `
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 4px;
-  padding: 8px;
+  padding: 7px 8px;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
 }
 .dev-lab-tab {
@@ -172,16 +183,23 @@ const LAB_STYLE = `
 .dev-lab-panel {
   flex: 1;
   overflow-y: auto;
-  padding: 10px;
+  padding: 9px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 9px;
+}
+.dev-lab-panel::-webkit-scrollbar {
+  width: 6px;
+}
+.dev-lab-panel::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.28);
+  border-radius: 999px;
 }
 .dev-lab-sec {
   background: rgba(15, 23, 42, 0.85);
   border: 1px solid rgba(148, 163, 184, 0.15);
   border-radius: 10px;
-  padding: 9px;
+  padding: 8px;
   display: flex;
   flex-direction: column;
   gap: 7px;
@@ -193,51 +211,159 @@ const LAB_STYLE = `
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 6px;
 }
 .dev-lab-grid-2 {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 5px;
 }
 .dev-lab-grid-3 {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 .dev-lab-grid-4 {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px;
 }
-.dev-lab-item-btn {
+
+/* 6 槽多武器配装栏（置顶吸顶，滚动下方图鉴时始终可见） */
+.dev-lab-sec-sticky {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: rgba(11, 18, 34, 0.97);
+  border-color: rgba(56, 189, 248, 0.34);
+  box-shadow: 0 6px 16px rgba(2, 6, 23, 0.55);
+}
+.dev-lab-dock {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 5px;
+}
+.dev-lab-slot {
+  position: relative;
+  height: 44px;
+  border-radius: 8px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.28);
+  background: rgba(2, 6, 23, 0.55);
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border-radius: 7px;
+  justify-content: center;
+  color: rgba(148, 163, 184, 0.45);
+  font: 700 13px/1 monospace;
+  cursor: default;
+  overflow: hidden;
+  transition: transform 0.1s ease, border-color 0.12s ease, background 0.12s ease;
+}
+.dev-lab-slot.filled {
+  border-style: solid;
+  background: rgba(15, 23, 42, 0.92);
+  cursor: pointer;
+}
+.dev-lab-slot.filled:hover {
+  transform: translateY(-1px);
+  background: rgba(127, 29, 29, 0.42);
+}
+.dev-lab-slot-tier {
+  position: absolute;
+  left: 3px;
+  top: 2px;
+  font: 800 9px/1 monospace;
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: rgba(2, 6, 23, 0.85);
+}
+.dev-lab-slot-rm {
+  position: absolute;
+  right: 2px;
+  top: 1px;
+  font: 800 10px/1 sans-serif;
+  color: #fda4af;
+  opacity: 0;
+  transition: opacity 0.1s ease;
+}
+.dev-lab-slot.filled:hover .dev-lab-slot-rm {
+  opacity: 1;
+}
+
+/* 实绘图标卡片（武器 / 英雄 / 皮肤 / 妖灵 / Boss） */
+.dev-lab-icon-card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  border-radius: 8px;
   border: 1px solid rgba(148, 163, 184, 0.2);
-  background: rgba(30, 41, 59, 0.6);
+  background: rgba(30, 41, 59, 0.58);
   color: #cbd5e1;
   font: 600 11.5px/1.2 system-ui, "PingFang SC", sans-serif;
   cursor: pointer;
   text-align: left;
   transition: all 0.12s ease;
+  min-width: 0;
 }
-.dev-lab-item-btn:hover {
-  border-color: rgba(148, 163, 184, 0.55);
+.dev-lab-icon-card:hover {
+  border-color: rgba(125, 211, 252, 0.65);
+  background: rgba(30, 41, 59, 0.88);
   color: #ffffff;
 }
-.dev-lab-item-btn.active {
-  background: rgba(14, 165, 233, 0.24);
+.dev-lab-icon-card.active {
+  background: rgba(14, 165, 233, 0.22);
   border-color: #38bdf8;
   color: #ffffff;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.25);
 }
-.dev-lab-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 999px;
+.dev-lab-icon-card.equipped {
+  border-color: rgba(250, 204, 21, 0.6);
+}
+.dev-lab-thumb-box {
   flex-shrink: 0;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 50%, rgba(30, 41, 59, 0.9), rgba(2, 6, 23, 0.92));
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
+.dev-lab-card-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.dev-lab-card-name {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dev-lab-card-sub {
+  font-size: 9.5px;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dev-lab-count-badge {
+  position: absolute;
+  top: 3px;
+  right: 4px;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #f59e0b, #ea580c);
+  color: #ffffff;
+  font: 800 9.5px/1.15 monospace;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+}
+
 .dev-lab-info {
   font-size: 11px;
   line-height: 1.45;
@@ -272,6 +398,7 @@ const LAB_STYLE = `
   position: absolute;
   top: 10px;
   left: 12px;
+  right: 12px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -281,8 +408,8 @@ const LAB_STYLE = `
 .dev-lab-stat {
   padding: 4px 9px;
   border-radius: 7px;
-  background: rgba(2, 6, 23, 0.78);
-  border: 1px solid rgba(56, 189, 248, 0.3);
+  background: rgba(2, 6, 23, 0.8);
+  border: 1px solid rgba(56, 189, 248, 0.32);
   color: #bae6fd;
   font: 700 11px/1.2 monospace;
 }
@@ -292,13 +419,34 @@ const LAB_STYLE = `
   right: 12px;
   padding: 5px 10px;
   border-radius: 8px;
-  background: rgba(2, 6, 23, 0.76);
+  background: rgba(2, 6, 23, 0.78);
   border: 1px solid rgba(148, 163, 184, 0.25);
   color: #cbd5e1;
   font-size: 11px;
   pointer-events: none;
 }
 `;
+
+/** 创建 2× HiDPI 锐利实绘小图标画布（图标清晰绝不发糊） */
+function createThumbCanvas(
+  cssW: number,
+  cssH: number,
+  draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+): HTMLCanvasElement {
+  const dpr = Math.min(2, typeof window !== 'undefined' ? window.devicePixelRatio || 2 : 2);
+  const c = document.createElement('canvas');
+  c.width = Math.round(cssW * dpr);
+  c.height = Math.round(cssH * dpr);
+  c.style.width = `${cssW}px`;
+  c.style.height = `${cssH}px`;
+  c.style.display = 'block';
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    draw(ctx, cssW, cssH);
+  }
+  return c;
+}
 
 export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   if (document.getElementById('dev-vfx-lab-fab')) return;
@@ -335,37 +483,38 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         <button class="dev-lab-btn" data-scale="0.15">🔬 0.15× 逐帧</button>
         <button class="dev-lab-btn" id="dev-lab-pause">⏸ 暂停</button>
         <button class="dev-lab-btn" id="dev-lab-step">⏭ +1帧</button>
-        <span style="width:1px;height:18px;background:rgba(148,163,184,0.25);margin:0 2px;"></span>
+        <span style="width:1px;height:16px;background:rgba(148,163,184,0.25);margin:0 1px;"></span>
         <button class="dev-lab-btn active" data-ch="bamboo">夜竹</button>
         <button class="dev-lab-btn" data-ch="shrine">绯社</button>
         <button class="dev-lab-btn" data-ch="void">虚空</button>
-        <span style="width:1px;height:18px;background:rgba(148,163,184,0.25);margin:0 2px;"></span>
+        <span style="width:1px;height:16px;background:rgba(148,163,184,0.25);margin:0 1px;"></span>
         <button class="dev-lab-btn danger" id="dev-lab-close">✕ 退出 (ESC)</button>
       </div>
     </div>
     <div class="dev-lab-body">
       <aside class="dev-lab-sidebar">
-        <div class="dev-lab-sec" style="margin:8px 8px 0;padding:8px;border-color:rgba(56,189,248,0.32);background:rgba(14,165,233,0.08);" id="dev-lab-profile-box"></div>
+        <div class="dev-lab-sec" style="margin:8px 8px 0;padding:7px 8px;border-color:rgba(56,189,248,0.32);background:rgba(14,165,233,0.08);" id="dev-lab-profile-box"></div>
         <div class="dev-lab-tabs">
-          <button class="dev-lab-tab active" data-tab="weapons">🗡️ 武器/阶变</button>
+          <button class="dev-lab-tab active" data-tab="weapons">🗡️ 武器/配装</button>
           <button class="dev-lab-tab" data-tab="heroes">🌟 英雄/奥义</button>
           <button class="dev-lab-tab" data-tab="enemies">👹 妖灵/Boss</button>
         </div>
         <div class="dev-lab-panel" id="dev-lab-panel"></div>
       </aside>
-      <main class="dev-lab-stage">
+      <main class="dev-lab-stage" id="dev-lab-stage">
         <canvas class="dev-lab-canvas" id="dev-lab-canvas"></canvas>
         <div class="dev-lab-hud">
           <div class="dev-lab-stat" id="dev-lab-fps">60 FPS</div>
           <div class="dev-lab-stat" id="dev-lab-counts">敌 0 · 弹 0 · 粒 0 · 刀光 0</div>
-          <div class="dev-lab-stat" id="dev-lab-active-info">星钢太刀 · 四阶神阶</div>
+          <div class="dev-lab-stat" id="dev-lab-active-info">加载中...</div>
         </div>
-        <div class="dev-lab-hint">WASD 移动 · 空格 0CD 放奥义 · 点击画布定点刷怪/移木桩</div>
+        <div class="dev-lab-hint">WASD 移动 · 空格 0CD 放奥义 · 左键点击武器追加槽位 · 右键卸下 · 点击画布放木桩/刷怪</div>
       </main>
     </div>
   `;
   document.body.appendChild(overlay);
 
+  const stageEl = overlay.querySelector<HTMLElement>('#dev-lab-stage')!;
   const canvas = overlay.querySelector<HTMLCanvasElement>('#dev-lab-canvas')!;
   const profileBoxEl = overlay.querySelector<HTMLDivElement>('#dev-lab-profile-box')!;
   const panelEl = overlay.querySelector<HTMLDivElement>('#dev-lab-panel')!;
@@ -375,101 +524,37 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   const WEAPON_PACK_LABELS: Record<WeaponPackId, string> = {
     route_b_hd: '路线B 高清PNG',
-    classic_v1: '初版矢量 V1',
+    classic_v1: '现网矢量 (main)',
   };
   const VFX_PACK_LABELS: Record<VfxPackId, string> = {
     route_b_2k: '路线B 2K硬边',
     pixelfx_dev: 'pixelfx 像素',
-    classic_v1: '初版经典 V1',
+    classic_v1: '现网原版 (main)',
   };
-
-  function renderProfileSwitcher(): void {
-    const p = getVisualProfile();
-    profileBoxEl.innerHTML = '';
-
-    const head = document.createElement('div');
-    head.className = 'dev-lab-sec-title';
-    head.innerHTML = `<span>🎨 视觉版本混搭器（热切换）</span><span style="color:#fde047;font-family:monospace;">同步主游戏</span>`;
-    profileBoxEl.appendChild(head);
-
-    // 1. 武器外观插槽
-    const rowW = document.createElement('div');
-    rowW.className = 'dev-lab-grid-2';
-    (['route_b_hd', 'classic_v1'] as WeaponPackId[]).forEach((wid) => {
-      const b = document.createElement('button');
-      b.className = `dev-lab-btn${p.weaponPack === wid ? ' active' : ''}`;
-      b.dataset.wpack = wid;
-      b.textContent = `🗡️ ${WEAPON_PACK_LABELS[wid]}`;
-      b.onclick = () => {
-        setVisualProfile({ weaponPack: wid });
-        renderProfileSwitcher();
-        updateHudLabel();
-      };
-      rowW.appendChild(b);
-    });
-    profileBoxEl.appendChild(rowW);
-
-    // 2. 战斗特效插槽
-    const rowV = document.createElement('div');
-    rowV.className = 'dev-lab-grid-3';
-    (['route_b_2k', 'pixelfx_dev', 'classic_v1'] as VfxPackId[]).forEach((vid) => {
-      const b = document.createElement('button');
-      b.className = `dev-lab-btn${p.vfxPack === vid ? ' active' : ''}`;
-      b.dataset.vpack = vid;
-      b.textContent = VFX_PACK_LABELS[vid];
-      b.onclick = () => {
-        setVisualProfile({ vfxPack: vid });
-        renderProfileSwitcher();
-        updateHudLabel();
-      };
-      rowV.appendChild(b);
-    });
-    profileBoxEl.appendChild(rowV);
-
-    // 3. 常用混搭一键预设
-    const rowPre = document.createElement('div');
-    rowPre.className = 'dev-lab-grid-4';
-    const combos: Array<{ label: string; w: WeaponPackId; v: VfxPackId }> = [
-      { label: '✨全路线B', w: 'route_b_hd', v: 'route_b_2k' },
-      { label: '🧱全初版', w: 'classic_v1', v: 'classic_v1' },
-      { label: '👾高清+像素', w: 'route_b_hd', v: 'pixelfx_dev' },
-      { label: '🔀旧武+新效', w: 'classic_v1', v: 'route_b_2k' },
-    ];
-    for (const c of combos) {
-      const b = document.createElement('button');
-      b.className = 'dev-lab-btn';
-      b.style.padding = '4px 4px';
-      b.style.fontSize = '10.5px';
-      b.textContent = c.label;
-      b.onclick = () => {
-        setVisualProfile({ weaponPack: c.w, vfxPack: c.v });
-        renderProfileSwitcher();
-        updateHudLabel();
-      };
-      rowPre.appendChild(b);
-    }
-    profileBoxEl.appendChild(rowPre);
-  }
 
   // 4. 隔离实例：真实 GameEngine + 真实 RigRenderer（绝不污染正式存档/局内状态）
   let labEngine: GameEngine | null = null;
   let labRenderer: RigRenderer | null = null;
+  let stageResizeObserver: ResizeObserver | null = null;
   let isOpen = false;
   let rafId = 0;
   let lastTs = 0;
   let fpsAccum = 0;
   let fpsFrames = 0;
 
-  // 状态配置
+  // 状态配置（Tab 1 升级为真实 6 槽多武器自由混搭）
   const state = {
     tab: 'weapons' as LabTab,
     chapterId: 'bamboo' as ChapterId,
     timeScale: 1,
     paused: false,
-    // Tab 1: Weapons
-    weaponId: 'katana',
+    // Tab 1: Multi-Weapon 6-Slot Loadout
+    selectedWeaponId: 'katana',
     weaponTier: 4 as WeaponTier,
-    weaponCount: 2,
+    loadout: [
+      { id: 'katana', tier: 4 },
+      { id: 'shotgun', tier: 4 },
+    ] as LoadoutSlot[],
     invincibleDummies: true,
     // Tab 2: Heroes
     heroId: HERO_LIST[0].id as HeroId,
@@ -518,10 +603,10 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   function spawnTrainingDummies(eng: GameEngine, count = 4): void {
     eng.enemies.length = 0;
     const offsets = [
-      { dx: 115, dy: -22, kind: 'samurai' as EnemyKind },
-      { dx: 175, dy: 42, kind: 'golem' as EnemyKind },
-      { dx: 145, dy: -82, kind: 'parasol' as EnemyKind },
-      { dx: -125, dy: 20, kind: 'slime' as EnemyKind },
+      { dx: 120, dy: -24, kind: 'samurai' as EnemyKind },
+      { dx: 185, dy: 44, kind: 'golem' as EnemyKind },
+      { dx: 150, dy: -88, kind: 'parasol' as EnemyKind },
+      { dx: -130, dy: 24, kind: 'slime' as EnemyKind },
     ];
     for (let i = 0; i < Math.min(count, offsets.length); i++) {
       const o = offsets[i];
@@ -540,7 +625,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     }
   }
 
-  function equipWeaponLoadout(eng: GameEngine, pairs: Array<{ id: string; tier: WeaponTier }>): void {
+  function equipWeaponLoadout(eng: GameEngine, pairs: LoadoutSlot[]): void {
     eng.weapons.length = 0;
     for (const p of pairs.slice(0, 6)) {
       eng.addOrMergeWeapon(p.id, p.tier, false);
@@ -550,11 +635,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   function applyWeaponSetup(): void {
     if (!labEngine) return;
     labEngine.chapterId = state.chapterId;
-    const list: Array<{ id: string; tier: WeaponTier }> = [];
-    for (let i = 0; i < state.weaponCount; i++) {
-      list.push({ id: state.weaponId, tier: state.weaponTier });
-    }
-    equipWeaponLoadout(labEngine, list);
+    equipWeaponLoadout(labEngine, state.loadout);
     if (labEngine.enemies.length === 0) {
       spawnTrainingDummies(labEngine, 4);
     }
@@ -596,17 +677,29 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     const e = labEngine.spawnEnemyAt(state.enemyKind, ex, ey, isElite, {
       allowedAffixes: state.enemyAffix !== 'none' ? [state.enemyAffix] : undefined,
     });
-    // 加快首轮出招演示，不用苦等冷却
     if (e.aiTimer > 0.7) e.aiTimer = 0.65;
     updateHudLabel();
+  }
+
+  function summarizeLoadout(): string {
+    if (state.loadout.length === 0) return '空手 (0/6 槽)';
+    const counts = new Map<string, number>();
+    for (const s of state.loadout) {
+      counts.set(s.id, (counts.get(s.id) ?? 0) + 1);
+    }
+    const parts: string[] = [];
+    for (const [id, cnt] of counts.entries()) {
+      const name = WEAPONS[id]?.name ?? id;
+      parts.push(cnt > 1 ? `${name}×${cnt}` : name);
+    }
+    return `${parts.slice(0, 3).join(' + ')}${parts.length > 3 ? ` 等${state.loadout.length}把` : ''} (${state.loadout.length}/6)`;
   }
 
   function updateHudLabel(): void {
     const vp = getVisualProfile();
     const vpTag = `[${WEAPON_PACK_LABELS[vp.weaponPack]} × ${VFX_PACK_LABELS[vp.vfxPack]}]`;
     if (state.tab === 'weapons') {
-      const w = WEAPONS[state.weaponId];
-      infoEl.textContent = `${w.name} ×${state.weaponCount} · ${TIER_META[state.weaponTier].label} · ${vpTag}`;
+      infoEl.textContent = `${summarizeLoadout()} · ${vpTag}`;
     } else if (state.tab === 'heroes') {
       const h = HEROES[state.heroId];
       infoEl.textContent = `${h.name} · 奥义「${h.skill.name}」 · ${vpTag}`;
@@ -617,78 +710,250 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     }
   }
 
+  function renderProfileSwitcher(): void {
+    const p = getVisualProfile();
+    profileBoxEl.innerHTML = '';
+
+    const head = document.createElement('div');
+    head.className = 'dev-lab-sec-title';
+    head.innerHTML = `<span>🎨 视觉版本混搭器（热切换）</span><span style="color:#fde047;font-family:monospace;">同步主游戏</span>`;
+    profileBoxEl.appendChild(head);
+
+    // 1. 武器外观插槽
+    const rowW = document.createElement('div');
+    rowW.className = 'dev-lab-grid-2';
+    (['route_b_hd', 'classic_v1'] as WeaponPackId[]).forEach((wid) => {
+      const b = document.createElement('button');
+      b.className = `dev-lab-btn${p.weaponPack === wid ? ' active' : ''}`;
+      b.dataset.wpack = wid;
+      b.textContent = `🗡️ ${WEAPON_PACK_LABELS[wid]}`;
+      b.onclick = () => {
+        setVisualProfile({ weaponPack: wid });
+        renderProfileSwitcher();
+        renderPanel();
+        updateHudLabel();
+      };
+      rowW.appendChild(b);
+    });
+    profileBoxEl.appendChild(rowW);
+
+    // 2. 战斗特效插槽
+    const rowV = document.createElement('div');
+    rowV.className = 'dev-lab-grid-3';
+    (['route_b_2k', 'pixelfx_dev', 'classic_v1'] as VfxPackId[]).forEach((vid) => {
+      const b = document.createElement('button');
+      b.className = `dev-lab-btn${p.vfxPack === vid ? ' active' : ''}`;
+      b.dataset.vpack = vid;
+      b.style.padding = '5px 4px';
+      b.style.fontSize = '10.8px';
+      b.textContent = VFX_PACK_LABELS[vid];
+      b.onclick = () => {
+        setVisualProfile({ vfxPack: vid });
+        renderProfileSwitcher();
+        updateHudLabel();
+      };
+      rowV.appendChild(b);
+    });
+    profileBoxEl.appendChild(rowV);
+
+    // 3. 常用混搭一键预设
+    const rowPre = document.createElement('div');
+    rowPre.className = 'dev-lab-grid-4';
+    const combos: Array<{ label: string; w: WeaponPackId; v: VfxPackId }> = [
+      { label: '✨全路线B', w: 'route_b_hd', v: 'route_b_2k' },
+      { label: '🧱现网原版', w: 'classic_v1', v: 'classic_v1' },
+      { label: '👾高清+像素', w: 'route_b_hd', v: 'pixelfx_dev' },
+      { label: '🔀旧武+新效', w: 'classic_v1', v: 'route_b_2k' },
+    ];
+    for (const c of combos) {
+      const b = document.createElement('button');
+      b.className = 'dev-lab-btn';
+      b.style.padding = '4px 3px';
+      b.style.fontSize = '10.2px';
+      b.textContent = c.label;
+      b.onclick = () => {
+        setVisualProfile({ weaponPack: c.w, vfxPack: c.v });
+        renderProfileSwitcher();
+        renderPanel();
+        updateHudLabel();
+      };
+      rowPre.appendChild(b);
+    }
+    profileBoxEl.appendChild(rowPre);
+  }
+
   function renderPanel(): void {
+    const prevScrollTop = panelEl.scrollTop;
     panelEl.innerHTML = '';
 
     if (state.tab === 'weapons') {
-      const wDef = WEAPONS[state.weaponId];
-      // 1. 武器列表
-      const sec1 = document.createElement('div');
-      sec1.className = 'dev-lab-sec';
-      sec1.innerHTML = `<div class="dev-lab-sec-title"><span>12 把武器实机预览</span><span>${wDef.style === 'ranged' ? '远程' : '近战'}</span></div>`;
-      const g1 = document.createElement('div');
-      g1.className = 'dev-lab-grid-2';
-      for (const def of Object.values(WEAPONS)) {
-        const b = document.createElement('button');
-        b.className = `dev-lab-item-btn${def.id === state.weaponId ? ' active' : ''}`;
-        b.innerHTML = `<span class="dev-lab-dot" style="background:${def.color}"></span><span>${def.name}</span>`;
-        b.onclick = () => {
-          state.weaponId = def.id;
-          applyWeaponSetup();
-          renderPanel();
-        };
-        g1.appendChild(b);
-      }
-      sec1.appendChild(g1);
-      panelEl.appendChild(sec1);
+      const wDef = WEAPONS[state.selectedWeaponId] ?? WEAPONS.katana;
 
-      // 2. 阶数与数量
-      const sec2 = document.createElement('div');
-      sec2.className = 'dev-lab-sec';
-      sec2.innerHTML = `<div class="dev-lab-sec-title"><span>武器阶数 (直看 T3/T4 质变)</span><span>${TIER_META[state.weaponTier].label}</span></div>`;
+      // 1. 6 槽自由多武器配装栏（可视化图标 + 吸顶固定 + 点击卸下）
+      const secDock = document.createElement('div');
+      secDock.className = 'dev-lab-sec dev-lab-sec-sticky';
+      secDock.innerHTML = `<div class="dev-lab-sec-title"><span>🎒 多武器实机槽位 (${state.loadout.length}/6)</span><span style="color:#94a3b8;font-weight:600;">点槽位卸下</span></div>`;
+
+      const dockGrid = document.createElement('div');
+      dockGrid.className = 'dev-lab-dock';
+      for (let i = 0; i < 6; i++) {
+        const slot = state.loadout[i];
+        const cell = document.createElement('button');
+        cell.type = 'button';
+        cell.className = `dev-lab-slot${slot ? ' filled' : ''}`;
+        if (slot) {
+          const def = WEAPONS[slot.id];
+          const tColor = TIER_META[slot.tier].color;
+          cell.style.borderColor = tColor;
+          cell.title = `${def?.name ?? slot.id} (${TIER_META[slot.tier].label}) — 点击卸下`;
+          const thumb = createThumbCanvas(40, 38, (ctx, w, h) => {
+            renderWeaponThumb(ctx, w, h, slot.id, slot.tier);
+          });
+          cell.appendChild(thumb);
+          const badge = document.createElement('span');
+          badge.className = 'dev-lab-slot-tier';
+          badge.style.color = tColor;
+          badge.textContent = `T${slot.tier}`;
+          cell.appendChild(badge);
+          const rm = document.createElement('span');
+          rm.className = 'dev-lab-slot-rm';
+          rm.textContent = '×';
+          cell.appendChild(rm);
+          cell.onclick = () => {
+            state.loadout.splice(i, 1);
+            applyWeaponSetup();
+            renderPanel();
+          };
+        } else {
+          cell.textContent = '+';
+          cell.title = '点击下方任意武器即可装备到此槽位';
+        }
+        dockGrid.appendChild(cell);
+      }
+      secDock.appendChild(dockGrid);
+
+      // 阶数切换（同步更新所有已装备武器阶数，一键对比 T1~T4）
       const gTier = document.createElement('div');
       gTier.className = 'dev-lab-grid-4';
       ([1, 2, 3, 4] as WeaponTier[]).forEach((t) => {
         const b = document.createElement('button');
         b.className = `dev-lab-btn${state.weaponTier === t ? ' active' : ''}`;
+        b.style.padding = '4px 4px';
         b.textContent = `T${t} ${TIER_META[t].label.slice(0, 1)}`;
         b.onclick = () => {
           state.weaponTier = t;
+          for (const slot of state.loadout) slot.tier = t;
           applyWeaponSetup();
           renderPanel();
         };
         gTier.appendChild(b);
       });
-      sec2.appendChild(gTier);
+      secDock.appendChild(gTier);
 
-      const gCnt = document.createElement('div');
-      gCnt.className = 'dev-lab-grid-3';
-      [1, 3, 6].forEach((cnt) => {
+      // 槽位快捷操作
+      const gDockAct = document.createElement('div');
+      gDockAct.className = 'dev-lab-grid-2';
+      const bFill = document.createElement('button');
+      bFill.className = 'dev-lab-btn';
+      bFill.textContent = `⚔️ 6槽全装「${wDef.name}」`;
+      bFill.onclick = () => {
+        state.loadout = Array.from({ length: 6 }, () => ({
+          id: state.selectedWeaponId,
+          tier: state.weaponTier,
+        }));
+        applyWeaponSetup();
+        renderPanel();
+      };
+      const bClearLoad = document.createElement('button');
+      bClearLoad.className = 'dev-lab-btn danger';
+      bClearLoad.textContent = '🗑 清空全部槽位';
+      bClearLoad.onclick = () => {
+        state.loadout = [];
+        applyWeaponSetup();
+        renderPanel();
+      };
+      gDockAct.append(bFill, bClearLoad);
+      secDock.appendChild(gDockAct);
+      panelEl.appendChild(secDock);
+
+      // 2. 12 把武器实绘图标矩阵（左键追加装备，右键卸下一把）
+      const countMap = new Map<string, number>();
+      for (const s of state.loadout) {
+        countMap.set(s.id, (countMap.get(s.id) ?? 0) + 1);
+      }
+
+      const sec1 = document.createElement('div');
+      sec1.className = 'dev-lab-sec';
+      sec1.innerHTML = `<div class="dev-lab-sec-title"><span>12 把武器图鉴（可多选混搭）</span><span style="color:#94a3b8;font-weight:600;">左加 / 右减</span></div>`;
+      const g1 = document.createElement('div');
+      g1.className = 'dev-lab-grid-2';
+      for (const def of Object.values(WEAPONS)) {
+        const eqCount = countMap.get(def.id) ?? 0;
         const b = document.createElement('button');
-        b.className = `dev-lab-btn${state.weaponCount === cnt ? ' active' : ''}`;
-        b.textContent = cnt === 6 ? '6 把满槽' : `${cnt} 把装备`;
+        b.type = 'button';
+        b.className = `dev-lab-icon-card${def.id === state.selectedWeaponId ? ' active' : ''}${eqCount > 0 ? ' equipped' : ''}`;
+        b.title = `左键：追加装备 ${def.name}（${TIER_META[state.weaponTier].label}）\n右键：卸下一把 ${def.name}`;
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'dev-lab-thumb-box';
+        thumbWrap.style.width = '40px';
+        thumbWrap.style.height = '34px';
+        thumbWrap.appendChild(
+          createThumbCanvas(40, 34, (ctx, w, h) => {
+            renderWeaponThumb(ctx, w, h, def.id, state.weaponTier);
+          }),
+        );
+        b.appendChild(thumbWrap);
+
+        const meta = document.createElement('div');
+        meta.className = 'dev-lab-card-meta';
+        meta.innerHTML = `<span class="dev-lab-card-name">${def.name}</span><span class="dev-lab-card-sub">${def.style === 'ranged' ? '远程' : def.style === 'thrust' ? '突刺' : '近战'} · ${def.tags.slice(0, 2).join('/')}</span>`;
+        b.appendChild(meta);
+
+        if (eqCount > 0) {
+          const cntBadge = document.createElement('span');
+          cntBadge.className = 'dev-lab-count-badge';
+          cntBadge.textContent = `×${eqCount}`;
+          b.appendChild(cntBadge);
+        }
+
         b.onclick = () => {
-          state.weaponCount = cnt;
+          state.selectedWeaponId = def.id;
+          if (state.loadout.length < 6) {
+            state.loadout.push({ id: def.id, tier: state.weaponTier });
+          } else {
+            // 满 6 槽时替换最后一个槽位，保证点任意武器都能立刻在右图看到实机效果
+            state.loadout[5] = { id: def.id, tier: state.weaponTier };
+          }
           applyWeaponSetup();
           renderPanel();
         };
-        gCnt.appendChild(b);
-      });
-      sec2.appendChild(gCnt);
+        b.oncontextmenu = (ev) => {
+          ev.preventDefault();
+          const idx = state.loadout.map((s) => s.id).lastIndexOf(def.id);
+          if (idx >= 0) {
+            state.loadout.splice(idx, 1);
+            applyWeaponSetup();
+            renderPanel();
+          }
+        };
+        g1.appendChild(b);
+      }
+      sec1.appendChild(g1);
 
       const info = document.createElement('div');
       info.className = 'dev-lab-info';
-      info.innerHTML = `<div><strong style="color:#c084fc">★ T3 质变：</strong>${wDef.evolutionT3}</div><div><strong style="color:#fbbf24">✦ T4 神阶：</strong>${wDef.evolutionT4}</div>`;
-      sec2.appendChild(info);
-      panelEl.appendChild(sec2);
+      info.innerHTML = `<div style="color:#e2e8f0;font-weight:700;margin-bottom:2px;">当前选中：${wDef.name}</div><div><strong style="color:#c084fc">★ T3 质变：</strong>${wDef.evolutionT3}</div><div><strong style="color:#fbbf24">✦ T4 神阶：</strong>${wDef.evolutionT4}</div>`;
+      sec1.appendChild(info);
+      panelEl.appendChild(sec1);
 
-      // 3. 元素共鸣与羁绊一键配装
+      // 3. 元素共鸣与羁绊一键配装（自动同步 6 槽配装栏）
       const sec3 = document.createElement('div');
       sec3.className = 'dev-lab-sec';
       sec3.innerHTML = `<div class="dev-lab-sec-title"><span>⚡ 共鸣 / 羁绊一键实机测试</span></div>`;
       const gSyn = document.createElement('div');
       gSyn.className = 'dev-lab-grid-2';
-      const presets: Array<{ label: string; load: Array<{ id: string; tier: WeaponTier }> }> = [
+      const presets: Array<{ label: string; load: LoadoutSlot[] }> = [
         { label: '⚡ 电浆爆 (火+雷)', load: [{ id: 'shotgun', tier: 4 }, { id: 'arc_coil', tier: 4 }, { id: 'smg', tier: 4 }] },
         { label: '🔥 淬裂 (火+冰)', load: [{ id: 'katana', tier: 4 }, { id: 'scythe', tier: 4 }, { id: 'crossbow', tier: 4 }] },
         { label: '❄️ 磁锁 (冰+雷)', load: [{ id: 'crossbow', tier: 4 }, { id: 'spear', tier: 4 }, { id: 'laser_prism', tier: 4 }] },
@@ -699,10 +964,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         b.className = 'dev-lab-btn';
         b.textContent = pr.label;
         b.onclick = () => {
-          if (!labEngine) return;
-          equipWeaponLoadout(labEngine, pr.load);
-          if (labEngine.enemies.length === 0) spawnTrainingDummies(labEngine, 4);
-          infoEl.textContent = `预设配装 · ${pr.label}`;
+          state.loadout = pr.load.map((x) => ({ ...x }));
+          state.selectedWeaponId = pr.load[0]?.id ?? 'katana';
+          state.weaponTier = pr.load[0]?.tier ?? 4;
+          applyWeaponSetup();
+          renderPanel();
         };
         gSyn.appendChild(b);
       }
@@ -738,12 +1004,13 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       gDum.append(bSpawn, bClear);
       sec4.appendChild(gDum);
       panelEl.appendChild(sec4);
+      panelEl.scrollTop = prevScrollTop;
       return;
     }
 
     if (state.tab === 'heroes') {
       const hero = HEROES[state.heroId];
-      // 1. 6 英雄选择
+      // 1. 6 英雄实绘头像选择
       const sec1 = document.createElement('div');
       sec1.className = 'dev-lab-sec';
       sec1.innerHTML = `<div class="dev-lab-sec-title"><span>全 6 名赛博猫猫英雄</span><span>${hero.title}</span></div>`;
@@ -751,9 +1018,25 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       gH.className = 'dev-lab-grid-2';
       for (const h of HERO_LIST) {
         const b = document.createElement('button');
-        const hColor = resolveHeroSkin(h.id, h.defaultSkinId).palette.cape;
-        b.className = `dev-lab-item-btn${h.id === state.heroId ? ' active' : ''}`;
-        b.innerHTML = `<span class="dev-lab-dot" style="background:${hColor}"></span><span>${h.name}</span>`;
+        b.type = 'button';
+        b.className = `dev-lab-icon-card${h.id === state.heroId ? ' active' : ''}`;
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'dev-lab-thumb-box';
+        thumbWrap.style.width = '40px';
+        thumbWrap.style.height = '40px';
+        thumbWrap.appendChild(
+          createThumbCanvas(40, 40, (ctx, w, hPx) => {
+            renderHeroPortrait(ctx, w, hPx, h.id, h.defaultSkinId, 0, 0.62);
+          }),
+        );
+        b.appendChild(thumbWrap);
+
+        const meta = document.createElement('div');
+        meta.className = 'dev-lab-card-meta';
+        meta.innerHTML = `<span class="dev-lab-card-name">${h.name}</span><span class="dev-lab-card-sub">${h.skill.name}</span>`;
+        b.appendChild(meta);
+
         b.onclick = () => {
           state.heroId = h.id;
           state.skinId = h.defaultSkinId;
@@ -765,7 +1048,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       sec1.appendChild(gH);
       panelEl.appendChild(sec1);
 
-      // 2. 皮肤切换
+      // 2. 皮肤切换（带实绘头像缩略图）
       const skins = HERO_SKINS.filter((s) => s.heroId === state.heroId);
       const secSkin = document.createElement('div');
       secSkin.className = 'dev-lab-sec';
@@ -774,8 +1057,25 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       gS.className = 'dev-lab-grid-2';
       for (const sk of skins) {
         const b = document.createElement('button');
-        b.className = `dev-lab-btn${state.skinId === sk.id ? ' active' : ''}`;
-        b.textContent = sk.name;
+        b.type = 'button';
+        b.className = `dev-lab-icon-card${state.skinId === sk.id ? ' active' : ''}`;
+
+        const thumbWrap = document.createElement('div');
+        thumbWrap.className = 'dev-lab-thumb-box';
+        thumbWrap.style.width = '34px';
+        thumbWrap.style.height = '34px';
+        thumbWrap.appendChild(
+          createThumbCanvas(34, 34, (ctx, w, hPx) => {
+            renderHeroPortrait(ctx, w, hPx, state.heroId, sk.id, 0, 0.52);
+          }),
+        );
+        b.appendChild(thumbWrap);
+
+        const meta = document.createElement('div');
+        meta.className = 'dev-lab-card-meta';
+        meta.innerHTML = `<span class="dev-lab-card-name">${sk.name}</span>`;
+        b.appendChild(meta);
+
         b.onclick = () => {
           state.skinId = sk.id;
           applyHeroSetup();
@@ -814,33 +1114,56 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       lblAuto.append(chkAuto, document.createTextNode('每 2.6 秒自动释放奥义（配合 0.35× 慢放最佳）'));
       secUlt.appendChild(lblAuto);
       panelEl.appendChild(secUlt);
+      panelEl.scrollTop = prevScrollTop;
       return;
     }
 
-    // Tab 3: Enemies & Bosses
+    // Tab 3: Enemies & Bosses（实绘骨骼妖灵/Boss 图标）
     const allEnemies = Object.values(ENEMIES);
     const mobs = allEnemies.filter((e) => !e.isBoss);
     const bosses = allEnemies.filter((e) => e.isBoss);
 
-    const secBoss = document.createElement('div');
-    secBoss.className = 'dev-lab-sec';
-    secBoss.innerHTML = `<div class="dev-lab-sec-title"><span>👑 关底首领 Boss (${bosses.length})</span><span>点击即召唤</span></div>`;
-    const gBoss = document.createElement('div');
-    gBoss.className = 'dev-lab-grid-2';
-    for (const bDef of bosses) {
+    const buildEnemyCard = (def: (typeof allEnemies)[number]): HTMLButtonElement => {
       const b = document.createElement('button');
-      b.className = `dev-lab-item-btn${bDef.kind === state.enemyKind ? ' active' : ''}`;
-      b.innerHTML = `<span class="dev-lab-dot" style="background:${bDef.color}"></span><span>${bDef.name}</span>`;
+      b.type = 'button';
+      b.className = `dev-lab-icon-card${def.kind === state.enemyKind ? ' active' : ''}`;
+
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'dev-lab-thumb-box';
+      thumbWrap.style.width = '40px';
+      thumbWrap.style.height = '34px';
+      if (labRenderer) {
+        const rendererRef = labRenderer;
+        thumbWrap.appendChild(
+          createThumbCanvas(40, 34, (ctx, w, hPx) => {
+            rendererRef.renderEnemyPortrait(ctx, w, hPx, def.kind, 0);
+          }),
+        );
+      }
+      b.appendChild(thumbWrap);
+
+      const meta = document.createElement('div');
+      meta.className = 'dev-lab-card-meta';
+      meta.innerHTML = `<span class="dev-lab-card-name">${def.name}</span><span class="dev-lab-card-sub">${def.isBoss ? '👑 首领 Boss' : `HP ${def.baseHp}`}</span>`;
+      b.appendChild(meta);
+
       b.onclick = () => {
-        state.enemyKind = bDef.kind;
+        state.enemyKind = def.kind;
         if (labEngine) {
           clearWorldEntities(labEngine);
           spawnSelectedEnemy();
         }
         renderPanel();
       };
-      gBoss.appendChild(b);
-    }
+      return b;
+    };
+
+    const secBoss = document.createElement('div');
+    secBoss.className = 'dev-lab-sec';
+    secBoss.innerHTML = `<div class="dev-lab-sec-title"><span>👑 关底首领 Boss (${bosses.length})</span><span>点击即召唤</span></div>`;
+    const gBoss = document.createElement('div');
+    gBoss.className = 'dev-lab-grid-2';
+    for (const bDef of bosses) gBoss.appendChild(buildEnemyCard(bDef));
     secBoss.appendChild(gBoss);
     panelEl.appendChild(secBoss);
 
@@ -849,20 +1172,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     secMob.innerHTML = `<div class="dev-lab-sec-title"><span>👹 常规 / 特殊妖灵 (${mobs.length})</span><span>看预警与弹幕</span></div>`;
     const gMob = document.createElement('div');
     gMob.className = 'dev-lab-grid-2';
-    for (const mDef of mobs) {
-      const b = document.createElement('button');
-      b.className = `dev-lab-item-btn${mDef.kind === state.enemyKind ? ' active' : ''}`;
-      b.innerHTML = `<span class="dev-lab-dot" style="background:${mDef.color}"></span><span>${mDef.name}</span>`;
-      b.onclick = () => {
-        state.enemyKind = mDef.kind;
-        if (labEngine) {
-          clearWorldEntities(labEngine);
-          spawnSelectedEnemy();
-        }
-        renderPanel();
-      };
-      gMob.appendChild(b);
-    }
+    for (const mDef of mobs) gMob.appendChild(buildEnemyCard(mDef));
     secMob.appendChild(gMob);
     panelEl.appendChild(secMob);
 
@@ -919,11 +1229,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     gAct.append(bAdd, bWipe);
     secAff.appendChild(gAct);
     panelEl.appendChild(secAff);
+    panelEl.scrollTop = prevScrollTop;
   }
 
   function stepLabOnce(dt: number): void {
     if (!labEngine || !labRenderer) return;
-    // 无敌木桩维持满血静止，方便长时间检验高频武器特效
     if (state.tab !== 'enemies' && state.invincibleDummies) {
       for (const e of labEngine.enemies) {
         e.hp = e.maxHp;
@@ -951,7 +1261,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     fpsAccum += rawDt;
     fpsFrames += 1;
     if (fpsAccum >= 0.4) {
-      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${state.paused ? 'PAUSED' : `${state.timeScale}×`}`;
+      fpsEl.textContent = `${Math.round(fpsFrames / fpsAccum)} FPS · ${state.paused ? 'PAUSED' : `${state.timeScale}×`} · ${canvas.width}×${canvas.height}`;
       fpsAccum = 0;
       fpsFrames = 0;
     }
@@ -965,7 +1275,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   function syncCanvasSize(): void {
     if (!labRenderer) return;
-    const rect = canvas.getBoundingClientRect();
+    const rect = stageEl.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
       labRenderer.syncViewport(rect.width, rect.height, false);
     }
@@ -985,9 +1295,18 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       labEngine.playerY = ARENA_H / 2;
       clearWorldEntities(labEngine);
       labRenderer = new RigRenderer(canvas);
+      // 开启 1:1 桌面原生锐利清晰度，彻底杜绝宽屏/2K 屏拉伸发糊
+      labRenderer.nativeSharpness = true;
       applyWeaponSetup();
     }
+    if (!stageResizeObserver && typeof ResizeObserver !== 'undefined') {
+      stageResizeObserver = new ResizeObserver(() => {
+        if (isOpen) syncCanvasSize();
+      });
+      stageResizeObserver.observe(stageEl);
+    }
     syncCanvasSize();
+    requestAnimationFrame(() => syncCanvasSize());
     renderProfileSwitcher();
     renderPanel();
     updateHudLabel();
