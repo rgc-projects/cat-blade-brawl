@@ -2464,4 +2464,180 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(recovered.hasRunCheckpoint()).toBe(false);
     expect(recovered.getSkillHand()).toBe('right');
   });
+
+  it('bakes seamless BGM loops via OfflineAudioContext with peak normalization and falls back cleanly when unavailable', async () => {
+    const g = globalThis as unknown as {
+      AudioContext?: unknown;
+      OfflineAudioContext?: unknown;
+    };
+    const prevAudioCtx = g.AudioContext;
+    const prevOfflineCtx = g.OfflineAudioContext;
+
+    const makeParam = (init = 0) => ({
+      value: init,
+      setValueAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      exponentialRampToValueAtTime: () => {},
+      setTargetAtTime: () => {},
+      cancelScheduledValues: () => {},
+    });
+    const makeNode = () => ({
+      connect: () => {},
+      disconnect: () => {},
+    });
+    const makeBuffer = (channels: number, length: number, sampleRate: number) => {
+      const data = Array.from({ length: channels }, () => new Float32Array(length));
+      return {
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        duration: length / sampleRate,
+        getChannelData: (ch: number) => data[ch],
+      };
+    };
+
+    let liveConvolverCalls = 0;
+    let offlineConvolverCalls = 0;
+    let startedLoopBuffers: Array<{ loop: boolean; buffer: ReturnType<typeof makeBuffer> }> = [];
+
+    class MockBaseCtx {
+      public sampleRate = 48000;
+      public currentTime = 0;
+      public state = 'running';
+      public destination = makeNode();
+      public resume() {
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      public suspend() {
+        this.state = 'suspended';
+        return Promise.resolve();
+      }
+      public createGain() {
+        return { ...makeNode(), gain: makeParam(1) };
+      }
+      public createOscillator() {
+        return {
+          ...makeNode(),
+          type: 'sine',
+          frequency: makeParam(440),
+          detune: makeParam(0),
+          start: () => {},
+          stop: () => {},
+          onended: null as null | (() => void),
+        };
+      }
+      public createBiquadFilter() {
+        return { ...makeNode(), type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) };
+      }
+      public createDelay() {
+        return { ...makeNode(), delayTime: makeParam(0.25) };
+      }
+      public createDynamicsCompressor() {
+        return {
+          ...makeNode(),
+          threshold: makeParam(-10),
+          knee: makeParam(12),
+          ratio: makeParam(12),
+          attack: makeParam(0.002),
+          release: makeParam(0.12),
+        };
+      }
+      public createWaveShaper() {
+        return { ...makeNode(), curve: null };
+      }
+      public createBuffer(ch: number, len: number, sr: number) {
+        return makeBuffer(ch, len, sr);
+      }
+      public createBufferSource() {
+        const node = {
+          ...makeNode(),
+          buffer: null as ReturnType<typeof makeBuffer> | null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          onended: null as null | (() => void),
+          start: () => {
+            if (node.loop && node.buffer) {
+              startedLoopBuffers.push({ loop: node.loop, buffer: node.buffer });
+            }
+          },
+          stop: () => {},
+        };
+        return node;
+      }
+      public createConvolver() {
+        liveConvolverCalls++;
+        return { ...makeNode(), buffer: null };
+      }
+    }
+
+    class MockOfflineCtx extends MockBaseCtx {
+      private readonly ch: number;
+      private readonly len: number;
+      constructor(ch: number, len: number, sr: number) {
+        super();
+        this.ch = ch;
+        this.len = len;
+        this.sampleRate = sr;
+      }
+      public override createConvolver() {
+        offlineConvolverCalls++;
+        return { ...makeNode(), buffer: null };
+      }
+      public startRendering() {
+        const buf = makeBuffer(this.ch, this.len, this.sampleRate);
+        // 模拟存在 > 1.0 峰值，检验离线烘焙自动软限幅到 <= 0.86
+        for (let c = 0; c < this.ch; c++) {
+          const arr = buf.getChannelData(c);
+          for (let i = 0; i < arr.length; i++) {
+            arr[i] = Math.sin(i * 0.05) * 1.4;
+          }
+        }
+        return Promise.resolve(buf);
+      }
+    }
+
+    try {
+      g.AudioContext = MockBaseCtx;
+      g.OfflineAudioContext = MockOfflineCtx;
+
+      const sfx = new SoundEngine();
+      sfx.previewTrack('bamboo', 'combat');
+      await new Promise((r) => setTimeout(r, 15));
+
+      expect(sfx.getBgmPlaybackEngine()).toBe('offline-baked');
+      expect(sfx.getBakedCacheSize()).toBe(1);
+      // 实时 AudioContext 绝不创建高耗 ConvolverNode，混响全部在离线烘焙里一次性算完
+      expect(liveConvolverCalls).toBe(0);
+      expect(offlineConvolverCalls).toBe(1);
+      expect(startedLoopBuffers).toHaveLength(1);
+      // 验证烘焙结果已做 <= 0.86 峰值安全保护（防手机扬声器削波）
+      const ch0 = startedLoopBuffers[0].buffer.getChannelData(0);
+      let peak = 0;
+      for (let i = 0; i < ch0.length; i++) {
+        const a = Math.abs(ch0[i]);
+        if (a > peak) peak = a;
+      }
+      expect(peak).toBeGreaterThan(0.8);
+      expect(peak).toBeLessThanOrEqual(0.8601);
+
+      // 静音时干净停止离线循环
+      sfx.toggleMute();
+      expect(sfx.getBgmPlaybackEngine()).toBe('idle');
+
+      // 无 OfflineAudioContext 时优雅降级为实时调度
+      delete g.OfflineAudioContext;
+      const fallbackSfx = new SoundEngine();
+      fallbackSfx.previewTrack('shrine', 'menu');
+      expect(fallbackSfx.getBgmPlaybackEngine()).toBe('realtime');
+      fallbackSfx.toggleMute();
+      expect(fallbackSfx.getBgmPlaybackEngine()).toBe('idle');
+    } finally {
+      if (prevAudioCtx === undefined) delete g.AudioContext;
+      else g.AudioContext = prevAudioCtx;
+      if (prevOfflineCtx === undefined) delete g.OfflineAudioContext;
+      else g.OfflineAudioContext = prevOfflineCtx;
+    }
+  });
 });
