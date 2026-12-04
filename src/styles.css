@@ -1177,6 +1177,19 @@ body {
   color: var(--cyan-bright);
 }
 
+.shop-item-img {
+  width: 78px;
+  height: 78px;
+  object-fit: contain;
+  pointer-events: none;
+  filter: drop-shadow(0 6px 14px rgba(0, 0, 0, 0.52));
+  transition: transform 0.18s ease;
+}
+
+.shop-card:hover .shop-item-img {
+  transform: scale(1.06);
+}
+
 .merge-flag {
   position: absolute;
   bottom: 4px;
@@ -3338,6 +3351,11 @@ body {
     height: 36px;
   }
 
+  .shop-item-img {
+    width: 42px;
+    height: 42px;
+  }
+
   .shop-card-body {
     padding: 4px 7px 5px;
     gap: 3px;
@@ -4085,6 +4103,11 @@ html.is-portrait.skill-left .hud-synergies {
   .shop-item-emblem {
     width: 34px;
     height: 34px;
+  }
+
+  .shop-item-img {
+    width: 40px;
+    height: 40px;
   }
 
   .shop-card-body {

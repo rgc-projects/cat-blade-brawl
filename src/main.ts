@@ -41,6 +41,7 @@ import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigR
 import { BgmMode, BgmTheme, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
 import { getChapterEmblemSvg, getSkillIconSvg, getSynergyIconSvg, getTalentIconSvg, ICONS } from '@render/UiIcons';
+import { getVisualProfile } from '@render/visualProfile';
 
 const stageRoot = document.getElementById('stage-root')!;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
@@ -3248,17 +3249,45 @@ function renderShopOverlay(): void {
       }
 
       const item = ITEMS.find((it) => it.id === offer.defId)!;
+      const itemAccentMap: Record<string, string> = {
+        catnip: '#34d399',
+        boots: '#34d399',
+        overclock_battery: '#34d399',
+        heart: '#fb7185',
+        fang: '#f43f5e',
+        vamp_ring: '#fb7185',
+        berserk_core: '#fb923c',
+        lucky_bell: '#fbbf24',
+        gold_magnet: '#fde047',
+        greed_coin: '#fde047',
+        titan_shell: '#fbbf24',
+        storm_capacitor: '#fde047',
+        dodge_cloak: '#c084fc',
+        ninja_scroll: '#c084fc',
+        whetstone: '#38bdf8',
+        plate: '#94a3b8',
+        magnet_core: '#38bdf8',
+        chrono_chip: '#22d3ee',
+        prism_lens: '#67e8f9',
+        frost_amulet: '#38bdf8',
+      };
+      const itemAccent = itemAccentMap[item.id] ?? '#38bdf8';
+      const useHdItemArt = getVisualProfile().weaponPack !== 'classic_v1';
       return `
-        <div class="shop-card ${offer.locked ? 'locked' : ''}" style="--card-accent:#38bdf8">
+        <div class="shop-card ${offer.locked ? 'locked' : ''}" style="--card-accent:${itemAccent}">
           <div class="shop-card-ribbon"></div>
           ${lockBtn}
           <div class="shop-card-art">
-            <div class="shop-item-emblem">${ICONS.itemCore(28)}</div>
+            ${
+              useHdItemArt
+                ? `<img class="shop-item-img" src="./items/${item.id}.png" alt="${item.name}" loading="eager" decoding="async" />`
+                : `<div class="shop-item-emblem">${ICONS.itemCore(28)}</div>`
+            }
           </div>
           <div class="shop-card-body">
-            <div class="shop-card-title" style="color:#e0f2fe">
+            <div class="shop-card-title" style="color:${useHdItemArt ? itemAccent : '#e0f2fe'}">
               <span>${item.name}</span>
-              <span class="shop-card-tier" style="color:#7dd3fc">模组</span>
+              <span class="shop-card-tier" style="color:${itemAccent}">模组</span>
             </div>
             <div class="delta-list">${formatItemDeltas(item)}</div>
             <div class="shop-card-desc">${item.description}</div>
