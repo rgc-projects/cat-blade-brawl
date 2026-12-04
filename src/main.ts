@@ -4010,7 +4010,10 @@ function loop(now: number): void {
       const vfxCount =
         engine.shockwaves.length + engine.beams.length + engine.lightningBolts.length + engine.slashBursts.length;
       perfPillEl.classList.remove('hidden');
-      perfPillEl.textContent = `FPS ${fps} | 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms | 怪 ${engine.enemies.length} · 弹 ${engine.projectiles.length} · 金 ${goldCount} · 效 ${vfxCount}`;
+      const isPortraitHud = document.documentElement.classList.contains('is-portrait');
+      perfPillEl.textContent = isPortraitHud
+        ? `FPS ${fps} · ${avgStep}/${avgRender}ms · 怪${engine.enemies.length} 弹${engine.projectiles.length}`
+        : `FPS ${fps} | 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms | 怪 ${engine.enemies.length} · 弹 ${engine.projectiles.length} · 金 ${goldCount} · 效 ${vfxCount}`;
       perfFrames = 0;
       perfStepAccum = 0;
       perfRenderAccum = 0;

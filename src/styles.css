@@ -3113,10 +3113,15 @@ body {
 
   .hud-perf-pill,
   html.has-capsule .hud-perf-pill {
-    top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px) + 44px);
-    right: 10px;
-    font-size: 9.5px;
-    padding: 3px 7px;
+    top: calc(max(var(--safe-top) + 158px, var(--safe-capsule-bottom) + 108px));
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+    white-space: nowrap;
+    font-size: 9px;
+    padding: 2px 8px;
+    opacity: 0.82;
   }
 
   #btn-aim-mode {
@@ -3168,44 +3173,94 @@ body {
     font-size: 24px;
   }
 
-  .hud-synergies {
-    bottom: calc(var(--safe-bottom) + clamp(24px, 3.8dvh, 42px));
-    left: 14px;
-    max-width: calc(100vw - 124px);
-    gap: 5px;
+  /* 竖屏底部一体化战术操控舱：底部 6 格矢量武器图标栏 + 左上羁绊条 + 右上拇指黄金弧大招球 */
+  .weapons-dock {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 6px;
+    left: 12px;
+    right: 12px;
+    bottom: calc(var(--safe-bottom) + clamp(14px, 2.2dvh, 24px));
+    padding: 6px 7px;
+    border-radius: 11px;
+    background: linear-gradient(180deg, rgba(10, 17, 36, 0.78), rgba(6, 10, 22, 0.9));
+    border: 1px solid rgba(56, 189, 248, 0.24);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(125, 211, 252, 0.14);
+    backdrop-filter: blur(6px);
+    pointer-events: none;
   }
 
-  /* 全面屏竖屏拇指舒适热区（自适应 16:9 ~ 21:9 全面屏，远离底部系统手势条，自然握持轻松触发） */
+  .weapons-dock .w-slot {
+    width: 100%;
+    height: clamp(40px, 5.2dvh, 48px);
+    border-radius: 7px;
+    border-width: 1.5px;
+    background: radial-gradient(circle at 50% 42%, rgba(20, 32, 60, 0.84), rgba(7, 11, 24, 0.94));
+    box-shadow: inset 0 0 8px rgba(0, 0, 0, 0.45);
+  }
+
+  .weapons-dock .w-slot-empty {
+    border-style: dashed;
+    border-color: rgba(148, 163, 184, 0.18);
+    background: rgba(8, 13, 28, 0.36);
+    box-shadow: none;
+  }
+
+  .weapons-dock .w-slot-canvas {
+    width: 84%;
+    height: 76%;
+    object-fit: contain;
+  }
+
+  .weapons-dock .w-slot-tier-dot {
+    bottom: 2px;
+    right: 3px;
+    font-size: 8.5px;
+    line-height: 1;
+    padding: 1px 3px;
+    border-radius: 3px;
+    background: rgba(6, 10, 22, 0.8);
+  }
+
+  .hud-synergies {
+    bottom: calc(var(--safe-bottom) + clamp(14px, 2.2dvh, 24px) + clamp(40px, 5.2dvh, 48px) + 20px);
+    left: 12px;
+    max-width: calc(100vw - 118px);
+    gap: 5px;
+    opacity: 0.94;
+  }
+
+  /* 全面屏竖屏拇指舒适热区（自然衔接在武器槽右上方，远离底部系统手势条） */
   .skill-orb-btn {
-    width: 78px;
-    height: 78px;
-    bottom: calc(var(--safe-bottom) + clamp(92px, 14dvh, 148px));
-    right: clamp(22px, 6.5vw, 34px);
+    width: 76px;
+    height: 76px;
+    bottom: calc(var(--safe-bottom) + clamp(86px, 11.8dvh, 126px));
+    right: clamp(16px, 4.8vw, 26px);
   }
 
   html.skill-left .skill-orb-btn {
     right: auto;
-    left: clamp(22px, 6.5vw, 34px);
+    left: clamp(16px, 4.8vw, 26px);
   }
 
   html.skill-left .hud-synergies {
     left: auto;
-    right: 14px;
+    right: 12px;
     justify-content: flex-end;
   }
 
   .skill-orb-core {
-    width: 68px;
-    height: 68px;
+    width: 66px;
+    height: 66px;
   }
 
   .skill-orb-icon {
-    font-size: 27px;
+    font-size: 26px;
   }
 
   .ftue-combat-tip {
     width: min(340px, 90vw);
-    bottom: calc(var(--safe-bottom) + clamp(190px, 26dvh, 250px));
+    bottom: calc(var(--safe-bottom) + clamp(188px, 25dvh, 240px));
     font-size: 11px;
     padding: 7px 10px;
   }
@@ -3218,8 +3273,12 @@ html.is-portrait .hud-top-right {
 }
 
 html.is-portrait .hud-perf-pill {
-  top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px) + 44px);
-  right: 10px;
+  top: calc(max(var(--safe-top) + 158px, var(--safe-capsule-bottom) + 108px));
+  left: 50%;
+  right: auto;
+  transform: translateX(-50%);
+  max-width: calc(100vw - 24px);
+  white-space: nowrap;
 }
 
 html.is-portrait .hud-top-center {
@@ -3230,24 +3289,45 @@ html.is-portrait .boss-hud-bar {
   top: calc(max(var(--safe-top) + 160px, var(--safe-capsule-bottom) + 110px));
 }
 
+html.is-portrait .weapons-dock {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--safe-bottom) + clamp(14px, 2.2dvh, 24px));
+  padding: 6px 7px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, rgba(10, 17, 36, 0.78), rgba(6, 10, 22, 0.9));
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(125, 211, 252, 0.14);
+  pointer-events: none;
+}
+
+html.is-portrait .weapons-dock .w-slot {
+  width: 100%;
+  height: clamp(40px, 5.2dvh, 48px);
+}
+
 html.is-portrait .skill-orb-btn {
-  bottom: calc(var(--safe-bottom) + clamp(92px, 14dvh, 148px));
-  right: clamp(22px, 6.5vw, 34px);
+  bottom: calc(var(--safe-bottom) + clamp(86px, 11.8dvh, 126px));
+  right: clamp(16px, 4.8vw, 26px);
 }
 
 html.is-portrait.skill-left .skill-orb-btn {
   right: auto;
-  left: clamp(22px, 6.5vw, 34px);
+  left: clamp(16px, 4.8vw, 26px);
 }
 
 html.is-portrait .hud-synergies {
-  bottom: calc(var(--safe-bottom) + clamp(24px, 3.8dvh, 42px));
-  left: 14px;
+  bottom: calc(var(--safe-bottom) + clamp(14px, 2.2dvh, 24px) + clamp(40px, 5.2dvh, 48px) + 20px);
+  left: 12px;
+  max-width: calc(100vw - 118px);
 }
 
 html.is-portrait.skill-left .hud-synergies {
   left: auto;
-  right: 14px;
+  right: 12px;
   justify-content: flex-end;
 }
 
