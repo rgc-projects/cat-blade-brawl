@@ -154,6 +154,8 @@ export class GameEngine {
   public playerOverdriveTimer = 0;
   public ecoMode = false;
   public showDamageNumbers = true;
+  /** 仅用于本地开发实机特效测试场：跳过刷怪/波次结算并防止主角死亡，正式玩法恒为 false */
+  public sandboxMode = false;
   public shopFreeRerollsUsed = 0;
   public readonly maxFreeRerollsPerWave = 1;
   public readonly maxAdRerollsPerWave = 1;
@@ -680,6 +682,9 @@ export class GameEngine {
       w.angleHistory = [];
       w.laserActiveTimer = 0;
       w.laserTickTimer = 0;
+      w.arcActive = false;
+      w.arcTickTimer = 0;
+      w.arcChainPoints = undefined;
     }
 
     // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏
@@ -1593,7 +1598,7 @@ export class GameEngine {
         maxRadius: radius,
         color: primaryCol,
         accentColor: '#fef08a',
-        kind: 'plasma',
+        kind: 'emp_blast',
         life: 0.45,
         maxLife: 0.45,
         rotation: 0,
@@ -1900,8 +1905,10 @@ export class GameEngine {
     // 1. 玩家平滑惯性移动 + 椭圆脚步相位 + 脚步落地步尘
     this.updatePlayerMovement(dt, input);
 
-    // 2. 波次计时与刷怪
-    this.updateSpawner(dt);
+    // 2. 波次计时与刷怪（开发特效沙盒模式下关闭自动刷怪）
+    if (!this.sandboxMode) {
+      this.updateSpawner(dt);
+    }
 
     // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
     this.updateWeapons(dt, input);
@@ -1914,6 +1921,14 @@ export class GameEngine {
     this.updateEnemies(dt);
     this.updatePickups(dt);
     this.updateVisualLists(dt);
+
+    // 沙盒观察模式跳过波次倒计时与结算跳转，保留主角受击反馈但自动回满血
+    if (this.sandboxMode) {
+      if (this.playerHp < this.stats.maxHp) {
+        this.playerHp = this.stats.maxHp;
+      }
+      return;
+    }
 
     // 5. 波次结算判定：
     // - Boss 波次：击败 Boss 瞬间立刻清场结算通关；若倒计时归零 Boss 仍存活，则触发「超时死斗狂暴」逼出胜负！
@@ -2822,8 +2837,28 @@ export class GameEngine {
 
       // 瞄准目标（4 剑刃羁绊延长近战攻击范围；聚能激光柱在首领/精英在场时优先锁敌！）
       const bladeLv = this.getSynergyLevel('blade');
+      const meleeTierReachBonus =
+        def.style !== 'ranged' && w.tier >= 3
+          ? def.id === 'spear'
+            ? w.tier >= 4
+              ? 65
+              : 40
+            : def.id === 'katana'
+              ? w.tier >= 4
+                ? 38
+                : 22
+              : def.id === 'dagger'
+                ? w.tier >= 4
+                  ? 36
+                  : 18
+                : def.id === 'scythe'
+                  ? w.tier >= 4
+                    ? 38
+                    : 20
+                  : 0
+          : 0;
       const effectiveRange =
-        def.style !== 'ranged' && bladeLv >= 4 ? def.range * 1.22 : def.range;
+        (def.style !== 'ranged' && bladeLv >= 4 ? def.range * 1.22 : def.range) + meleeTierReachBonus;
       const target =
         def.id === 'laser_prism'
           ? this.findPriorityTarget(w.mountX, w.mountY, effectiveRange * 1.25)
@@ -2839,6 +2874,11 @@ export class GameEngine {
 
       if (def.id === 'laser_prism' && (w.laserActiveTimer ?? 0) > 0) {
         this.stepContinuousLaser(w, def, effectiveTierDmgMult, effectiveTierCdMult, desiredAngle, dt);
+        continue;
+      }
+
+      if (def.id === 'arc_coil') {
+        this.stepContinuousArcCoil(w, def, effectiveTierDmgMult, effectiveTierCdMult, target, desiredAngle, dt);
         continue;
       }
 
@@ -2915,20 +2955,24 @@ export class GameEngine {
       if (p >= 1) {
         w.animState = 'strike';
         w.animTimer = 0;
+        w.shotsFired += 1;
         this.playerAttackPhase = 'strike';
         this.playerAttackAnim = 0.16;
         this.playerAttackAngle = w.attackTargetAngle;
         this.onSound?.(isThrust ? 'thrust' : 'slash');
 
-        // 6 剑刃羁绊质变 或 星钢太刀 T3/T4 形态质变：挥砍发射穿透剑气！
+        const oc = this.getWeaponOverclockBonuses(w);
+        const mastery = this.getWeaponMasteryBonuses(def.id);
+        const baseProjDmg =
+          this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+        const projCritChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
+
+        // 6 剑刃羁绊质变 或 星钢太刀 T3/T4 形态质变：挥砍发射穿透寒霜剑气！
         const katanaWaves = def.id === 'katana' && w.tier >= 4 ? 2 : def.id === 'katana' && w.tier >= 3 ? 1 : 0;
         const blade6Wave = !isThrust && this.getSynergyLevel('blade') >= 6 ? 1 : 0;
         const waveCount = Math.max(katanaWaves, blade6Wave);
         if (waveCount > 0) {
-          const oc = this.getWeaponOverclockBonuses(w);
-          const waveDmg = Math.round(
-            this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * this.getEffectiveTotalDamageMult() * 0.72,
-          );
+          const waveDmg = Math.round(baseProjDmg * 0.72);
           const spd = 580;
           for (let k = 0; k < waveCount; k++) {
             const offset = waveCount === 2 ? (k === 0 ? -0.14 : 0.14) : 0;
@@ -2954,10 +2998,110 @@ export class GameEngine {
               hitIds: new Set(),
               lifeSec: 0.65,
               knockback: 140,
-              critChance: def.critChance + oc.critBonus + this.getEffectiveCritBonus(),
+              critChance: projCritChance,
               shape: 'wave',
             });
           }
+        }
+
+        // 雷霆长枪 T3/T4 高阶升维：突刺射出贯穿雷霆枪芒/神罚雷矛，贴身与中距统一由雷矛引下天降落雷（T4 传导 2 敌再引二次天雷，绝不双倍叠爆）
+        if (def.id === 'spear' && w.tier >= 3) {
+          const isGodSpear = w.tier >= 4;
+          const spd = isGodSpear ? 760 : 700;
+          const lanceRange = isGodSpear ? 305 : 265;
+          const ang = w.attackTargetAngle;
+          const startX = w.mountX + Math.cos(ang) * 16;
+          const startY = w.mountY + Math.sin(ang) * 16;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: false,
+            sourceWeaponUid: w.uid,
+            sourceWeaponDefId: def.id,
+            tier: w.tier,
+            element: 'thunder',
+            x: startX,
+            y: startY,
+            prevX: w.mountX,
+            prevY: w.mountY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            angle: ang,
+            damage: Math.max(1, Math.round(baseProjDmg * (isGodSpear ? 0.72 : 0.65))),
+            radius: isGodSpear ? 12 : 10,
+            color: isGodSpear ? '#fde047' : '#fbbf24',
+            pierceLeft: isGodSpear ? 5 : 4,
+            hitIds: new Set(),
+            lifeSec: lanceRange / spd,
+            knockback: 165,
+            critChance: projCritChance,
+            shape: 'thunder_lance',
+            maxSkyStrikesLeft: 1,
+          });
+        }
+
+        // 疾风双刃 T4 高阶升维：每第 3 次挥砍甩出 2 道交叉炽焰飞刃（中距补刀）
+        if (def.id === 'dagger' && w.tier >= 4 && w.shotsFired % 3 === 0) {
+          const spd = 650;
+          const daggerRange = 225;
+          const daggerDmg = Math.max(1, Math.round(baseProjDmg * 0.78));
+          for (let k = 0; k < 2; k++) {
+            const ang = w.attackTargetAngle + (k === 0 ? -0.15 : 0.15);
+            this.pushProjectile({
+              id: this.nextId++,
+              fromEnemy: false,
+              sourceWeaponUid: w.uid,
+              sourceWeaponDefId: def.id,
+              tier: w.tier,
+              element: 'fire',
+              x: w.mountX + Math.cos(ang) * 20,
+              y: w.mountY + Math.sin(ang) * 20,
+              prevX: w.mountX,
+              prevY: w.mountY,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd,
+              angle: ang,
+              damage: daggerDmg,
+              radius: 7.5,
+              color: '#fb923c',
+              pierceLeft: 2,
+              hitIds: new Set(),
+              lifeSec: daggerRange / spd,
+              knockback: 105,
+              critChance: projCritChance,
+              shape: 'flame_dagger',
+            });
+          }
+        }
+
+        // 绯月镰刀 T4 高阶升维：挥砍向前推出厚重慢速穿透「血月炎浪」
+        if (def.id === 'scythe' && w.tier >= 4) {
+          const spd = 375;
+          const waveRange = 230;
+          const ang = w.attackTargetAngle;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: false,
+            sourceWeaponUid: w.uid,
+            sourceWeaponDefId: def.id,
+            tier: w.tier,
+            element: 'fire',
+            x: w.mountX + Math.cos(ang) * 32,
+            y: w.mountY + Math.sin(ang) * 32,
+            prevX: w.mountX,
+            prevY: w.mountY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            angle: ang,
+            damage: Math.max(1, Math.round(baseProjDmg * 0.62)),
+            radius: 22,
+            color: '#f43f5e',
+            pierceLeft: 8,
+            hitIds: new Set(),
+            lifeSec: waveRange / spd,
+            knockback: 230,
+            critChance: projCritChance,
+            shape: 'crimson_wave',
+          });
         }
       }
       return;
@@ -3044,38 +3188,10 @@ export class GameEngine {
         const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1));
         this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid, true, def.element);
 
-        // 雷霆长枪 T3/T4 质变：突刺命中召唤天降落雷！
-        if (def.id === 'spear' && w.tier >= 3 && w.hitIdsThisSwing.size <= (w.tier >= 4 ? 2 : 1)) {
-          this.triggerDirectionalKick(w.attackTargetAngle, 2.2);
-          this.pushLightningBolt({
-            points: [
-              { x: e.x + (this.rng() - 0.5) * 18, y: e.y - 210 },
-              { x: e.x + (this.rng() - 0.5) * 24, y: e.y - 105 },
-              { x: e.x, y: e.y },
-            ],
-            color: '#fef08a',
-            life: 0.24,
-            maxLife: 0.24,
-            width: 4.2,
-          });
-          this.pushShockwave({
-            x: e.x,
-            y: e.y,
-            maxRadius: 88,
-            color: '#fbbf24',
-            accentColor: '#ffffff',
-            kind: 'plasma',
-            life: 0.24,
-            maxLife: 0.24,
-            rotation: 0,
-          });
-          const boltDmg = Math.round(dmg * 0.65);
-          for (const other of this.enemies) {
-            if (other.id === e.id || other.hp <= 0) continue;
-            if (Math.hypot(other.x - e.x, other.y - e.y) <= 88 + other.radius) {
-              this.damageEnemy(other, boltDmg, false, e.x, e.y, 120, w.uid, false, 'thunder');
-            }
-          }
+        // 雷霆长枪 T3/T4 的天降落雷与 T4 传导二次天雷已统一由突刺射出的 thunder_lance 结算，
+        // 此处仅保留直刺命中的方向冲击手感（贴身敌人可吃满「直刺本体 + 贯穿雷矛 + 连环落雷」三段爆发）
+        if (def.id === 'spear' && w.tier >= 3 && w.hitIdsThisSwing.size === 1) {
+          this.triggerDirectionalKick(w.attackTargetAngle, 2.0);
         }
 
         // 疾风双刃 T3/T4 质变：暴击（T4 为每次命中）引爆炽焰火星！
@@ -3143,6 +3259,234 @@ export class GameEngine {
           const targets = w.tier >= 4 ? 6 : w.tier >= 3 ? 4 : def.chainTargets;
           this.triggerChainLightning(e, Math.round(dmg * 0.68), targets, w.uid, def.color, w.tier >= 3 ? 4.2 : 3.6);
         }
+      }
+    }
+  }
+
+  /**
+   * 雷霆长枪专属「天降落雷 + T4 单跳传导二次天雷」统一结算器（近战直刺与贯穿雷霆枪芒共用，严格防递归防白屏）
+   */
+  private triggerSpearSkyLightning(
+    target: EnemyEntity,
+    baseDmg: number,
+    tier: WeaponTier,
+    weaponUid: number | undefined,
+    originAngle: number,
+    allowChainConduction: boolean,
+  ): void {
+    const isPrimary = allowChainConduction || tier <= 3;
+    const radius = isPrimary ? 88 : 62;
+    const boltDmg = Math.max(1, Math.round(baseDmg * (isPrimary ? 0.65 : 0.52)));
+
+    if (isPrimary) {
+      this.triggerDirectionalKick(originAngle, 2.0);
+    }
+    this.pushLightningBolt({
+      points: [
+        { x: target.x + (this.rng() - 0.5) * 16, y: target.y - (isPrimary ? 215 : 185) },
+        { x: target.x + (this.rng() - 0.5) * 22, y: target.y - (isPrimary ? 105 : 90) },
+        { x: target.x, y: target.y },
+      ],
+      color: isPrimary ? '#fef08a' : '#7dd3fc',
+      life: isPrimary ? 0.24 : 0.2,
+      maxLife: isPrimary ? 0.24 : 0.2,
+      width: isPrimary ? 4.2 : 3.2,
+    });
+    this.pushShockwave({
+      x: target.x,
+      y: target.y,
+      maxRadius: radius,
+      color: isPrimary ? '#fbbf24' : '#38bdf8',
+      accentColor: isPrimary ? '#ffffff' : '#fef08a',
+      kind: 'plasma',
+      life: isPrimary ? 0.24 : 0.2,
+      maxLife: isPrimary ? 0.24 : 0.2,
+      rotation: 0,
+    });
+    this.spawnBurstParticles(target.x, target.y, isPrimary ? '#fde047' : '#7dd3fc', isPrimary ? 6 : 4);
+
+    // 副落雷对被传导的目标本身也造成落雷直击伤害
+    if (!isPrimary && target.hp > 0) {
+      this.damageEnemy(target, boltDmg, false, target.x, target.y - 30, 80, weaponUid, false, 'thunder');
+    }
+
+    for (const other of this.enemies) {
+      if (other.id === target.id || other.hp <= 0) continue;
+      if (Math.hypot(other.x - target.x, other.y - target.y) <= radius + other.radius) {
+        this.damageEnemy(other, boltDmg, false, target.x, target.y, 110, weaponUid, false, 'thunder');
+      }
+    }
+
+    // T4 神阶传导：从主落雷点向周围 180px 内最多 2 名最近敌人传导雷链，并在终点降下二次副落雷（绝不二次递归！）
+    if (allowChainConduction && tier >= 4) {
+      const candidates: Array<{ enemy: EnemyEntity; dist: number }> = [];
+      for (const other of this.enemies) {
+        if (other.id === target.id || other.hp <= 0) continue;
+        const d = Math.hypot(other.x - target.x, other.y - target.y);
+        if (d <= 185) {
+          candidates.push({ enemy: other, dist: d });
+        }
+      }
+      candidates.sort((a, b) => a.dist - b.dist);
+      const chained = candidates.slice(0, 2);
+      for (const c of chained) {
+        this.pushLightningBolt({
+          points: [
+            { x: target.x, y: target.y },
+            {
+              x: (target.x + c.enemy.x) * 0.5 + (this.rng() - 0.5) * 18,
+              y: (target.y + c.enemy.y) * 0.5 + (this.rng() - 0.5) * 18,
+            },
+            { x: c.enemy.x, y: c.enemy.y },
+          ],
+          color: '#fde047',
+          life: 0.22,
+          maxLife: 0.22,
+          width: 3.4,
+        });
+        this.triggerSpearSkyLightning(c.enemy, baseDmg, tier, weaponUid, originAngle, false);
+      }
+    }
+  }
+
+  /** 推进持续放电型磁暴电弧圈（类似温斯顿特斯拉炮 / Warframe Amprex：实时锁敌追踪 + 持续电弧链传导） */
+  private stepContinuousArcCoil(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+    tierCdMult: number,
+    nearestTarget: EnemyEntity | null,
+    desiredAngle: number,
+    dt: number,
+  ): void {
+    const lockRange = def.range * 1.05;
+    const inRange =
+      nearestTarget !== null &&
+      nearestTarget.hp > 0 &&
+      Math.hypot(nearestTarget.x - w.mountX, nearestTarget.y - w.mountY) <= lockRange;
+
+    if (!inRange || !nearestTarget) {
+      w.arcActive = false;
+      w.arcChainPoints = undefined;
+      w.arcTickTimer = 0;
+      w.aimAngle = lerpAngle(w.aimAngle, desiredAngle, Math.min(1, 14 * dt));
+      w.renderAngle = w.aimAngle;
+      return;
+    }
+
+    const targetAng = Math.atan2(nearestTarget.y - w.mountY, nearestTarget.x - w.mountX);
+    w.aimAngle = lerpAngle(w.aimAngle, targetAng, Math.min(1, 18 * dt));
+    w.renderAngle = w.aimAngle;
+    w.attackTargetAngle = targetAng;
+    // 持续放电时武器产生细微高频高压震颤 + 球尖常亮电弧
+    w.offsetAlongAim = -1.6 + Math.sin(this.elapsedSec * 44 + w.uid * 2.1) * 1.05;
+    w.muzzleFlashTimer = 0.05;
+
+    // 实时构建「武器电浆球尖端 → 主目标 → 连锁目标们」持续链式路径（每帧紧跟目标移动，绝不断裂！）
+    const tipDist = def.visualLength + 7;
+    const tipX = w.mountX + Math.cos(w.renderAngle) * tipDist;
+    const tipY = w.mountY + Math.sin(w.renderAngle) * tipDist;
+
+    const maxBounces = w.tier >= 4 ? 6 : w.tier >= 3 ? 4 : w.tier >= 2 ? 3 : (def.chainTargets ?? 2);
+    const jumpRange = w.tier >= 4 ? 255 : w.tier >= 3 ? 235 : 215;
+    const chainEnemies: EnemyEntity[] = [nearestTarget];
+    const visited = new Set<number>([nearestTarget.id]);
+    let curr: EnemyEntity = nearestTarget;
+
+    for (let b = 0; b < maxBounces; b++) {
+      let next: EnemyEntity | null = null;
+      let bestDist = jumpRange;
+      for (let ei = 0; ei < this.enemies.length; ei++) {
+        const cand = this.enemies[ei];
+        if (cand.hp <= 0 || visited.has(cand.id)) continue;
+        const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
+        if (d < bestDist) {
+          bestDist = d;
+          next = cand;
+        }
+      }
+      if (!next) break;
+      visited.add(next.id);
+      chainEnemies.push(next);
+      curr = next;
+    }
+
+    const pts: Vec2[] = [{ x: tipX, y: tipY }];
+    for (let i = 0; i < chainEnemies.length; i++) {
+      pts.push({ x: chainEnemies[i].x, y: chainEnemies[i].y });
+    }
+    w.arcActive = true;
+    w.arcChainPoints = pts;
+
+    // 平稳持续跳伤节拍（攻速与高阶平滑提升频率，零卡顿）
+    const atkSpeedMult = this.getEffectiveAttackSpeedMult(true);
+    const tickInterval = Math.max(0.11, (0.21 * tierCdMult) / atkSpeedMult);
+    w.arcTickTimer = (w.arcTickTimer ?? 0) - dt;
+    if (w.arcTickTimer > 0) return;
+    w.arcTickTimer = tickInterval;
+    w.arcPulseCount = (w.arcPulseCount ?? 0) + 1;
+    w.shotsFired += 1;
+
+    const mastery = this.getWeaponMasteryBonuses(def.id);
+    const oc = this.getWeaponOverclockBonuses(w);
+    const rawDmg =
+      this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
+
+    // 按持续放电节拍换算单跳伤害（总 DPS 与原本单发齐平且更稳定流畅）
+    const baseTickDmg = rawDmg * 0.28;
+    const isCrit = this.rng() < critChance;
+    const primaryDmg = Math.max(1, Math.round(baseTickDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1)));
+    const allowPrimaryProc = w.arcPulseCount % 2 === 1;
+
+    this.damageEnemy(
+      nearestTarget,
+      primaryDmg,
+      isCrit,
+      w.mountX,
+      w.mountY,
+      def.knockback * 0.35,
+      w.uid,
+      allowPrimaryProc,
+      allowPrimaryProc ? 'thunder' : undefined,
+    );
+
+    const chainRatio = w.tier >= 4 ? 0.78 : w.tier >= 3 ? 0.72 : 0.66;
+    const chainDmg = Math.max(1, Math.round(primaryDmg * chainRatio));
+    for (let i = 1; i < chainEnemies.length; i++) {
+      const targetEnemy = chainEnemies[i];
+      const prev = chainEnemies[i - 1];
+      this.damageEnemy(
+        targetEnemy,
+        chainDmg,
+        false,
+        prev.x,
+        prev.y,
+        45,
+        w.uid,
+        false,
+        allowPrimaryProc && i <= 2 ? 'thunder' : undefined,
+      );
+    }
+
+    // 节流粒子 & 阶数专属过载波（T3 节点电离环，T4 金蓝高压过载波；同时写入 lightningBolts 保持事件与测试 100% 兼容）
+    if (w.arcPulseCount % 2 === 1) {
+      this.spawnBurstParticles(nearestTarget.x, nearestTarget.y, w.tier >= 4 ? '#fde047' : '#7dd3fc', w.tier >= 3 ? 4 : 2);
+      if (this.frameVfxBolts < 6) {
+        this.frameVfxBolts += 1;
+        this.pushLightningBolt({
+          points: pts.slice(0, Math.min(pts.length, 4)),
+          color: w.tier >= 4 ? '#fde047' : w.tier >= 3 ? '#c084fc' : def.color,
+          life: 0.11,
+          maxLife: 0.11,
+          width: w.tier >= 4 ? 3.2 : 2.2,
+        });
+      }
+    }
+    if (w.tier >= 3 && w.arcPulseCount % 4 === 0) {
+      this.emitRing(nearestTarget.x, nearestTarget.y, w.tier >= 4 ? '#fde047' : '#a855f7', w.tier >= 4 ? 54 : 38);
+      if (w.tier >= 4 && chainEnemies.length >= 3) {
+        this.emitRing(chainEnemies[2].x, chainEnemies[2].y, '#38bdf8', 34);
       }
     }
   }
@@ -3447,6 +3791,13 @@ export class GameEngine {
             p.element,
           );
 
+          // 雷霆长枪 T3/T4 贯穿雷霆枪芒命中：触发同源天降落雷（T4 同步向附近 2 敌传导余雷再引二次天雷！）
+          if (p.shape === 'thunder_lance' && (p.maxSkyStrikesLeft ?? 0) > 0) {
+            p.maxSkyStrikesLeft = (p.maxSkyStrikesLeft ?? 1) - 1;
+            const lanceTier = (p.tier ?? 3) as WeaponTier;
+            this.triggerSpearSkyLightning(e, dmg, lanceTier, p.sourceWeaponUid, p.angle, lanceTier >= 4);
+          }
+
           // 紫晶法杖命中绽放奥术六芒星环（T4 额外冰爆伤害周围敌人）
           if (p.sourceWeaponDefId === 'wand') {
             const hexR = (p.tier ?? 1) >= 4 ? 72 : 42;
@@ -3472,21 +3823,28 @@ export class GameEngine {
             }
           }
 
-          // 雷鸣手雷爆炸溅射 AoE + 双层等离子冲击波（T3/T4 分裂子雷！）
+          // 雷鸣手雷爆炸溅射 AoE + 多层次高压 EMP 雷暴爆裂（T3/T4 分裂子雷！）
           if (p.explosiveRadius && p.explosiveRadius > 0) {
             this.triggerShake(0.14, 5.2);
+            const isThunderBomb = p.sourceWeaponDefId === 'thunder_bomb';
             this.pushShockwave({
               x: p.x,
               y: p.y,
               maxRadius: p.explosiveRadius,
-              color: p.color,
+              color: isThunderBomb ? '#38bdf8' : p.color,
               accentColor: '#fef08a',
-              kind: 'plasma',
-              life: 0.28,
-              maxLife: 0.28,
-              rotation: 0,
+              kind: isThunderBomb ? 'emp_blast' : 'plasma',
+              life: isThunderBomb ? 0.3 : 0.28,
+              maxLife: isThunderBomb ? 0.3 : 0.28,
+              rotation: this.rng() * Math.PI * 2,
             });
-            this.spawnBurstParticles(p.x, p.y, '#fb923c', 12);
+            if (isThunderBomb) {
+              const isPrimaryBomb = Boolean(p.splitsOnHit) || (p.tier ?? 1) >= 2;
+              this.spawnBurstParticles(p.x, p.y, '#38bdf8', isPrimaryBomb ? 6 : 3);
+              this.spawnBurstParticles(p.x, p.y, '#fde047', isPrimaryBomb ? 4 : 2);
+            } else {
+              this.spawnBurstParticles(p.x, p.y, '#fb923c', 10);
+            }
             const splashDmg = Math.round(dmg * 0.72);
             for (const other of this.enemies) {
               if (other.id === e.id || other.hp <= 0) continue;
@@ -4540,6 +4898,9 @@ export class GameEngine {
     enemy.hp = nextHp;
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
+    enemy.lastHitAngle = Math.atan2(enemy.y - fromY, enemy.x - fromX);
+    enemy.lastHitElement = element;
+    enemy.lastHitCrit = crit;
 
     // 轻量 3 属性刃相共鸣（灼烧/冰缓/磁暴 -> 电浆爆/淬裂/磁锁）
     if (element && allowThunderProc && enemy.hp > 0) {
@@ -4585,7 +4946,16 @@ export class GameEngine {
       isNumericDamage: true,
     });
 
-    this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 5 : 3);
+    const hitSparkCol = crit
+      ? '#fde047'
+      : element === 'fire'
+        ? '#fb923c'
+        : element === 'ice'
+          ? '#67e8f9'
+          : element === 'thunder'
+            ? '#fef08a'
+            : '#e0f2fe';
+    this.spawnBurstParticles(enemy.x, enemy.y, hitSparkCol, crit ? 5 : 3);
     if (crit) {
       // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧；且严禁技能自身暴击自刷冷却（仅武器暴击在非阻塞期减 0.025s CD）
       if (source !== 'skill' && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
@@ -4680,10 +5050,10 @@ export class GameEngine {
           maxRadius: 118,
           color: '#fb923c',
           accentColor: '#fde047',
-          kind: 'plasma',
-          life: 0.3,
-          maxLife: 0.3,
-          rotation: 0,
+          kind: 'react_overload',
+          life: 0.32,
+          maxLife: 0.32,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.spawnBurstParticles(enemy.x, enemy.y, '#fb923c', 8);
         this.pushFloatingText({
@@ -4726,13 +5096,13 @@ export class GameEngine {
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 76,
+          maxRadius: 82,
           color: '#f43f5e',
           accentColor: '#67e8f9',
-          kind: 'flame_vortex',
-          life: 0.28,
-          maxLife: 0.28,
-          rotation: 0,
+          kind: 'react_quench',
+          life: 0.3,
+          maxLife: 0.3,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.spawnBurstParticles(enemy.x, enemy.y, '#67e8f9', 6);
         this.pushFloatingText({
@@ -4792,13 +5162,13 @@ export class GameEngine {
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 95,
+          maxRadius: 96,
           color: '#67e8f9',
           accentColor: '#fde047',
-          kind: 'frost_star',
-          life: 0.32,
-          maxLife: 0.32,
-          rotation: 0,
+          kind: 'react_maglock',
+          life: 0.34,
+          maxLife: 0.34,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.pushFloatingText({
           x: enemy.x,
@@ -4831,7 +5201,7 @@ export class GameEngine {
     }
   }
 
-  /** 连锁闪电弹跳（支持雷霆羁绊与磁暴电弧圈） */
+  /** 连锁闪电弹跳（支持雷霆羁绊与远程磁暴电弧圈，含武器起点连线、节点电爆与 T4 双轨金蓝电弧） */
   private triggerChainLightning(
     origin: EnemyEntity,
     chainDamage: number,
@@ -4839,14 +5209,25 @@ export class GameEngine {
     source: number | 'skill' | undefined,
     color: string,
     width = 2.6,
+    emitterTip?: Vec2,
+    emitNodeRings = false,
+    twinGoldArc = false,
   ): void {
     const visited = new Set<number>([origin.id]);
     let curr: EnemyEntity = origin;
-    const boltPts: Vec2[] = [{ x: curr.x, y: curr.y }];
+    const boltPts: Vec2[] = emitterTip ? [emitterTip, { x: curr.x, y: curr.y }] : [{ x: curr.x, y: curr.y }];
 
+    if (emitterTip) {
+      this.spawnBurstParticles(origin.x, origin.y, '#7dd3fc', emitNodeRings ? 5 : 3);
+      if (emitNodeRings) {
+        this.emitRing(origin.x, origin.y, twinGoldArc ? '#fde047' : '#38bdf8', twinGoldArc ? 52 : 38);
+      }
+    }
+
+    const jumpRange = emitterTip ? 235 : 185;
     for (let b = 0; b < maxBounces; b++) {
       let next: EnemyEntity | null = null;
-      let bestDist = 175;
+      let bestDist = jumpRange;
       for (const cand of this.enemies) {
         if (cand.hp <= 0 || visited.has(cand.id)) continue;
         const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
@@ -4858,19 +5239,37 @@ export class GameEngine {
       if (!next) break;
       visited.add(next.id);
       boltPts.push({ x: next.x, y: next.y });
-      this.damageEnemy(next, chainDamage, false, curr.x, curr.y, 70, source, false);
+      this.damageEnemy(next, chainDamage, false, curr.x, curr.y, 70, source, false, emitterTip ? 'thunder' : undefined);
+      if (emitterTip) {
+        this.spawnBurstParticles(next.x, next.y, twinGoldArc ? '#fde047' : '#7dd3fc', 3);
+        if (emitNodeRings && b < 3) {
+          this.emitRing(next.x, next.y, '#38bdf8', 32);
+        }
+      }
       curr = next;
     }
 
-    if (boltPts.length >= 2 && this.frameVfxBolts < 6) {
+    if (boltPts.length >= 2 && this.frameVfxBolts < 8) {
       this.frameVfxBolts += 1;
+      const lifeSec = emitterTip ? 0.24 : 0.2;
       this.pushLightningBolt({
         points: boltPts,
         color,
-        life: 0.2,
-        maxLife: 0.2,
+        life: lifeSec,
+        maxLife: lifeSec,
         width,
       });
+      // T4 神阶双轨金蓝雷电天网：追加一条相位交错的炽金副电弧
+      if (twinGoldArc && this.frameVfxBolts < 8) {
+        this.frameVfxBolts += 1;
+        this.pushLightningBolt({
+          points: boltPts,
+          color: '#fde047',
+          life: 0.2,
+          maxLife: 0.2,
+          width: Math.max(2.6, width * 0.68),
+        });
+      }
     }
   }
 
@@ -5063,7 +5462,11 @@ export class GameEngine {
     this.onSound?.('hurt');
 
     if (this.playerHp <= 0) {
-      this.phase = 'defeat';
+      if (this.sandboxMode) {
+        this.playerHp = this.stats.maxHp;
+      } else {
+        this.phase = 'defeat';
+      }
     }
   }
 

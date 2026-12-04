@@ -3,6 +3,13 @@ import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
 import { ChapterId, EnemyEntity, EnemyKind, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
+import {
+  drawHdWeaponInHand,
+  drawHdWeaponInThumb,
+  onHdWeaponSpriteReady,
+  preloadHdWeaponSprites,
+} from './weaponSprites';
+import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
@@ -94,6 +101,10 @@ export class RigRenderer {
   public viewW = VIEW_W;
   public viewH = VIEW_H;
   public orientation: 'landscape' | 'portrait' = 'landscape';
+  private cssW = VIEW_W;
+  private cssH = VIEW_H;
+  /** 开发特效库等桌面大屏场景开启：1:1 原生像素清晰度（最高支持 2560×1440，零 CSS 放大发糊） */
+  public nativeSharpness = false;
   private ecoMode = false;
   private dpr = 1;
   public camX = ARENA_W / 2 - VIEW_W / 2;
@@ -102,9 +113,25 @@ export class RigRenderer {
   private digitAtlases = new Map<string, Map<string, GlyphSprite>>();
   /** 状态文案离屏位图缓存（⚡电浆爆!/闪避! 等，LRU 最多 64 项） */
   private textBitmapCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
-  /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（消除 165Hz 下 lineCap='round' 局部圆弧实时三角化掉帧） */
+  /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（路线 B 2K 硬边 + 现网 main 原版双轨预烘焙，支持零开销热切换） */
   private flameVortexSprite: HTMLCanvasElement | null = null;
   private shotgunPelletSprite: HTMLCanvasElement | null = null;
+  private empBlastCoreSprite: HTMLCanvasElement | null = null;
+  private empBlastRingSprite: HTMLCanvasElement | null = null;
+  /** 预烘焙三大元素共鸣专属 256×256 丝滑无刺贴图（火+雷电浆爆 / 火+冰淬裂晶爆 / 冰+雷磁锁六角力场） */
+  private reactOverloadSprite: HTMLCanvasElement | null = null;
+  private reactQuenchSprite: HTMLCanvasElement | null = null;
+  private reactMaglockSprite: HTMLCanvasElement | null = null;
+  /** 预烘焙 96×96 怪物元素附着边缘柔晕贴图（火/冰/雷/碎甲，1 次 drawImage 零卡顿） */
+  private statusGlowSprites = new Map<string, HTMLCanvasElement>();
+  /** 预烘焙 5 张英雄专属大招 320×320 / 256×256 高清底图（0 逐帧 createRadialGradient、0 setLineDash） */
+  private ultFlameWheelSprite: HTMLCanvasElement | null = null;
+  private ultThunderDomainSprite: HTMLCanvasElement | null = null;
+  private ultShadowVoidSprite: HTMLCanvasElement | null = null;
+  private ultFrostDomainSprite: HTMLCanvasElement | null = null;
+  private ultCyberOverdriveSprite: HTMLCanvasElement | null = null;
+  private classicFlameVortexSprite: HTMLCanvasElement | null = null;
+  private classicShotgunPelletSprite: HTMLCanvasElement | null = null;
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
   private laserBeamSprites = new Map<string, HTMLCanvasElement>();
   private laserOrbSprites = new Map<string, HTMLCanvasElement>();
@@ -120,6 +147,7 @@ export class RigRenderer {
     this.syncViewport(canvas.clientWidth || VIEW_W, canvas.clientHeight || VIEW_H, false);
     this.initDigitAtlases();
     this.initVfxSprites();
+    preloadHdWeaponSprites();
     // 移动端 WebView GPU 上下文偶发回收恢复时，自动重设 DPR 矩阵并重建离屏精灵，根治“卡一下缩成左上角半屏”
     if (typeof canvas.addEventListener === 'function') {
       canvas.addEventListener('contextrestored', () => {
@@ -132,64 +160,811 @@ export class RigRenderer {
 
   private initVfxSprites(): void {
     if (typeof document === 'undefined') return;
-    // 1. 128×128 烈焰漩涡环贴图（预烘焙 3 弧段双层炽焰，运行时 1 次 drawImage 替代 6 次圆头局部圆弧三角化）
+    // 1. 128×128 路线 B 烈焰旋刃风暴贴图（3 道两头收尖的硬边旋涡炎刃，零粗圆头香肠弧，运行时单次 drawImage）
     const fv = document.createElement('canvas');
     fv.width = 128;
     fv.height = 128;
     const fctx = fv.getContext('2d');
     if (fctx) {
       fctx.translate(64, 64);
-      fctx.lineCap = 'round';
+      const steps = 16;
       for (let k = 0; k < 3; k++) {
         const baseA = (k / 3) * Math.PI * 2;
-        fctx.strokeStyle = 'rgba(251, 146, 60, 0.35)';
-        fctx.lineWidth = 15;
+        const span = 1.48;
+        // 深暗烈焰切边
+        fctx.fillStyle = '#9a3412';
         fctx.beginPath();
-        fctx.arc(0, 0, 50, baseA, baseA + 1.38);
-        fctx.stroke();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const r = 56;
+          if (i === 0) fctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * Math.pow(u, 1.25)), 0.72);
+          const r = 56 - 16 * taper;
+          fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        fctx.closePath();
+        fctx.fill();
 
-        fctx.strokeStyle = '#fb923c';
-        fctx.lineWidth = 9;
+        // 炽焰橙主体弯刃
+        fctx.fillStyle = '#fb923c';
         fctx.beginPath();
-        fctx.arc(0, 0, 50, baseA, baseA + 1.35);
-        fctx.stroke();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const r = 54;
+          if (i === 0) fctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * Math.pow(u, 1.25)), 0.72);
+          const r = 54 - 11.5 * taper;
+          fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        fctx.closePath();
+        fctx.fill();
 
-        fctx.strokeStyle = '#fef08a';
-        fctx.lineWidth = 3.5;
+        // 金白锋利内刃核
+        fctx.fillStyle = '#fef08a';
         fctx.beginPath();
-        fctx.arc(0, 0, 43, baseA + 0.14, baseA + 1.15);
-        fctx.stroke();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const a = baseA + span * (0.12 + u * 0.8);
+          const r = 53;
+          if (i === 0) fctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+          else fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const u = i / steps;
+          const a = baseA + span * (0.12 + u * 0.8);
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.75);
+          const r = 53 - 4.5 * taper;
+          fctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        fctx.closePath();
+        fctx.fill();
       }
       this.flameVortexSprite = fv;
     }
 
-    // 2. 36×16 炽焰霰弹弹丸精灵（尾焰+亮黄弹芯一次贴图，杜绝每颗弹丸 save+stroke+arc 掉帧）
+    // 2. 64×26 路线 B 2K 硬边尖尾熔岩穿甲火舌弹精灵（深焰外刃 + 双翼火星尾焰 + 金黄穿甲芯 + 纯白炽热矛头，单次 drawImage 零掉帧）
     const sp = document.createElement('canvas');
-    sp.width = 36;
-    sp.height = 16;
+    sp.width = 64;
+    sp.height = 26;
     const sctx = sp.getContext('2d');
     if (sctx) {
-      const grad = sctx.createLinearGradient(2, 8, 28, 8);
+      // 深暗炽红硬边轮廓 + 尾部火焰裂舌
+      sctx.fillStyle = '#7c2d12';
+      sctx.beginPath();
+      sctx.moveTo(61, 13);
+      sctx.quadraticCurveTo(44, 1.5, 12, 8);
+      sctx.lineTo(2, 13);
+      sctx.lineTo(12, 18);
+      sctx.quadraticCurveTo(44, 24.5, 61, 13);
+      sctx.closePath();
+      sctx.fill();
+
+      // 炽焰橙主体 + 上下扫掠火星翼
+      sctx.fillStyle = '#f97316';
+      sctx.beginPath();
+      sctx.moveTo(59, 13);
+      sctx.quadraticCurveTo(44, 3.6, 15, 9.2);
+      sctx.lineTo(6, 13);
+      sctx.lineTo(15, 16.8);
+      sctx.quadraticCurveTo(44, 22.4, 59, 13);
+      sctx.closePath();
+      sctx.fill();
+
+      // 金黄穿甲热流内焰
+      sctx.fillStyle = '#fde047';
+      sctx.beginPath();
+      sctx.moveTo(58, 13);
+      sctx.quadraticCurveTo(45, 6.8, 22, 13);
+      sctx.quadraticCurveTo(45, 19.2, 58, 13);
+      sctx.closePath();
+      sctx.fill();
+
+      // 纯白炽热菱形穿甲弹尖
+      sctx.fillStyle = '#ffffff';
+      sctx.beginPath();
+      sctx.moveTo(57, 13);
+      sctx.lineTo(47, 9.4);
+      sctx.lineTo(36, 13);
+      sctx.lineTo(47, 16.6);
+      sctx.closePath();
+      sctx.fill();
+      this.shotgunPelletSprite = sp;
+    }
+
+    // 2A. 256×256 路线 B 雷鸣手雷无刺高压电浆爆裂核心 + 双层流光电离波贴图（运行时仅 2~3 次 drawImage，零尖刺、零掉帧）
+    const ec = document.createElement('canvas');
+    ec.width = 256;
+    ec.height = 256;
+    const ectx = ec.getContext('2d');
+    if (ectx) {
+      ectx.translate(128, 128);
+      // 柔和连贯的高压电浆火球穹顶（纯白核 → 炽金 → 电青 → 靛蓝外晕，完全无割裂圆点）
+      const dome = ectx.createRadialGradient(0, 0, 4, 0, 0, 118);
+      dome.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      dome.addColorStop(0.24, 'rgba(254, 240, 138, 0.86)');
+      dome.addColorStop(0.52, 'rgba(56, 189, 248, 0.52)');
+      dome.addColorStop(0.78, 'rgba(99, 102, 241, 0.18)');
+      dome.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ectx.fillStyle = dome;
+      ectx.beginPath();
+      ectx.arc(0, 0, 118, 0, Math.PI * 2);
+      ectx.fill();
+
+      // 内部 5 团柔和融合的体积热流云（径向渐变无缝过渡，增加能量涌动层次）
+      ectx.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.35;
+        const cx = Math.cos(a) * 32;
+        const cy = Math.sin(a) * 32;
+        const puff = ectx.createRadialGradient(cx, cy, 2, cx, cy, 44);
+        if (k % 2 === 0) {
+          puff.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
+          puff.addColorStop(0.55, 'rgba(251, 146, 60, 0.16)');
+          puff.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        } else {
+          puff.addColorStop(0, 'rgba(125, 211, 252, 0.42)');
+          puff.addColorStop(0.55, 'rgba(56, 189, 248, 0.16)');
+          puff.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        }
+        ectx.fillStyle = puff;
+        ectx.beginPath();
+        ectx.arc(cx, cy, 44, 0, Math.PI * 2);
+        ectx.fill();
+      }
+      this.empBlastCoreSprite = ec;
+    }
+
+    const er = document.createElement('canvas');
+    er.width = 256;
+    er.height = 256;
+    const rctx = er.getContext('2d');
+    if (rctx) {
+      rctx.translate(128, 128);
+      // 1. 丝滑柔和的外环电青辉光带（无锯齿、无毛刺）
+      const halo = rctx.createRadialGradient(0, 0, 82, 0, 0, 122);
+      halo.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      halo.addColorStop(0.52, 'rgba(56, 189, 248, 0.42)');
+      halo.addColorStop(0.72, 'rgba(125, 211, 252, 0.28)');
+      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      rctx.fillStyle = halo;
+      rctx.beginPath();
+      rctx.arc(0, 0, 122, 0, Math.PI * 2);
+      rctx.fill();
+
+      // 2. 光滑高锐度外电离主环 + 纯白前缘高光环
+      rctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+      rctx.lineWidth = 5.5;
+      rctx.beginPath();
+      rctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rctx.stroke();
+
+      rctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+      rctx.lineWidth = 2.1;
+      rctx.beginPath();
+      rctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rctx.stroke();
+
+      // 3. 内侧 3 道丝滑收尖的液态电浆流光弧（贴合圆弧优雅涌动，绝无折线刺！）
+      const arcSteps = 18;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        const span = 1.28;
+        rctx.fillStyle = k === 0 ? 'rgba(253, 224, 71, 0.88)' : 'rgba(103, 232, 249, 0.82)';
+        rctx.beginPath();
+        for (let i = 0; i <= arcSteps; i++) {
+          const u = i / arcSteps;
+          const a = baseA + span * u;
+          const x = Math.cos(a) * 99;
+          const y = Math.sin(a) * 99;
+          if (i === 0) rctx.moveTo(x, y);
+          else rctx.lineTo(x, y);
+        }
+        for (let i = arcSteps; i >= 0; i--) {
+          const u = i / arcSteps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.8);
+          const rr = 99 - 9.5 * taper;
+          rctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        rctx.closePath();
+        rctx.fill();
+      }
+
+      // 4. 内层谐波炽金副环
+      rctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
+      rctx.lineWidth = 2.4;
+      rctx.beginPath();
+      rctx.arc(0, 0, 78, 0, Math.PI * 2);
+      rctx.stroke();
+      this.empBlastRingSprite = er;
+    }
+
+    // 2B-1. 256×256 三大元素共鸣专属贴图（电浆爆 / 淬裂 / 磁锁 —— 丝滑无刺、1~2 次 drawImage 极速出图）
+    const ro = document.createElement('canvas');
+    ro.width = 256;
+    ro.height = 256;
+    const roctx = ro.getContext('2d');
+    if (roctx) {
+      roctx.translate(128, 128);
+      // ⚡ 电浆爆（火 + 雷）：炽橙金热能超载穹顶 + 双层热浪环 + 3 道顺滑炽焰电弧流
+      const grad = roctx.createRadialGradient(0, 0, 6, 0, 0, 118);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      grad.addColorStop(0.24, 'rgba(254, 240, 138, 0.88)');
+      grad.addColorStop(0.5, 'rgba(249, 115, 22, 0.56)');
+      grad.addColorStop(0.76, 'rgba(225, 29, 72, 0.22)');
+      grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      roctx.fillStyle = grad;
+      roctx.beginPath();
+      roctx.arc(0, 0, 118, 0, Math.PI * 2);
+      roctx.fill();
+
+      roctx.strokeStyle = 'rgba(251, 146, 60, 0.94)';
+      roctx.lineWidth = 6;
+      roctx.beginPath();
+      roctx.arc(0, 0, 104, 0, Math.PI * 2);
+      roctx.stroke();
+      roctx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
+      roctx.lineWidth = 2.2;
+      roctx.beginPath();
+      roctx.arc(0, 0, 104, 0, Math.PI * 2);
+      roctx.stroke();
+
+      const steps = 18;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        const span = 1.35;
+        roctx.fillStyle = k === 0 ? 'rgba(255, 255, 255, 0.9)' : 'rgba(253, 224, 71, 0.85)';
+        roctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          if (i === 0) roctx.moveTo(Math.cos(a) * 95, Math.sin(a) * 95);
+          else roctx.lineTo(Math.cos(a) * 95, Math.sin(a) * 95);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.78);
+          const rr = 95 - 12 * taper;
+          roctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        roctx.closePath();
+        roctx.fill();
+      }
+      this.reactOverloadSprite = ro;
+    }
+
+    const rq = document.createElement('canvas');
+    rq.width = 256;
+    rq.height = 256;
+    const rqctx = rq.getContext('2d');
+    if (rqctx) {
+      rqctx.translate(128, 128);
+      // 🔥 淬裂（火 + 冰）：冰蓝与绯红双色热震裂晶绽放（6 枚切面冰火晶瓣 + 蒸汽白闪核 + 双色交织环）
+      const steam = rqctx.createRadialGradient(0, 0, 4, 0, 0, 104);
+      steam.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      steam.addColorStop(0.32, 'rgba(165, 243, 252, 0.62)');
+      steam.addColorStop(0.62, 'rgba(244, 63, 94, 0.34)');
+      steam.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      rqctx.fillStyle = steam;
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rqctx.fill();
+
+      // 半冰半火对冲外环
+      rqctx.lineWidth = 4.5;
+      rqctx.strokeStyle = 'rgba(103, 232, 249, 0.92)';
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 96, -Math.PI * 0.45, Math.PI * 0.45);
+      rqctx.stroke();
+      rqctx.strokeStyle = 'rgba(251, 113, 133, 0.92)';
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 96, Math.PI * 0.55, Math.PI * 1.45);
+      rqctx.stroke();
+
+      // 6 枚切面冰火淬裂晶瓣（交替冰青/绯红，带纯白高光脊）
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        rqctx.save();
+        rqctx.rotate(a);
+        rqctx.fillStyle = k % 2 === 0 ? 'rgba(103, 232, 249, 0.9)' : 'rgba(251, 113, 133, 0.9)';
+        rqctx.beginPath();
+        rqctx.moveTo(26, 0);
+        rqctx.lineTo(66, -12);
+        rqctx.lineTo(106, 0);
+        rqctx.lineTo(66, 12);
+        rqctx.closePath();
+        rqctx.fill();
+
+        rqctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        rqctx.beginPath();
+        rqctx.moveTo(34, 0);
+        rqctx.lineTo(66, -4.5);
+        rqctx.lineTo(96, 0);
+        rqctx.lineTo(66, 4.5);
+        rqctx.closePath();
+        rqctx.fill();
+        rqctx.restore();
+      }
+      this.reactQuenchSprite = rq;
+    }
+
+    const rm = document.createElement('canvas');
+    rm.width = 256;
+    rm.height = 256;
+    const rmctx = rm.getContext('2d');
+    if (rmctx) {
+      rmctx.translate(128, 128);
+      // ❄️ 磁锁（冰 + 雷）：极光青 + 电金六边形赛博电磁寒霜锁阵（6 顶点辉晶 + 双同心定身环）
+      const field = rmctx.createRadialGradient(0, 0, 12, 0, 0, 114);
+      field.addColorStop(0, 'rgba(224, 242, 254, 0.48)');
+      field.addColorStop(0.55, 'rgba(56, 189, 248, 0.34)');
+      field.addColorStop(0.85, 'rgba(192, 132, 252, 0.22)');
+      field.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      rmctx.fillStyle = field;
+      rmctx.beginPath();
+      rmctx.arc(0, 0, 114, 0, Math.PI * 2);
+      rmctx.fill();
+
+      // 外层青白六边形锁框 + 内层金色反向六边形
+      for (let layer = 0; layer < 2; layer++) {
+        const rad = layer === 0 ? 102 : 76;
+        const rot = layer === 0 ? 0 : Math.PI / 6;
+        rmctx.strokeStyle = layer === 0 ? 'rgba(103, 232, 249, 0.95)' : 'rgba(253, 224, 71, 0.85)';
+        rmctx.lineWidth = layer === 0 ? 4.2 : 2.6;
+        rmctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + rot;
+          const x = Math.cos(a) * rad;
+          const y = Math.sin(a) * rad;
+          if (k === 0) rmctx.moveTo(x, y);
+          else rmctx.lineTo(x, y);
+        }
+        rmctx.closePath();
+        rmctx.stroke();
+      }
+
+      // 6 枚六边形顶点纯白锁扣菱晶
+      rmctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const vx = Math.cos(a) * 102;
+        const vy = Math.sin(a) * 102;
+        rmctx.beginPath();
+        rmctx.moveTo(vx, vy - 8);
+        rmctx.lineTo(vx + 6, vy);
+        rmctx.lineTo(vx, vy + 8);
+        rmctx.lineTo(vx - 6, vy);
+        rmctx.closePath();
+        rmctx.fill();
+      }
+
+      // 圆润内电离稳态环
+      rmctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      rmctx.lineWidth = 2.0;
+      rmctx.beginPath();
+      rmctx.arc(0, 0, 90, 0, Math.PI * 2);
+      rmctx.stroke();
+      this.reactMaglockSprite = rm;
+    }
+
+    // 2B-2. 预烘焙 96×96 怪物元素附着边缘柔晕贴图（中心半透镂空保剪影清晰，外缘泛色）
+    this.statusGlowSprites.clear();
+    const statusSpecs: Array<[string, string, string]> = [
+      ['fire', 'rgba(251, 146, 60, 0.52)', 'rgba(239, 68, 68, 0.18)'],
+      ['ice', 'rgba(103, 232, 249, 0.5)', 'rgba(56, 189, 248, 0.16)'],
+      ['thunder', 'rgba(253, 224, 71, 0.48)', 'rgba(56, 189, 248, 0.18)'],
+      ['shatter', 'rgba(192, 132, 252, 0.52)', 'rgba(168, 85, 247, 0.18)'],
+    ];
+    for (const [key, midCol, outerCol] of statusSpecs) {
+      const sc = document.createElement('canvas');
+      sc.width = 96;
+      sc.height = 96;
+      const gctx = sc.getContext('2d');
+      if (gctx) {
+        const g = gctx.createRadialGradient(48, 48, 16, 48, 48, 46);
+        g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        g.addColorStop(0.55, midCol);
+        g.addColorStop(0.8, outerCol);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        gctx.fillStyle = g;
+        gctx.beginPath();
+        gctx.arc(48, 48, 46, 0, Math.PI * 2);
+        gctx.fill();
+        this.statusGlowSprites.set(key, sc);
+      }
+    }
+
+    // 2B-3. 预烘焙 5 张英雄专属奥义大招高清贴图（赤焰狐忍 / 雷霆机甲猫 / 影皇灵猫 / 霜月剑猫 / 星穹双枪兔）
+    // (1) 赤焰狐忍 · 焚天炎轮（320×320：6 道九尾狐火螺旋流焰 + 金色神社印环）
+    const ufw = document.createElement('canvas');
+    ufw.width = 320;
+    ufw.height = 320;
+    const ufwCtx = ufw.getContext('2d');
+    if (ufwCtx) {
+      ufwCtx.translate(160, 160);
+      const bg = ufwCtx.createRadialGradient(0, 0, 38, 0, 0, 152);
+      bg.addColorStop(0, 'rgba(251, 146, 60, 0)');
+      bg.addColorStop(0.58, 'rgba(234, 88, 12, 0.24)');
+      bg.addColorStop(0.84, 'rgba(251, 146, 60, 0.42)');
+      bg.addColorStop(0.95, 'rgba(244, 63, 94, 0.2)');
+      bg.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ufwCtx.fillStyle = bg;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      ufwCtx.fill();
+
+      // 6 道优雅卷曲的九尾狐火螺旋焰带
+      const segs = 20;
+      for (let k = 0; k < 6; k++) {
+        const baseA = (k / 6) * Math.PI * 2;
+        const span = 1.05;
+        ufwCtx.fillStyle = k % 2 === 0 ? 'rgba(251, 146, 60, 0.78)' : 'rgba(244, 63, 94, 0.68)';
+        ufwCtx.beginPath();
+        for (let i = 0; i <= segs; i++) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const rad = 112 + u * 30;
+          if (i === 0) ufwCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        for (let i = segs; i >= 0; i--) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.75);
+          const rad = 112 + u * 30 - 19 * taper;
+          ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ufwCtx.closePath();
+        ufwCtx.fill();
+
+        // 炽金内焰脊线
+        ufwCtx.strokeStyle = 'rgba(254, 240, 138, 0.9)';
+        ufwCtx.lineWidth = 2.2;
+        ufwCtx.beginPath();
+        for (let i = 2; i <= segs - 2; i++) {
+          const u = i / segs;
+          const a = baseA + span * u;
+          const rad = 109 + u * 29;
+          if (i === 2) ufwCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else ufwCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        ufwCtx.stroke();
+      }
+
+      ufwCtx.strokeStyle = 'rgba(254, 240, 138, 0.76)';
+      ufwCtx.lineWidth = 2.6;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 134, 0, Math.PI * 2);
+      ufwCtx.stroke();
+      ufwCtx.strokeStyle = 'rgba(251, 146, 60, 0.55)';
+      ufwCtx.lineWidth = 1.8;
+      ufwCtx.beginPath();
+      ufwCtx.arc(0, 0, 96, 0, Math.PI * 2);
+      ufwCtx.stroke();
+      this.ultFlameWheelSprite = ufw;
+    }
+
+    // (2) 雷霆机甲猫 · 天雷劫域（320×320：赛博轨道雷达刻度环 + 内六角雷暴定位网 + 4 主信标菱晶）
+    const utd = document.createElement('canvas');
+    utd.width = 320;
+    utd.height = 320;
+    const utdCtx = utd.getContext('2d');
+    if (utdCtx) {
+      utdCtx.translate(160, 160);
+      const bg = utdCtx.createRadialGradient(0, 0, 14, 0, 0, 152);
+      bg.addColorStop(0, 'rgba(56, 189, 248, 0.2)');
+      bg.addColorStop(0.65, 'rgba(250, 204, 21, 0.1)');
+      bg.addColorStop(0.92, 'rgba(56, 189, 248, 0.22)');
+      bg.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      utdCtx.fillStyle = bg;
+      utdCtx.beginPath();
+      utdCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      utdCtx.fill();
+
+      // 外围全息分段刻度环（预烘焙 24 段圆弧，运行期零 setLineDash 开销！）
+      utdCtx.strokeStyle = 'rgba(254, 240, 138, 0.85)';
+      utdCtx.lineWidth = 3.2;
+      for (let k = 0; k < 24; k++) {
+        const a0 = (k / 24) * Math.PI * 2;
+        utdCtx.beginPath();
+        utdCtx.arc(0, 0, 144, a0, a0 + 0.17);
+        utdCtx.stroke();
+      }
+      // 内侧青蓝轨道定位圈 + 48 枚精密雷达刻度线
+      utdCtx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+      utdCtx.lineWidth = 2.0;
+      utdCtx.beginPath();
+      utdCtx.arc(0, 0, 132, 0, Math.PI * 2);
+      utdCtx.stroke();
+
+      utdCtx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
+      utdCtx.lineWidth = 1.5;
+      for (let k = 0; k < 36; k++) {
+        const a = (k / 36) * Math.PI * 2;
+        const inner = k % 3 === 0 ? 120 : 126;
+        utdCtx.beginPath();
+        utdCtx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+        utdCtx.lineTo(Math.cos(a) * 132, Math.sin(a) * 132);
+        utdCtx.stroke();
+      }
+
+      // 内六角轨道雷暴瞄准格
+      utdCtx.strokeStyle = 'rgba(56, 189, 248, 0.48)';
+      utdCtx.lineWidth = 1.8;
+      utdCtx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        if (k === 0) utdCtx.moveTo(Math.cos(a) * 96, Math.sin(a) * 96);
+        else utdCtx.lineTo(Math.cos(a) * 96, Math.sin(a) * 96);
+      }
+      utdCtx.closePath();
+      utdCtx.stroke();
+
+      // 4 枚主方向金色信标节点
+      utdCtx.fillStyle = '#fef08a';
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        const nx = Math.cos(a) * 144;
+        const ny = Math.sin(a) * 144;
+        utdCtx.beginPath();
+        utdCtx.moveTo(nx, ny - 7);
+        utdCtx.lineTo(nx + 7, ny);
+        utdCtx.lineTo(nx, ny + 7);
+        utdCtx.lineTo(nx - 7, ny);
+        utdCtx.closePath();
+        utdCtx.fill();
+      }
+      this.ultThunderDomainSprite = utd;
+    }
+
+    // (3) 影皇灵猫 · 影界绝狱（320×320：深渊黑洞事件视界 + 紫金引力吸积盘 + 4 道向心吸入旋流）
+    const usv = document.createElement('canvas');
+    usv.width = 320;
+    usv.height = 320;
+    const usvCtx = usv.getContext('2d');
+    if (usvCtx) {
+      usvCtx.translate(160, 160);
+      const voidGrad = usvCtx.createRadialGradient(0, 0, 10, 0, 0, 152);
+      voidGrad.addColorStop(0, 'rgba(6, 2, 18, 0.96)');
+      voidGrad.addColorStop(0.22, 'rgba(24, 6, 56, 0.84)');
+      voidGrad.addColorStop(0.48, 'rgba(147, 51, 234, 0.42)');
+      voidGrad.addColorStop(0.76, 'rgba(251, 191, 36, 0.16)');
+      voidGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+      usvCtx.fillStyle = voidGrad;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      usvCtx.fill();
+
+      // 4 道丝滑向心引力吸入紫金旋流
+      const spSegs = 22;
+      for (let k = 0; k < 4; k++) {
+        const baseA = (k / 4) * Math.PI * 2;
+        usvCtx.strokeStyle = k % 2 === 0 ? 'rgba(192, 132, 252, 0.84)' : 'rgba(253, 224, 71, 0.72)';
+        usvCtx.lineWidth = 3.4;
+        usvCtx.lineCap = 'round';
+        usvCtx.beginPath();
+        for (let i = 0; i <= spSegs; i++) {
+          const u = i / spSegs;
+          const a = baseA + u * 2.1;
+          const rad = 142 * (1 - u * 0.78);
+          if (i === 0) usvCtx.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+          else usvCtx.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+        }
+        usvCtx.stroke();
+      }
+
+      // 外围皇冠紫金封印断环
+      usvCtx.strokeStyle = 'rgba(192, 132, 252, 0.82)';
+      usvCtx.lineWidth = 2.6;
+      for (let k = 0; k < 12; k++) {
+        const a0 = (k / 12) * Math.PI * 2;
+        usvCtx.beginPath();
+        usvCtx.arc(0, 0, 138, a0, a0 + 0.34);
+        usvCtx.stroke();
+      }
+      // 黑洞爱因斯坦光子环
+      usvCtx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
+      usvCtx.lineWidth = 3.0;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 28, 0, Math.PI * 2);
+      usvCtx.stroke();
+      usvCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+      usvCtx.lineWidth = 1.4;
+      usvCtx.beginPath();
+      usvCtx.arc(0, 0, 25, 0, Math.PI * 2);
+      usvCtx.stroke();
+      this.ultShadowVoidSprite = usv;
+    }
+
+    // (4) 霜月剑猫 · 极寒冰域（320×320：六瓣切面霜月冰莲曼陀罗法阵 + 双银青月环）
+    const ufd = document.createElement('canvas');
+    ufd.width = 320;
+    ufd.height = 320;
+    const ufdCtx = ufd.getContext('2d');
+    if (ufdCtx) {
+      ufdCtx.translate(160, 160);
+      const mist = ufdCtx.createRadialGradient(0, 0, 12, 0, 0, 152);
+      mist.addColorStop(0, 'rgba(224, 242, 254, 0.32)');
+      mist.addColorStop(0.58, 'rgba(56, 189, 248, 0.2)');
+      mist.addColorStop(0.88, 'rgba(103, 232, 249, 0.26)');
+      mist.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ufdCtx.fillStyle = mist;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 152, 0, Math.PI * 2);
+      ufdCtx.fill();
+
+      // 双层银青寒月外环
+      ufdCtx.strokeStyle = 'rgba(103, 232, 249, 0.9)';
+      ufdCtx.lineWidth = 3.2;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 144, 0, Math.PI * 2);
+      ufdCtx.stroke();
+      ufdCtx.strokeStyle = 'rgba(224, 242, 254, 0.72)';
+      ufdCtx.lineWidth = 1.6;
+      ufdCtx.beginPath();
+      ufdCtx.arc(0, 0, 132, 0, Math.PI * 2);
+      ufdCtx.stroke();
+
+      // 6 瓣切面霜月冰莲晶矛 + 内交错六角晶环
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        ufdCtx.save();
+        ufdCtx.rotate(a);
+        ufdCtx.fillStyle = 'rgba(186, 230, 253, 0.42)';
+        ufdCtx.strokeStyle = 'rgba(224, 242, 254, 0.9)';
+        ufdCtx.lineWidth = 1.6;
+        ufdCtx.beginPath();
+        ufdCtx.moveTo(142, 0);
+        ufdCtx.lineTo(86, -15);
+        ufdCtx.lineTo(24, 0);
+        ufdCtx.lineTo(86, 15);
+        ufdCtx.closePath();
+        ufdCtx.fill();
+        ufdCtx.stroke();
+
+        // 中脊纯白冰光
+        ufdCtx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+        ufdCtx.lineWidth = 1.8;
+        ufdCtx.beginPath();
+        ufdCtx.moveTo(30, 0);
+        ufdCtx.lineTo(136, 0);
+        ufdCtx.stroke();
+        ufdCtx.restore();
+      }
+      // 交错 6 枚副冰晶花瓣
+      ufdCtx.strokeStyle = 'rgba(125, 211, 252, 0.7)';
+      ufdCtx.lineWidth = 1.6;
+      ufdCtx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2 + Math.PI / 6;
+        if (k === 0) ufdCtx.moveTo(Math.cos(a) * 102, Math.sin(a) * 102);
+        else ufdCtx.lineTo(Math.cos(a) * 102, Math.sin(a) * 102);
+      }
+      ufdCtx.closePath();
+      ufdCtx.stroke();
+      this.ultFrostDomainSprite = ufd;
+    }
+
+    // (5) 星穹双枪兔 · 星穹狂潮（256×256：青粉霓虹赛博超频仪表环 + 双加速器扫弧 + 四角锁框）
+    const uco = document.createElement('canvas');
+    uco.width = 256;
+    uco.height = 256;
+    const ucoCtx = uco.getContext('2d');
+    if (ucoCtx) {
+      ucoCtx.translate(128, 128);
+      const glow = ucoCtx.createRadialGradient(0, 0, 62, 0, 0, 120);
+      glow.addColorStop(0, 'rgba(34, 211, 238, 0)');
+      glow.addColorStop(0.58, 'rgba(34, 211, 238, 0.22)');
+      glow.addColorStop(0.82, 'rgba(244, 114, 182, 0.28)');
+      glow.addColorStop(1, 'rgba(244, 114, 182, 0)');
+      ucoCtx.fillStyle = glow;
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 120, 0, Math.PI * 2);
+      ucoCtx.fill();
+
+      // 双色赛博超频外扫弧（霓虹青 + 电音品红）
+      ucoCtx.lineWidth = 4.2;
+      ucoCtx.lineCap = 'round';
+      ucoCtx.strokeStyle = 'rgba(34, 211, 238, 0.94)';
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 106, -0.8, 0.8);
+      ucoCtx.stroke();
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 106, Math.PI - 0.8, Math.PI + 0.8);
+      ucoCtx.stroke();
+
+      ucoCtx.strokeStyle = 'rgba(244, 114, 182, 0.94)';
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 96, Math.PI * 0.5 - 0.72, Math.PI * 0.5 + 0.72);
+      ucoCtx.stroke();
+      ucoCtx.beginPath();
+      ucoCtx.arc(0, 0, 96, -Math.PI * 0.5 - 0.72, -Math.PI * 0.5 + 0.72);
+      ucoCtx.stroke();
+
+      // 24 格超频转速刻度
+      ucoCtx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ucoCtx.lineWidth = 1.8;
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2;
+        const rIn = k % 2 === 0 ? 80 : 84;
+        ucoCtx.beginPath();
+        ucoCtx.moveTo(Math.cos(a) * rIn, Math.sin(a) * rIn);
+        ucoCtx.lineTo(Math.cos(a) * 89, Math.sin(a) * 89);
+        ucoCtx.stroke();
+      }
+      this.ultCyberOverdriveSprite = uco;
+    }
+
+    // 2B. 现网原版（main 分支）128×128 烈焰漩涡 + 36×16 炽焰霰弹贴图（供 VisualProfile 热切换 100% 真实对比）
+    const cfv = document.createElement('canvas');
+    cfv.width = 128;
+    cfv.height = 128;
+    const cfctx = cfv.getContext('2d');
+    if (cfctx) {
+      cfctx.translate(64, 64);
+      cfctx.lineCap = 'round';
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        cfctx.strokeStyle = 'rgba(251, 146, 60, 0.35)';
+        cfctx.lineWidth = 15;
+        cfctx.beginPath();
+        cfctx.arc(0, 0, 50, baseA, baseA + 1.38);
+        cfctx.stroke();
+
+        cfctx.strokeStyle = '#fb923c';
+        cfctx.lineWidth = 9;
+        cfctx.beginPath();
+        cfctx.arc(0, 0, 50, baseA, baseA + 1.35);
+        cfctx.stroke();
+
+        cfctx.strokeStyle = '#fef08a';
+        cfctx.lineWidth = 3.5;
+        cfctx.beginPath();
+        cfctx.arc(0, 0, 43, baseA + 0.14, baseA + 1.15);
+        cfctx.stroke();
+      }
+      this.classicFlameVortexSprite = cfv;
+    }
+
+    const csp = document.createElement('canvas');
+    csp.width = 36;
+    csp.height = 16;
+    const csctx = csp.getContext('2d');
+    if (csctx) {
+      const grad = csctx.createLinearGradient(2, 8, 28, 8);
       grad.addColorStop(0, 'rgba(249, 115, 22, 0)');
       grad.addColorStop(0.55, 'rgba(249, 115, 22, 0.85)');
       grad.addColorStop(1, '#fef08a');
-      sctx.strokeStyle = grad;
-      sctx.lineWidth = 5.4;
-      sctx.lineCap = 'round';
-      sctx.beginPath();
-      sctx.moveTo(4, 8);
-      sctx.lineTo(27, 8);
-      sctx.stroke();
+      csctx.strokeStyle = grad;
+      csctx.lineWidth = 5.4;
+      csctx.lineCap = 'round';
+      csctx.beginPath();
+      csctx.moveTo(4, 8);
+      csctx.lineTo(27, 8);
+      csctx.stroke();
 
-      sctx.fillStyle = '#fef08a';
-      sctx.beginPath();
-      sctx.arc(28, 8, 5, 0, Math.PI * 2);
-      sctx.fill();
-      sctx.fillStyle = '#ffffff';
-      sctx.beginPath();
-      sctx.arc(29, 8, 2.4, 0, Math.PI * 2);
-      sctx.fill();
-      this.shotgunPelletSprite = sp;
+      csctx.fillStyle = '#fef08a';
+      csctx.beginPath();
+      csctx.arc(28, 8, 5, 0, Math.PI * 2);
+      csctx.fill();
+      csctx.fillStyle = '#ffffff';
+      csctx.beginPath();
+      csctx.arc(29, 8, 2.4, 0, Math.PI * 2);
+      csctx.fill();
+      this.classicShotgunPelletSprite = csp;
     }
 
     // 3. 重建动态激光/冲击波贴图缓存并预热默认色板，零首帧卡顿
@@ -261,31 +1036,31 @@ export class RigRenderer {
     const gctx = c.getContext('2d');
     if (!gctx) return null;
 
-    // 单张 16×64 预烘焙三层复合电浆光束纹理（外层辉光 + 中层死光 + 白炽光芯，运行时仅 1 次 drawImage！）
+    // 单张 16×64 预烘焙三层复合电浆光束纹理（锐利光芯 + 霓虹切边 + 轻透外辉，告别发糊雾柱）
     const outer = gctx.createLinearGradient(0, 0, 0, 64);
     outer.addColorStop(0, 'rgba(0,0,0,0)');
-    outer.addColorStop(0.22, outerColor);
+    outer.addColorStop(0.24, outerColor);
     outer.addColorStop(0.5, outerColor);
-    outer.addColorStop(0.78, outerColor);
+    outer.addColorStop(0.76, outerColor);
     outer.addColorStop(1, 'rgba(0,0,0,0)');
-    gctx.globalAlpha = 0.34;
+    gctx.globalAlpha = 0.28;
     gctx.fillStyle = outer;
     gctx.fillRect(0, 0, 16, 64);
 
-    const mid = gctx.createLinearGradient(0, 14, 0, 50);
+    const mid = gctx.createLinearGradient(0, 16, 0, 48);
     mid.addColorStop(0, 'rgba(0,0,0,0)');
-    mid.addColorStop(0.28, midColor);
+    mid.addColorStop(0.18, midColor);
     mid.addColorStop(0.5, midColor);
-    mid.addColorStop(0.72, midColor);
+    mid.addColorStop(0.82, midColor);
     mid.addColorStop(1, 'rgba(0,0,0,0)');
-    gctx.globalAlpha = 0.88;
+    gctx.globalAlpha = 0.92;
     gctx.fillStyle = mid;
-    gctx.fillRect(0, 14, 16, 36);
+    gctx.fillRect(0, 16, 16, 32);
 
     const core = gctx.createLinearGradient(0, 24, 0, 40);
     core.addColorStop(0, 'rgba(0,0,0,0)');
-    core.addColorStop(0.32, coreColor);
-    core.addColorStop(0.68, coreColor);
+    core.addColorStop(0.2, coreColor);
+    core.addColorStop(0.8, coreColor);
     core.addColorStop(1, 'rgba(0,0,0,0)');
     gctx.globalAlpha = 1;
     gctx.fillStyle = core;
@@ -477,6 +1252,8 @@ export class RigRenderer {
 
   public syncViewport(cssW: number, cssH: number, ecoMode?: boolean): LogicalViewport {
     if (typeof ecoMode === 'boolean') this.ecoMode = ecoMode;
+    this.cssW = Math.max(1, cssW);
+    this.cssH = Math.max(1, cssH);
     const vp = computeLogicalViewport(cssW, cssH);
     this.viewW = vp.viewW;
     this.viewH = vp.viewH;
@@ -494,7 +1271,21 @@ export class RigRenderer {
 
   private applyCanvasResolution(): void {
     const rawDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    const dpr = computeBudgetDpr(this.viewW, this.viewH, rawDpr, this.ecoMode);
+    // 桌面 1080p/2K/4K 屏在 100% 缩放(rawDpr=1)下 CSS 尺寸大于逻辑 720p，若只乘 rawDpr 会把 720p 位图硬拉到 2K 导致画面发糊；
+    // 引入 cssScale = css尺寸/逻辑尺寸，确保背板像素与屏幕物理像素 1:1 对齐（移动端 cssScale<1 不受影响）
+    const cssScale =
+      this.cssW > 0 && this.cssH > 0
+        ? Math.max(this.cssW / Math.max(1, this.viewW), this.cssH / Math.max(1, this.viewH))
+        : 1;
+    const effectiveRaw = rawDpr * Math.max(1, cssScale);
+    let dpr: number;
+    if (this.nativeSharpness && !this.ecoMode) {
+      const maxPx = 3_800_000;
+      const budgetDpr = Math.sqrt(maxPx / Math.max(1, this.viewW * this.viewH));
+      dpr = Math.round(Math.max(1, Math.min(2.5, effectiveRaw, budgetDpr)) * 1000) / 1000;
+    } else {
+      dpr = computeBudgetDpr(this.viewW, this.viewH, effectiveRaw, this.ecoMode);
+    }
     this.dpr = dpr;
     const targetW = Math.round(this.viewW * dpr);
     const targetH = Math.round(this.viewH * dpr);
@@ -594,6 +1385,7 @@ export class RigRenderer {
       this.drawSlashBursts(ctx, engine);
       this.drawBeams(ctx, engine);
       this.drawContinuousWeaponLasers(ctx, engine);
+      this.drawContinuousArcStreams(ctx, engine);
       this.drawRotatingLasers(ctx, engine);
       this.drawLightningBolts(ctx, engine);
       this.drawProjectiles(ctx, engine);
@@ -642,6 +1434,7 @@ export class RigRenderer {
   /** 绘制持续型英雄大招领域（天雷劫域 / 极寒冰域 / 焚天炎轮 / 星穹狂潮浮游炮 / 影界引力奇点） */
   private drawUltZones(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (const z of engine.ultZones) {
       const fade = Math.min(1, z.life / 0.35, (z.maxLife - z.life + 0.15) / 0.3);
       ctx.save();
@@ -649,137 +1442,375 @@ export class RigRenderer {
       ctx.globalAlpha = Math.max(0.12, fade);
 
       if (z.kind === 'thunder_storm') {
-        // 🌩️ 天雷劫域：320px 暗雷电浆领域 + 双旋转电弧环
-        const grad = ctx.createRadialGradient(0, 0, z.radius * 0.1, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
-        grad.addColorStop(0.7, 'rgba(250, 204, 21, 0.09)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
-        ctx.lineWidth = 2.6;
-        ctx.setLineDash([16, 10]);
-        ctx.save();
-        ctx.rotate(z.rotation * 0.45);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.96, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-
-        ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([10, 12]);
-        ctx.save();
-        ctx.rotate(-z.rotation * 0.65);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.68, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        ctx.setLineDash([]);
-      } else if (z.kind === 'frost_domain') {
-        // ❄️ 极寒冰域：暴风雪地面六芒冰阵 + 临近碎裂脉冲光圈
-        const almostBoom = z.life < 0.8;
-        const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
-        grad.addColorStop(0, almostBoom ? 'rgba(224, 242, 254, 0.32)' : 'rgba(56, 189, 248, 0.22)');
-        grad.addColorStop(0.75, 'rgba(56, 189, 248, 0.12)');
-        grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = almostBoom ? '#ffffff' : '#67e8f9';
-        ctx.lineWidth = almostBoom ? 3.5 : 2.4;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.stroke();
-
-        // 旋转六瓣冰晶纹
-        ctx.save();
-        ctx.rotate(z.rotation * 0.35);
-        ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
-        ctx.lineWidth = 2;
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
+        if (isClassicVfx || !this.ultThunderDomainSprite) {
+          // 现网原版（main）：暗雷电浆领域 + 双旋转虚线电弧环
+          const grad = ctx.createRadialGradient(0, 0, z.radius * 0.1, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+          grad.addColorStop(0.7, 'rgba(250, 204, 21, 0.09)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = grad;
           ctx.beginPath();
-          ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a) * z.radius * 0.9, Math.sin(a) * z.radius * 0.9);
-          ctx.stroke();
-        }
-        ctx.restore();
-      } else if (z.kind === 'flame_vortex') {
-        // 🔥 焚天炎轮：护体旋转火环 + 4 颗绕身爆燃火球
-        const grad = ctx.createRadialGradient(0, 0, z.radius * 0.35, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(251, 146, 60, 0)');
-        grad.addColorStop(0.75, 'rgba(251, 146, 60, 0.24)');
-        grad.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
-
-        ctx.strokeStyle = '#fb923c';
-        ctx.lineWidth = 3;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.92, 0, Math.PI * 2);
-        ctx.stroke();
-
-        for (let k = 0; k < 4; k++) {
-          const a = z.rotation * 1.6 + (k / 4) * Math.PI * 2;
-          const ox = Math.cos(a) * z.radius * 0.88;
-          const oy = Math.sin(a) * z.radius * 0.88;
-          ctx.fillStyle = '#fef08a';
-          ctx.beginPath();
-          ctx.arc(ox, oy, 11, 0, Math.PI * 2);
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
           ctx.fill();
-          ctx.strokeStyle = '#f97316';
-          ctx.lineWidth = 3;
+
+          ctx.strokeStyle = 'rgba(254, 240, 138, 0.65)';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([16, 10]);
+          ctx.save();
+          ctx.rotate(z.rotation * 0.45);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.96, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.restore();
+
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([10, 12]);
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.65);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.68, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.setLineDash([]);
+        } else {
+          // 路线 B：雷霆机甲猫 · 赛博轨道雷暴矩阵（双层对转预烘焙雷达底图 + 4 座轨道雷暴浮游塔，0 setLineDash）
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.12;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.28);
+          ctx.globalAlpha = Math.max(0.14, fade) * 0.88;
+          ctx.drawImage(this.ultThunderDomainSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.44;
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.48);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.5;
+          ctx.drawImage(this.ultThunderDomainSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 4 座环绕边界的机甲轨道引雷浮游塔
+          const pylonR = z.radius * 0.94;
+          for (let k = 0; k < 4; k++) {
+            const a = z.rotation * 0.42 + (k / 4) * Math.PI * 2;
+            const px = Math.cos(a) * pylonR;
+            const py = Math.sin(a) * pylonR;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(a + Math.PI * 0.5);
+            ctx.globalAlpha = fade * 0.95;
+            ctx.fillStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.moveTo(0, -10);
+            ctx.lineTo(7, 2);
+            ctx.lineTo(0, 8);
+            ctx.lineTo(-7, 2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(0, -1, 3.2 + Math.sin(t * 14 + k) * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+      } else if (z.kind === 'frost_domain') {
+        // ❄️ 霜月剑猫 · 极寒冰域：暴风雪地面六芒冰阵 + 临近碎裂脉冲光圈
+        const almostBoom = z.life < 0.85;
+        if (isClassicVfx || !this.ultFrostDomainSprite) {
+          const grad = ctx.createRadialGradient(0, 0, 10, 0, 0, z.radius);
+          grad.addColorStop(0, almostBoom ? 'rgba(224, 242, 254, 0.32)' : 'rgba(56, 189, 248, 0.22)');
+          grad.addColorStop(0.75, 'rgba(56, 189, 248, 0.12)');
+          grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = almostBoom ? '#ffffff' : '#67e8f9';
+          ctx.lineWidth = almostBoom ? 3.5 : 2.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.save();
+          ctx.rotate(z.rotation * 0.35);
+          ctx.strokeStyle = 'rgba(186, 230, 253, 0.55)';
+          ctx.lineWidth = 2;
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * z.radius * 0.9, Math.sin(a) * z.radius * 0.9);
+            ctx.stroke();
+          }
+          ctx.restore();
+        } else {
+          // 路线 B：霜月剑猫 · 六瓣霜月冰莲曼陀罗法阵 + 6 枚环绕寒月冰瓣 + 终爆前过冷白闪渐强
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.12;
+          const boomPulse = almostBoom ? 0.85 + Math.sin(t * 24) * 0.15 : 0.84;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.24);
+          ctx.globalAlpha = Math.max(0.14, fade) * boomPulse;
+          ctx.drawImage(this.ultFrostDomainSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.32;
+          ctx.save();
+          ctx.rotate(-z.rotation * 0.38 + Math.PI / 6);
+          ctx.globalAlpha = Math.max(0.12, fade) * (almostBoom ? 0.72 : 0.45);
+          ctx.drawImage(this.ultFrostDomainSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 6 枚沿冰域边缘飘逸旋飞的霜月冰瓣
+          for (let k = 0; k < 6; k++) {
+            const a = z.rotation * 0.55 + (k / 6) * Math.PI * 2;
+            const pr = z.radius * (0.76 + Math.sin(t * 3.2 + k) * 0.08);
+            const px = Math.cos(a) * pr;
+            const py = Math.sin(a) * pr;
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(a + Math.PI * 0.5);
+            ctx.fillStyle = almostBoom ? '#ffffff' : '#a5f3fc';
+            ctx.globalAlpha = fade * 0.86;
+            ctx.beginPath();
+            ctx.moveTo(11, 0);
+            ctx.quadraticCurveTo(0, -6.5, -13, 0);
+            ctx.quadraticCurveTo(0, 2.5, 11, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+
+          if (almostBoom) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 3.2;
+            ctx.globalAlpha = (0.5 + Math.sin(t * 28) * 0.45) * fade;
+            ctx.beginPath();
+            ctx.arc(0, 0, z.radius * (0.88 + (0.85 - z.life) * 0.14), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+      } else if (z.kind === 'flame_vortex') {
+        if (isClassicVfx || !this.ultFlameWheelSprite) {
+          // 现网原版（main）：护体旋转火环 + 4 颗圆球火弹
+          const grad = ctx.createRadialGradient(0, 0, z.radius * 0.35, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(251, 146, 60, 0)');
+          grad.addColorStop(0.75, 'rgba(251, 146, 60, 0.24)');
+          grad.addColorStop(1, 'rgba(244, 63, 94, 0.08)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
+
+          ctx.strokeStyle = '#fb923c';
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.92, 0, Math.PI * 2);
+          ctx.stroke();
+
+          for (let k = 0; k < 4; k++) {
+            const a = z.rotation * 1.6 + (k / 4) * Math.PI * 2;
+            const ox = Math.cos(a) * z.radius * 0.88;
+            const oy = Math.sin(a) * z.radius * 0.88;
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(ox, oy, 11, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#f97316';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+          }
+        } else {
+          // 路线 B：赤焰狐忍 · 六尾狐火螺旋炎轮 + 5 团长尾炽金狐火灵彗
+          ctx.globalCompositeOperation = 'lighter';
+          const size = z.radius * 2.16;
+          ctx.save();
+          ctx.rotate(z.rotation * 0.85);
+          ctx.globalAlpha = Math.max(0.16, fade) * 0.92;
+          ctx.drawImage(this.ultFlameWheelSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          const innerSize = z.radius * 1.48;
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.15);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.56;
+          ctx.drawImage(this.ultFlameWheelSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+
+          // 5 团沿外环疾驰的赤焰狐火灵彗
+          for (let k = 0; k < 5; k++) {
+            const a = z.rotation * 1.55 + (k / 5) * Math.PI * 2;
+            const ox = Math.cos(a) * z.radius * 0.88;
+            const oy = Math.sin(a) * z.radius * 0.88;
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(a + Math.PI / 2);
+            ctx.globalAlpha = fade * 0.96;
+            ctx.fillStyle = '#f97316';
+            ctx.beginPath();
+            ctx.moveTo(16, 0);
+            ctx.quadraticCurveTo(0, -12, -34, 0);
+            ctx.quadraticCurveTo(0, 12, 16, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#fde047';
+            ctx.beginPath();
+            ctx.moveTo(13, 0);
+            ctx.quadraticCurveTo(2, -7, -20, 0);
+            ctx.quadraticCurveTo(2, 7, 13, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(5, 0, 5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
         }
       } else if (z.kind === 'bullet_storm') {
-        // 🔫 星穹狂潮：双悬浮霓虹无人机炮台
+        // 🔫 星穹双枪兔 · 星穹狂潮：赛博超频仪表环 + 3 架带等离子尾焰的装甲浮游炮
+        if (!isClassicVfx && this.ultCyberOverdriveSprite) {
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const dialSize = 166;
+          ctx.rotate(z.rotation * 1.35);
+          ctx.globalAlpha = fade * 0.86;
+          ctx.drawImage(this.ultCyberOverdriveSprite, -dialSize * 0.5, -dialSize * 0.5, dialSize, dialSize);
+          ctx.restore();
+        }
+
         for (let k = 0; k < 3; k++) {
-          const a = z.rotation * 1.4 + (k / 3) * Math.PI * 2;
-          const ox = Math.cos(a) * 52;
-          const oy = Math.sin(a) * 52;
-          ctx.fillStyle = z.color;
-          ctx.beginPath();
-          ctx.arc(ox, oy, 7, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.8;
-          ctx.stroke();
+          const a = z.rotation * 1.45 + (k / 3) * Math.PI * 2;
+          const orbitR = isClassicVfx ? 52 : 60;
+          const ox = Math.cos(a) * orbitR;
+          const oy = Math.sin(a) * orbitR;
+          if (isClassicVfx) {
+            ctx.fillStyle = z.color;
+            ctx.beginPath();
+            ctx.arc(ox, oy, 7, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.8;
+            ctx.stroke();
+          } else {
+            // 浮游炮青粉等离子轨道推进尾焰弧
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.strokeStyle = k % 2 === 0 ? '#22d3ee' : '#f472b6';
+            ctx.lineWidth = 3.2;
+            ctx.lineCap = 'round';
+            ctx.globalAlpha = fade * 0.72;
+            ctx.beginPath();
+            ctx.arc(0, 0, orbitR, a - 0.58, a - 0.08);
+            ctx.stroke();
+            ctx.restore();
+
+            ctx.save();
+            ctx.translate(ox, oy);
+            ctx.rotate(a + Math.PI / 2);
+            ctx.fillStyle = '#0f172a';
+            ctx.strokeStyle = '#090e1a';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(14, 0);
+            ctx.lineTo(-4, -10);
+            ctx.lineTo(-10, 0);
+            ctx.lineTo(-4, 10);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = k % 2 === 0 ? '#22d3ee' : '#f472b6';
+            ctx.beginPath();
+            ctx.moveTo(10.5, 0);
+            ctx.lineTo(-2, -6);
+            ctx.lineTo(-5.5, 0);
+            ctx.lineTo(-2, 6);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.beginPath();
+            ctx.arc(3, 0, 3.0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
         }
       } else if (z.kind === 'shadow_singularity') {
-        // 🌌 影界绝狱：虚空引力黑洞奇点 + 紫金吸力旋涡
-        const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, z.radius);
-        grad.addColorStop(0, 'rgba(15, 5, 36, 0.88)');
-        grad.addColorStop(0.35, 'rgba(168, 85, 247, 0.34)');
-        grad.addColorStop(0.8, 'rgba(251, 191, 36, 0.14)');
-        grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
-        ctx.fillStyle = grad;
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
-        ctx.fill();
+        if (isClassicVfx || !this.ultShadowVoidSprite) {
+          // 现网原版（main）：虚空引力黑洞奇点 + 紫金吸力旋涡
+          const grad = ctx.createRadialGradient(0, 0, 8, 0, 0, z.radius);
+          grad.addColorStop(0, 'rgba(15, 5, 36, 0.88)');
+          grad.addColorStop(0.35, 'rgba(168, 85, 247, 0.34)');
+          grad.addColorStop(0.8, 'rgba(251, 191, 36, 0.14)');
+          grad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius, 0, Math.PI * 2);
+          ctx.fill();
 
-        ctx.strokeStyle = '#c084fc';
-        ctx.lineWidth = 2.5;
-        ctx.setLineDash([12, 8]);
-        ctx.save();
-        ctx.rotate(-z.rotation * 1.2);
-        ctx.beginPath();
-        ctx.arc(0, 0, z.radius * 0.82, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.restore();
-        ctx.setLineDash([]);
+          ctx.strokeStyle = '#c084fc';
+          ctx.lineWidth = 2.5;
+          ctx.setLineDash([12, 8]);
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.2);
+          ctx.beginPath();
+          ctx.arc(0, 0, z.radius * 0.82, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+          ctx.setLineDash([]);
 
-        ctx.fillStyle = '#fde047';
-        ctx.beginPath();
-        ctx.arc(0, 0, 12 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
-        ctx.fill();
+          ctx.fillStyle = '#fde047';
+          ctx.beginPath();
+          ctx.arc(0, 0, 12 + Math.sin(t * 14) * 3, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // 路线 B：影皇灵猫 · 深渊黑洞吸积盘 + 反向紫金封印环 + 日食事件视界核心（0 setLineDash）
+          const size = z.radius * 2.16;
+          ctx.save();
+          ctx.rotate(-z.rotation * 1.15);
+          ctx.globalAlpha = Math.max(0.18, fade) * 0.96;
+          ctx.drawImage(this.ultShadowVoidSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.restore();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          const sealSize = z.radius * 2.26;
+          ctx.rotate(z.rotation * 0.45);
+          ctx.globalAlpha = Math.max(0.12, fade) * 0.42;
+          ctx.drawImage(this.ultShadowVoidSprite, -sealSize * 0.5, -sealSize * 0.5, sealSize, sealSize);
+          ctx.restore();
+
+          // 中心深渊日食奇点（纯黑核 + 金白爱因斯坦光子环 + 皇冠四芒星闪）
+          const coreR = 13 + Math.sin(t * 14 + z.id) * 2.2;
+          ctx.fillStyle = '#060212';
+          ctx.beginPath();
+          ctx.arc(0, 0, coreR, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.rotate(t * 3.5);
+          const sr = coreR * 1.65;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = fade * 0.92;
+          ctx.beginPath();
+          ctx.moveTo(0, -sr);
+          ctx.lineTo(sr * 0.16, -sr * 0.16);
+          ctx.lineTo(sr, 0);
+          ctx.lineTo(sr * 0.16, sr * 0.16);
+          ctx.lineTo(0, sr);
+          ctx.lineTo(-sr * 0.16, sr * 0.16);
+          ctx.lineTo(-sr, 0);
+          ctx.lineTo(-sr * 0.16, -sr * 0.16);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
       }
 
       ctx.restore();
@@ -1070,9 +2101,9 @@ export class RigRenderer {
     });
     ctx.restore();
 
-    // === 5. 悬浮赛博猫爪握持环身武器 ===
+    // === 5. 悬浮赛博猫爪握持环身武器（含动静分离实时附魔与 T1~T4 神阶觉醒） ===
     for (const w of engine.weapons) {
-      this.drawEquippedWeapon(ctx, w, skin);
+      this.drawEquippedWeapon(ctx, w, skin, engine.elapsedSec);
     }
 
     // V1.22 相位护盾环与环绕护盾晶核（每层显示一颗环绕青色光球）
@@ -1140,46 +2171,392 @@ export class RigRenderer {
   /**
    * 渲染环身挂载的武器（含动态多边形刀光 Smear、真实 3 阶段挥砍/突刺/后坐力、主题猫爪握柄与枪口闪光）
    */
-  private drawEquippedWeapon(ctx: CanvasRenderingContext2D, w: EquippedWeapon, skin: HeroSkinDef): void {
+  private drawEquippedWeapon(
+    ctx: CanvasRenderingContext2D,
+    w: EquippedWeapon,
+    skin: HeroSkinDef,
+    timeSec: number,
+  ): void {
     const def = WEAPONS[w.defId];
     const tierColor = TIER_META[w.tier].color;
+    const profile = getVisualProfile();
+    const isClassicVfx = profile.vfxPack === 'classic_v1';
 
-    // 1. 挥砍多边形动态刀光残影（angleHistory Smear）
+    // 1. 挥砍动态刀光扇形残影（支持 VisualProfile 热切：初版单层弧 vs 路线 B 三层硬边 + 刀尖星芒）
     if (def.style === 'slash' && w.angleHistory.length > 1) {
-      const outerR = def.visualLength + 16;
+      const n = w.angleHistory.length;
+      const outerR = def.visualLength + (isClassicVfx ? 16 : 20);
+      const midR = def.visualLength + 12;
       const innerR = 14;
       ctx.save();
-      ctx.beginPath();
-      for (let i = 0; i < w.angleHistory.length; i++) {
-        const a = w.angleHistory[i];
-        const x = w.mountX + Math.cos(a) * outerR;
-        const y = w.mountY + Math.sin(a) * outerR;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      for (let i = w.angleHistory.length - 1; i >= 0; i--) {
-        const a = w.angleHistory[i];
-        ctx.lineTo(w.mountX + Math.cos(a) * innerR, w.mountY + Math.sin(a) * innerR);
-      }
-      ctx.closePath();
-      ctx.fillStyle = def.color;
-      ctx.globalAlpha = 0.34;
-      ctx.fill();
 
-      // 外缘纯白锋利弧线
-      ctx.beginPath();
-      for (let i = 0; i < w.angleHistory.length; i++) {
-        const a = w.angleHistory[i];
-        const x = w.mountX + Math.cos(a) * outerR;
-        const y = w.mountY + Math.sin(a) * outerR;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      if (isClassicVfx) {
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const x = w.mountX + Math.cos(a) * outerR;
+          const y = w.mountY + Math.sin(a) * outerR;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          ctx.lineTo(w.mountX + Math.cos(a) * innerR, w.mountY + Math.sin(a) * innerR);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.34;
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.globalAlpha = 0.85;
+        ctx.stroke();
+        ctx.restore();
+      } else if (def.id === 'dagger') {
+        // 疾风双刃专属：双轨平行交叉快斩残影（外轨碧青主刃 + 内轨错位金焰副刃 + 双刃尖微星闪）
+        const tierBoost = w.tier >= 4 ? 1.12 : w.tier >= 3 ? 1.05 : 1;
+        const dOuter = (outerR + 2) * tierBoost;
+        const dInner = Math.max(14, dOuter - 14);
+        const twinOuter = dOuter - 10;
+        const twinInner = Math.max(10, twinOuter - 9);
+        const altAccent = w.tier >= 3 ? '#fde047' : def.accentColor;
+
+        // 轨 1：外层疾风碧青主刃
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = dOuter - (1 - k) * 6;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = dInner + (1 - k) * (dOuter - dInner) * 0.72;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.56;
+        ctx.fill();
+
+        // 轨 2：内侧平行错位第二把双刃金光弧（营造双匕连削残影感）
+        const shiftA = w.swingDir * -0.14;
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i] + shiftA;
+          const k = i / (n - 1);
+          const r = twinOuter - (1 - k) * 4;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i] + shiftA;
+          const k = i / (n - 1);
+          const r = twinInner + (1 - k) * (twinOuter - twinInner) * 0.65;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = altAccent;
+        ctx.globalAlpha = 0.74;
+        ctx.fill();
+
+        // 双平行锐白利刃边
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = dOuter - (1 - k) * 5;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = 0.96;
+        ctx.stroke();
+
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i] + shiftA;
+          const k = i / (n - 1);
+          const r = twinOuter - (1 - k) * 4;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = altAccent;
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.92;
+        ctx.stroke();
+
+        if (w.animState === 'strike') {
+          const tipA = w.angleHistory[n - 1];
+          const tips = [
+            { x: w.mountX + Math.cos(tipA) * dOuter, y: w.mountY + Math.sin(tipA) * dOuter, s: 10.5, col: '#ffffff' },
+            {
+              x: w.mountX + Math.cos(tipA + shiftA) * twinOuter,
+              y: w.mountY + Math.sin(tipA + shiftA) * twinOuter,
+              s: 8,
+              col: altAccent,
+            },
+          ];
+          for (const tp of tips) {
+            ctx.save();
+            ctx.translate(tp.x, tp.y);
+            ctx.rotate(tipA + 0.4);
+            ctx.fillStyle = tp.col;
+            ctx.globalAlpha = 0.95;
+            ctx.beginPath();
+            ctx.moveTo(0, -tp.s);
+            ctx.lineTo(tp.s * 0.2, -tp.s * 0.2);
+            ctx.lineTo(tp.s * 1.15, 0);
+            ctx.lineTo(tp.s * 0.2, tp.s * 0.2);
+            ctx.lineTo(0, tp.s);
+            ctx.lineTo(-tp.s * 0.2, tp.s * 0.2);
+            ctx.lineTo(-tp.s * 1.15, 0);
+            ctx.lineTo(-tp.s * 0.2, -tp.s * 0.2);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+        ctx.restore();
+      } else if (def.id === 'scythe') {
+        // 绯月镰刀专属：厚重暗红扭曲内影 + 炽烈血月弧刃 + 镰尖星芒（高阶带橙金炎边）
+        const sOuter = outerR + (w.tier >= 4 ? 8 : 4);
+        const sInner = 12;
+
+        // 1. 深暗血红内切畸变影层
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = sOuter + 3 - (1 - k) * 8;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = sInner + (1 - k) * (sOuter - sInner) * 0.52;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = '#4c0519';
+        ctx.globalAlpha = 0.72;
+        ctx.fill();
+
+        // 2. 绯红血月主弧带
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = sOuter - (1 - k) * 7;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = sInner + 10 + (1 - k) * (sOuter - sInner) * 0.56;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.68;
+        ctx.fill();
+
+        // 3. 外缘高热蔷薇炎边 + 纯白死神锋线
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = sOuter - (1 - k) * 6;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = w.tier >= 3 ? '#fb923c' : '#fda4af';
+        ctx.lineWidth = 4.6;
+        ctx.globalAlpha = 0.85;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.96;
+        ctx.stroke();
+
+        // 4. 镰尖大型血月十字闪
+        if (w.animState === 'strike') {
+          const tipA = w.angleHistory[n - 1];
+          const tipX = w.mountX + Math.cos(tipA) * sOuter;
+          const tipY = w.mountY + Math.sin(tipA) * sOuter;
+          const s = w.tier >= 4 ? 17 : 14;
+          ctx.translate(tipX, tipY);
+          ctx.rotate(tipA + 0.35);
+          ctx.fillStyle = '#fda4af';
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.25);
+          ctx.lineTo(s * 0.24, -s * 0.24);
+          ctx.lineTo(s * 1.35, 0);
+          ctx.lineTo(s * 0.24, s * 0.24);
+          ctx.lineTo(0, s * 1.25);
+          ctx.lineTo(-s * 0.24, s * 0.24);
+          ctx.lineTo(-s * 1.35, 0);
+          ctx.lineTo(-s * 0.24, -s * 0.24);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = 0.98;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 0.72);
+          ctx.lineTo(s * 0.16, -s * 0.16);
+          ctx.lineTo(s * 0.85, 0);
+          ctx.lineTo(s * 0.16, s * 0.16);
+          ctx.lineTo(0, s * 0.72);
+          ctx.lineTo(-s * 0.16, s * 0.16);
+          ctx.lineTo(-s * 0.85, 0);
+          ctx.lineTo(-s * 0.16, -s * 0.16);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      } else {
+        // 星钢太刀等居合刀刃：深色硬边轮廓外切 + 冰蓝主刃带 + 双同心居合疾风速线 + 锋锐星芒
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 7;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = innerR + (1 - k) * (outerR - innerR) * 0.65;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.color;
+        ctx.globalAlpha = 0.46;
+        ctx.fill();
+
+        // 内层高亮主刃带
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 5;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        for (let i = n - 1; i >= 0; i--) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = midR - k * 8;
+          ctx.lineTo(w.mountX + Math.cos(a) * r, w.mountY + Math.sin(a) * r);
+        }
+        ctx.closePath();
+        ctx.fillStyle = def.accentColor;
+        ctx.globalAlpha = 0.72;
+        ctx.fill();
+
+        // 居合斩内部双道细锐冰蓝风压速线
+        ctx.globalCompositeOperation = 'lighter';
+        for (let sl = 0; sl < 2; sl++) {
+          const rShift = sl === 0 ? 7 : 15;
+          ctx.beginPath();
+          for (let i = 1; i < n; i++) {
+            const a = w.angleHistory[i];
+            const k = i / (n - 1);
+            const r = Math.max(innerR + 4, outerR - rShift - (1 - k) * 5);
+            const x = w.mountX + Math.cos(a) * r;
+            const y = w.mountY + Math.sin(a) * r;
+            if (i === 1) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = sl === 0 ? '#e0f2fe' : def.accentColor;
+          ctx.lineWidth = sl === 0 ? 1.7 : 1.2;
+          ctx.globalAlpha = sl === 0 ? 0.85 : 0.62;
+          ctx.stroke();
+        }
+
+        // 外缘纯白锋利弧线
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const a = w.angleHistory[i];
+          const k = i / (n - 1);
+          const r = outerR - (1 - k) * 5;
+          const x = w.mountX + Math.cos(a) * r;
+          const y = w.mountY + Math.sin(a) * r;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.globalAlpha = 0.98;
+        ctx.stroke();
+
+        // 挥砍瞬间刀尖拉长 4 芒居合星闪
+        if (w.animState === 'strike') {
+          const tipA = w.angleHistory[n - 1];
+          const tipX = w.mountX + Math.cos(tipA) * outerR;
+          const tipY = w.mountY + Math.sin(tipA) * outerR;
+          const s = w.tier >= 4 ? 15.5 : 13;
+          ctx.translate(tipX, tipY);
+          ctx.rotate(tipA + 0.35);
+          ctx.fillStyle = def.accentColor;
+          ctx.globalAlpha = 0.72;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 1.2);
+          ctx.lineTo(s * 0.22, -s * 0.22);
+          ctx.lineTo(s * 1.35, 0);
+          ctx.lineTo(s * 0.22, s * 0.22);
+          ctx.lineTo(0, s * 1.2);
+          ctx.lineTo(-s * 0.22, s * 0.22);
+          ctx.lineTo(-s * 1.35, 0);
+          ctx.lineTo(-s * 0.22, -s * 0.22);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = 0.98;
+          ctx.beginPath();
+          ctx.moveTo(0, -s * 0.82);
+          ctx.lineTo(s * 0.16, -s * 0.16);
+          ctx.lineTo(s * 1.05, 0);
+          ctx.lineTo(s * 0.16, s * 0.16);
+          ctx.lineTo(0, s * 0.82);
+          ctx.lineTo(-s * 0.16, s * 0.16);
+          ctx.lineTo(-s * 1.05, 0);
+          ctx.lineTo(-s * 0.16, -s * 0.16);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.8;
-      ctx.globalAlpha = 0.92;
-      ctx.stroke();
-      ctx.restore();
     }
 
     // 2. 武器本体位置（叠加突刺前冲或弹簧后坐力位移）
@@ -1192,7 +2569,21 @@ export class RigRenderer {
     ctx.rotate(w.renderAngle);
     ctx.scale(1, flipY);
 
-    // 握持武器的悬浮主题猫爪小手（自动跟随当前英雄与皮肤配色）
+    // 按当前 weaponPack 插件决定渲染高清 PNG（含动静分离实时附魔）还是现网矢量几何
+    const drewHdSprite =
+      profile.weaponPack === 'route_b_hd' &&
+      drawHdWeaponInHand(ctx, w.defId, tierColor, w.animState === 'strike', {
+        tier: w.tier,
+        overclockLevel: w.overclockLevel,
+        timeSec,
+        seed: w.uid * 0.73,
+        enableFx: !isClassicVfx,
+      });
+    if (!drewHdSprite) {
+      drawWeaponGeometry(ctx, w.defId, tierColor, def.color, def.accentColor, def.visualLength, w.animState === 'strike');
+    }
+
+    // 握持武器的悬浮主题猫爪小手（叠在握柄上方，真实抓握武器！）
     ctx.fillStyle = skin.palette.paw;
     ctx.beginPath();
     ctx.arc(0, 0, 5.4, 0, Math.PI * 2);
@@ -1206,25 +2597,65 @@ export class RigRenderer {
     ctx.arc(-1.5, 0, 4.2, Math.PI * 0.65, Math.PI * 1.35);
     ctx.stroke();
 
-    // 按武器 ID 绘制精致可辨识造型
-    drawWeaponGeometry(ctx, w.defId, tierColor, def.color, def.accentColor, def.visualLength, w.animState === 'strike');
-
-    // 远程发射枪口/杖尖星芒闪光（Muzzle Flash）
+    // 枪口闪光（支持初版十字星 vs 路线 B 锯齿硬边爆发火焰扇）
     if (w.muzzleFlashTimer > 0) {
       const mf = w.muzzleFlashTimer / 0.085;
-      ctx.fillStyle = '#ffffff';
-      ctx.globalAlpha = mf;
-      ctx.beginPath();
-      ctx.arc(def.visualLength + 5, 0, 8 * mf, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = def.accentColor;
-      ctx.lineWidth = 2.5;
-      ctx.beginPath();
-      ctx.moveTo(def.visualLength + 5, -13 * mf);
-      ctx.lineTo(def.visualLength + 5, 13 * mf);
-      ctx.moveTo(def.visualLength - 3, 0);
-      ctx.lineTo(def.visualLength + 18 * mf, 0);
-      ctx.stroke();
+      if (isClassicVfx) {
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = mf;
+        ctx.beginPath();
+        ctx.arc(def.visualLength + 5, 0, 8 * mf, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = def.accentColor;
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(def.visualLength + 5, -13 * mf);
+        ctx.lineTo(def.visualLength + 5, 13 * mf);
+        ctx.moveTo(def.visualLength - 3, 0);
+        ctx.lineTo(def.visualLength + 18 * mf, 0);
+        ctx.stroke();
+      } else {
+        const mx = def.visualLength + 6;
+        const isShotgun = w.defId === 'shotgun';
+        const coneLen = (isShotgun ? 44 : 26) * (0.55 + mf * 0.55);
+        const coneHalf = (isShotgun ? 21 : 10) * mf;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = mf;
+        ctx.fillStyle = def.color;
+        ctx.beginPath();
+        ctx.moveTo(mx - 2, 0);
+        ctx.lineTo(mx + coneLen * 0.72, -coneHalf);
+        ctx.lineTo(mx + coneLen * 0.52, -coneHalf * 0.34);
+        ctx.lineTo(mx + coneLen, 0);
+        ctx.lineTo(mx + coneLen * 0.52, coneHalf * 0.34);
+        ctx.lineTo(mx + coneLen * 0.72, coneHalf);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = def.accentColor;
+        ctx.beginPath();
+        ctx.moveTo(mx - 1, 0);
+        ctx.lineTo(mx + coneLen * 0.62, -coneHalf * 0.45);
+        ctx.lineTo(mx + coneLen * 0.78, 0);
+        ctx.lineTo(mx + coneLen * 0.62, coneHalf * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        // 散射雷铳专属：前冲扩张弧形爆震气浪环
+        if (isShotgun) {
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.4 * mf;
+          ctx.globalAlpha = mf * 0.9;
+          ctx.beginPath();
+          ctx.arc(mx + 4, 0, 14 + (1 - mf) * 18, -0.78, 0.78);
+          ctx.stroke();
+        }
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = mf;
+        ctx.beginPath();
+        ctx.arc(mx + 2, 0, (isShotgun ? 6.8 : 5.2) * mf, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
     }
 
     ctx.restore();
@@ -1275,6 +2706,36 @@ export class RigRenderer {
     ctx.ellipse(0, r * 0.95, r * 0.9, r * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+    const isBurning = Boolean(e.burnTimer && e.burnTimer > 0);
+    const isShocked = Boolean(e.shockTimer && e.shockTimer > 0);
+    const isStunned = Boolean(e.stunTimer && e.stunTimer > 0);
+    const isShattered = Boolean(e.shatterTimer && e.shatterTimer > 0);
+
+    // 路线 B：元素附着镂空外缘柔晕（先于主体绘制，保剪影 100% 清晰且零卡顿，仅 1 次 drawImage）
+    if (!isClassicVfx && (isBurning || isSlowed || isShocked || isShattered)) {
+      const auraKey = isShattered ? 'shatter' : isBurning ? 'fire' : isSlowed ? 'ice' : 'thunder';
+      const glowSprite = this.statusGlowSprites.get(auraKey);
+      if (glowSprite) {
+        const gs = r * (2.65 + Math.sin(t * 9 + e.id) * 0.14);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(glowSprite, -gs * 0.5, -gs * 0.5, gs, gs);
+        ctx.restore();
+      }
+      // 冰缓专属：脚下淡蓝寒霜冰环
+      if (isSlowed) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.92, r * 1.15, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // 受击弹性压扁（Hit-Squash）
     const sx = 1 + e.hitSquash * 0.28;
     const sy = 1 - e.hitSquash * 0.22;
@@ -1285,6 +2746,157 @@ export class RigRenderer {
     this.drawEnemyModel(ctx, e, r, bodyCol, t);
 
     ctx.restore();
+
+    // 路线 B：怪物边缘状态特效 + 0.09s 受击方向弧光与暴击星闪（严格压在攻击预警红线与血条之下，绝不干扰读招！）
+    if (!isClassicVfx) {
+      // 1. 🔥 灼烧：边缘 3 朵轻盈跃动的暖橙水滴火苗（绝不遮脸）
+      if (isBurning) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let f = 0; f < 3; f++) {
+          const phase = (t * 3.8 + f * 0.37 + e.id * 0.29) % 1;
+          const fx = (f - 1) * r * 0.72 + Math.sin(t * 7 + f * 2) * 2.2;
+          const fy = r * 0.35 - phase * (r * 1.35);
+          const fs = (3.4 + (1 - phase) * 2.6) * (e.isBoss ? 1.35 : 1);
+          ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.92;
+          ctx.fillStyle = f === 1 ? '#fde047' : '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - fs * 1.4);
+          ctx.quadraticCurveTo(fx + fs * 0.85, fy, fx, fy + fs * 0.55);
+          ctx.quadraticCurveTo(fx - fs * 0.85, fy, fx, fy - fs * 1.4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 2. ❄️ 冰缓：左右两侧切面寒晶冰括弧（剪影一眼可辨）
+      if (isSlowed) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(165, 243, 252, 0.72)';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        for (const side of [-1, 1]) {
+          const cx = side * (r * 0.86);
+          ctx.beginPath();
+          ctx.moveTo(cx + side * 5.5, 0);
+          ctx.lineTo(cx, -r * 0.48);
+          ctx.lineTo(cx - side * 2.5, 0);
+          ctx.lineTo(cx, r * 0.48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3. ⚡ 感电：丝滑倾斜闭合电离轨道环 + 2 颗环绕电荷辉点（无毛刺）
+      if (isShocked) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const tilt = 0.38;
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.16, r * 0.46, tilt, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let k = 0; k < 2; k++) {
+          const oa = t * 8.5 + k * Math.PI + e.id;
+          const lx = Math.cos(oa) * r * 1.16;
+          const ly = Math.sin(oa) * r * 0.46;
+          const rx = lx * Math.cos(tilt) - ly * Math.sin(tilt);
+          const ry = lx * Math.sin(tilt) + ly * Math.cos(tilt);
+          ctx.fillStyle = k === 0 ? '#ffffff' : '#67e8f9';
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 4. 💫 磁锁定身：旋转青金四角定身锁框（一眼确认敌人被完全控住）
+      if (isStunned) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.rotate(t * 2.2);
+        const box = r + 6.5;
+        const arm = Math.max(5, r * 0.34);
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2.2;
+        for (let c = 0; c < 4; c++) {
+          ctx.rotate(Math.PI * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(box - arm, -box);
+          ctx.lineTo(box, -box);
+          ctx.lineTo(box, -box + arm);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 5. 💎 碎甲易伤 (+25%)：紫青菱形破甲环标
+      if (isShattered) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+        ctx.lineWidth = 1.7;
+        const dR = r + 4.5 + Math.sin(t * 10 + e.id) * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -dR);
+        ctx.lineTo(dR, 0);
+        ctx.lineTo(0, dR);
+        ctx.lineTo(-dR, 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 6. 💥 受击瞬间（0.09s）：元素着色受击方向弧光 + 暴击四芒星闪
+      if (isHit) {
+        const hitRatio = Math.min(1, e.flashTimer / 0.09);
+        const impactAng = (e.lastHitAngle ?? 0) + Math.PI;
+        const hitCol = e.lastHitCrit
+          ? '#fde047'
+          : e.lastHitElement === 'fire'
+            ? '#fb923c'
+            : e.lastHitElement === 'ice'
+              ? '#67e8f9'
+              : e.lastHitElement === 'thunder'
+                ? '#fef08a'
+                : '#ffffff';
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = hitCol;
+        ctx.lineWidth = (e.lastHitCrit ? 3.8 : 2.6) * hitRatio;
+        ctx.globalAlpha = hitRatio * 0.95;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 3 + (1 - hitRatio) * 5, impactAng - 0.85, impactAng + 0.85);
+        ctx.stroke();
+
+        // 暴击受击四芒高光星闪
+        if (e.lastHitCrit) {
+          const ix = Math.cos(impactAng) * r * 0.72;
+          const iy = Math.sin(impactAng) * r * 0.72;
+          const st = Math.min(18, r * 0.82) * (0.55 + hitRatio * 0.65);
+          ctx.translate(ix, iy);
+          ctx.rotate(impactAng + 0.4);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = hitRatio;
+          ctx.beginPath();
+          ctx.moveTo(0, -st);
+          ctx.lineTo(st * 0.2, -st * 0.2);
+          ctx.lineTo(st * 1.25, 0);
+          ctx.lineTo(st * 0.2, st * 0.2);
+          ctx.lineTo(0, st);
+          ctx.lineTo(-st * 0.2, st * 0.2);
+          ctx.lineTo(-st * 1.25, 0);
+          ctx.lineTo(-st * 0.2, -st * 0.2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
 
     // 虚空瞬影刺客闪现红线预警 + 落点十字靶标
     if (e.kind === 'assassin' && e.aiState === 'charge' && e.blinkTargetX !== undefined && e.blinkTargetY !== undefined) {
@@ -1454,20 +3066,55 @@ export class RigRenderer {
       }
     }
 
-    // 属性附着状态指示点（火/冰/雷/磁锁破甲）
-    const pips: string[] = [];
-    if (e.burnTimer && e.burnTimer > 0) pips.push('#fb923c');
-    if (e.slowTimer && e.slowTimer > 0) pips.push('#38bdf8');
-    if (e.shockTimer && e.shockTimer > 0) pips.push('#fde047');
-    if (e.shatterTimer && e.shatterTimer > 0) pips.push('#c084fc');
-    if (pips.length > 0) {
-      const py = -r - (e.isBoss ? 30 : 18);
-      const startX = -((pips.length - 1) * 7) / 2;
-      for (let idx = 0; idx < pips.length; idx++) {
-        ctx.fillStyle = pips[idx];
-        ctx.beginPath();
-        ctx.arc(startX + idx * 7, py, 2.8, 0, Math.PI * 2);
-        ctx.fill();
+    // 属性附着状态指示徽标（火/冰/雷/磁锁破甲 —— 路线 B 升级为高对比描边微图标，现网原版保留圆点）
+    const badges: Array<{ kind: 'fire' | 'ice' | 'thunder' | 'shatter'; color: string }> = [];
+    if (e.burnTimer && e.burnTimer > 0) badges.push({ kind: 'fire', color: '#fb923c' });
+    if (e.slowTimer && e.slowTimer > 0) badges.push({ kind: 'ice', color: '#38bdf8' });
+    if (e.shockTimer && e.shockTimer > 0) badges.push({ kind: 'thunder', color: '#fde047' });
+    if (e.shatterTimer && e.shatterTimer > 0) badges.push({ kind: 'shatter', color: '#c084fc' });
+    if (badges.length > 0) {
+      const py = -r - (e.isBoss ? 32 : 20);
+      const spacing = isClassicVfx ? 7 : 9;
+      const startX = -((badges.length - 1) * spacing) / 2;
+      for (let idx = 0; idx < badges.length; idx++) {
+        const bx = startX + idx * spacing;
+        const b = badges[idx];
+        if (isClassicVfx) {
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.arc(bx, py, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = b.color;
+          ctx.strokeStyle = '#090d1a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          if (b.kind === 'fire') {
+            ctx.moveTo(bx, py - 4.2);
+            ctx.quadraticCurveTo(bx + 3.4, py + 0.5, bx, py + 3.4);
+            ctx.quadraticCurveTo(bx - 3.4, py + 0.5, bx, py - 4.2);
+          } else if (b.kind === 'ice') {
+            ctx.moveTo(bx, py - 4);
+            ctx.lineTo(bx + 3.4, py);
+            ctx.lineTo(bx, py + 4);
+            ctx.lineTo(bx - 3.4, py);
+          } else if (b.kind === 'thunder') {
+            ctx.moveTo(bx + 1.2, py - 4.2);
+            ctx.lineTo(bx - 2.6, py + 0.4);
+            ctx.lineTo(bx + 0.4, py + 0.4);
+            ctx.lineTo(bx - 1.2, py + 4.2);
+            ctx.lineTo(bx + 2.6, py - 0.4);
+            ctx.lineTo(bx - 0.4, py - 0.4);
+          } else {
+            ctx.moveTo(bx, py - 3.8);
+            ctx.lineTo(bx + 3.8, py);
+            ctx.lineTo(bx, py + 3.8);
+            ctx.lineTo(bx - 3.8, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
 
@@ -2414,14 +4061,47 @@ export class RigRenderer {
   }
 
   private drawAfterimages(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+    // 路线 B：星刃灵猫 / 影皇灵猫瞬步连线赛博速度残影带
+    if (!isClassicVfx && engine.afterimages.length >= 2) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineCap = 'round';
+      for (let i = 1; i < engine.afterimages.length; i++) {
+        const prev = engine.afterimages[i - 1];
+        const curr = engine.afterimages[i];
+        const dist = Math.hypot(curr.x - prev.x, curr.y - prev.y);
+        if (dist > 95) continue;
+        const a = Math.min(prev.life / prev.maxLife, curr.life / curr.maxLife);
+        ctx.strokeStyle = curr.color;
+        ctx.lineWidth = 4.2 * a;
+        ctx.globalAlpha = a * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y - 6);
+        ctx.lineTo(curr.x, curr.y - 6);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.6 * a;
+        ctx.globalAlpha = a * 0.55;
+        ctx.beginPath();
+        ctx.moveTo(prev.x, prev.y - 12);
+        ctx.lineTo(curr.x, curr.y - 12);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     for (const tr of engine.afterimages) {
       const a = Math.max(0, tr.life / tr.maxLife);
       ctx.save();
       ctx.translate(tr.x, tr.y);
       ctx.scale(tr.facingX, 1);
-      ctx.globalAlpha = a * 0.36;
+      if (!isClassicVfx) {
+        ctx.globalCompositeOperation = 'lighter';
+      }
+      ctx.globalAlpha = a * (isClassicVfx ? 0.36 : 0.44);
       ctx.fillStyle = tr.color;
-      // 第一版猫侠残影轮廓（猫耳 + 头部 + 战甲 + 发光护目镜条）
+      // 猫侠全息残影轮廓（猫耳 + 头部 + 战甲 + 发光护目镜条）
       ctx.beginPath();
       ctx.arc(0, -11, 12.5, 0, Math.PI * 2);
       ctx.roundRect(-10, -3, 20, 16, 5);
@@ -2432,6 +4112,13 @@ export class RigRenderer {
       ctx.lineTo(13, -31);
       ctx.lineTo(13, -16);
       ctx.fill();
+      if (!isClassicVfx) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2;
+        ctx.globalAlpha = a * 0.52;
+        ctx.stroke();
+      }
+      ctx.globalAlpha = a * (isClassicVfx ? 0.36 : 0.72);
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(-7, -14, 17, 4.5);
       ctx.restore();
@@ -2440,7 +4127,10 @@ export class RigRenderer {
 
   /** 渲染大招与特色武器冲击波/法阵/冰星/火龙卷/血月环 */
   private drawShockwaves(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const customVfx = getActiveCustomVfxRenderer();
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (const sw of engine.shockwaves) {
+      if (customVfx?.drawShockwave?.(ctx, sw)) continue;
       const p = 1 - sw.life / sw.maxLife;
       const alpha = Math.max(0, 1 - p);
       const r = Math.max(10, sw.maxRadius * (0.22 + 0.78 * (1 - Math.pow(1 - p, 2.2))));
@@ -2448,8 +4138,22 @@ export class RigRenderer {
       ctx.translate(sw.x, sw.y);
       ctx.rotate(sw.rotation + p * (sw.kind === 'flame_vortex' ? 2.4 : sw.kind === 'arcane_hex' ? 1.1 : 0.4));
 
-      if (sw.kind === 'frost_star') {
-        // 6 瓣冰晶新星法阵
+      if (sw.kind === 'frost_star' && !isClassicVfx && this.ultFrostDomainSprite) {
+        // 路线 B：霜月剑猫冰域开启与终焉碎冰核爆（预烘焙霜月冰莲贴图 + 炽白绽放闪核，告别细棍雪花）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.18;
+        ctx.globalAlpha = Math.pow(alpha, 1.05) * 0.96;
+        ctx.drawImage(this.ultFrostDomainSprite, -size * 0.5, -size * 0.5, size, size);
+        if (p < 0.65) {
+          const echoSize = r * 1.54;
+          ctx.save();
+          ctx.rotate(-p * 1.4 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.65) * 0.72;
+          ctx.drawImage(this.ultFrostDomainSprite, -echoSize * 0.5, -echoSize * 0.5, echoSize, echoSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'frost_star' || (sw.kind === 'react_maglock' && isClassicVfx)) {
+        // 现网原版（main）：6 瓣冰晶新星法阵
         ctx.globalAlpha = alpha * 0.22;
         ctx.fillStyle = sw.color;
         ctx.beginPath();
@@ -2479,12 +4183,13 @@ export class RigRenderer {
           ctx.lineTo(bx + Math.cos(a - 0.6) * r * 0.22, by + Math.sin(a - 0.6) * r * 0.22);
           ctx.stroke();
         }
-      } else if (sw.kind === 'flame_vortex') {
-        // 3 弧段高速旋转烈焰风暴（优先走预烘焙 128×128 贴图单次 drawImage，零实时圆弧三角化开销）
-        ctx.globalAlpha = alpha * 0.9;
-        if (this.flameVortexSprite) {
+      } else if (sw.kind === 'flame_vortex' || (sw.kind === 'react_quench' && isClassicVfx)) {
+        // 3 弧段高速旋转烈焰风暴（现网原版 3 圆头弧贴图 vs 路线 B 3 硬边弯刃贴图 + 炽白点火核心）
+        ctx.globalAlpha = alpha * 0.92;
+        const sprite = isClassicVfx ? this.classicFlameVortexSprite : this.flameVortexSprite;
+        if (sprite) {
           const size = r * 2.25;
-          ctx.drawImage(this.flameVortexSprite, -size * 0.5, -size * 0.5, size, size);
+          ctx.drawImage(sprite, -size * 0.5, -size * 0.5, size, size);
         } else {
           ctx.lineCap = 'round';
           for (let k = 0; k < 3; k++) {
@@ -2496,8 +4201,33 @@ export class RigRenderer {
             ctx.stroke();
           }
         }
-      } else if (sw.kind === 'arcane_hex') {
-        // 虚空奥术六芒星阵
+        if (!isClassicVfx && p < 0.65) {
+          const coreFade = (1 - p / 0.65) * alpha;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = '#fde047';
+          ctx.lineWidth = 2.2 * coreFade;
+          ctx.globalAlpha = coreFade * 0.82;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.62, 0, Math.PI * 2);
+          ctx.stroke();
+
+          const star = Math.min(22, r * 0.34) * coreFade;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = coreFade * 0.95;
+          ctx.beginPath();
+          ctx.moveTo(0, -star);
+          ctx.lineTo(star * 0.22, -star * 0.22);
+          ctx.lineTo(star, 0);
+          ctx.lineTo(star * 0.22, star * 0.22);
+          ctx.lineTo(0, star);
+          ctx.lineTo(-star * 0.22, star * 0.22);
+          ctx.lineTo(-star, 0);
+          ctx.lineTo(-star * 0.22, -star * 0.22);
+          ctx.closePath();
+          ctx.fill();
+        }
+      } else if (sw.kind === 'arcane_hex' && isClassicVfx) {
+        // 现网原版：虚空奥术六芒星阵
         ctx.globalAlpha = alpha * 0.2;
         ctx.fillStyle = sw.color;
         ctx.beginPath();
@@ -2511,7 +4241,6 @@ export class RigRenderer {
         ctx.arc(0, 0, r, 0, Math.PI * 2);
         ctx.stroke();
 
-        // 两个交错等边三角形构成六芒星
         ctx.strokeStyle = sw.accentColor;
         ctx.lineWidth = 2.2;
         for (let tri = 0; tri < 2; tri++) {
@@ -2526,8 +4255,76 @@ export class RigRenderer {
           ctx.closePath();
           ctx.stroke();
         }
-      } else if (sw.kind === 'crimson_moon') {
-        // 360° 绯月镰刀收割环
+      } else if (sw.kind === 'arcane_hex') {
+        // 路线 B：紫晶法杖双环奥术六芒星法阵（双同心魔法阵环 + 六角星顶点辉芒 + 内旋转晶菱）
+        ctx.globalAlpha = alpha * 0.22;
+        ctx.fillStyle = sw.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.globalCompositeOperation = 'lighter';
+        // 外环 + 内环法阵圈
+        ctx.globalAlpha = alpha * 0.94;
+        ctx.strokeStyle = sw.color;
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.strokeStyle = sw.accentColor;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // 双交错等边三角形构成奥术六芒星 + 6 顶点晶辉星芒
+        ctx.globalAlpha = alpha * 0.95;
+        ctx.strokeStyle = sw.accentColor;
+        ctx.lineWidth = 2.1;
+        for (let tri = 0; tri < 2; tri++) {
+          ctx.beginPath();
+          for (let v = 0; v < 3; v++) {
+            const a = (v / 3) * Math.PI * 2 + (tri * Math.PI) / 3;
+            const px = Math.cos(a) * r * 0.92;
+            const py = Math.sin(a) * r * 0.92;
+            if (v === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+          }
+          ctx.closePath();
+          ctx.stroke();
+        }
+
+        const vStar = Math.max(3.5, Math.min(8, r * 0.12)) * alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = alpha * 0.95;
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          const vx = Math.cos(a) * r * 0.92;
+          const vy = Math.sin(a) * r * 0.92;
+          ctx.beginPath();
+          ctx.moveTo(vx, vy - vStar);
+          ctx.lineTo(vx + vStar * 0.28, vy);
+          ctx.lineTo(vx, vy + vStar);
+          ctx.lineTo(vx - vStar * 0.28, vy);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // 中心反向旋转纯白星晶核
+        const innerR = r * 0.28 * (1 - p * 0.25);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = alpha * 0.88;
+        ctx.beginPath();
+        ctx.moveTo(0, -innerR);
+        ctx.lineTo(innerR * 0.36, 0);
+        ctx.lineTo(0, innerR);
+        ctx.lineTo(-innerR * 0.36, 0);
+        ctx.closePath();
+        ctx.fill();
+      } else if (sw.kind === 'crimson_moon' && isClassicVfx) {
+        // 现网原版（main）：360° 绯月镰刀收割环
         ctx.globalAlpha = alpha * 0.9;
         ctx.strokeStyle = sw.color;
         ctx.lineWidth = 8 * (1 - p * 0.55);
@@ -2539,8 +4336,185 @@ export class RigRenderer {
         ctx.beginPath();
         ctx.arc(0, 0, r * 0.92, -1.2, 1.2);
         ctx.stroke();
+      } else if (sw.kind === 'crimson_moon') {
+        // 路线 B：360° 双弯月绯红镰刀收割环（暗血内潮 + 两道对称收尖血月弧 + 双刃尖四芒星闪）
+        ctx.globalAlpha = alpha * 0.42;
+        ctx.strokeStyle = '#4c0519';
+        ctx.lineWidth = Math.max(4, 14 * (1 - p * 0.5));
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, r - 9), 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.globalAlpha = alpha * 0.96;
+        const steps = 16;
+        for (let half = 0; half < 2; half++) {
+          const base = half * Math.PI;
+          const span = Math.PI * 0.92;
+          ctx.fillStyle = '#4c0519';
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const a = base + span * u;
+            if (i === 0) ctx.moveTo(Math.cos(a) * (r + 3.5), Math.sin(a) * (r + 3.5));
+            else ctx.lineTo(Math.cos(a) * (r + 3.5), Math.sin(a) * (r + 3.5));
+          }
+          for (let i = steps; i >= 0; i--) {
+            const u = i / steps;
+            const a = base + span * u;
+            const taper = Math.pow(Math.sin(Math.PI * Math.pow(u, 1.2)), 0.72);
+            const rr = Math.max(8, r - (20 * (1 - p * 0.4)) * taper);
+            ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          }
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = sw.color;
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const a = base + span * u;
+            if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+            else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+          }
+          for (let i = steps; i >= 0; i--) {
+            const u = i / steps;
+            const a = base + span * u;
+            const taper = Math.pow(Math.sin(Math.PI * Math.pow(u, 1.2)), 0.72);
+            const rr = Math.max(10, r - (14 * (1 - p * 0.45)) * taper);
+            ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          }
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = sw.accentColor;
+          ctx.beginPath();
+          for (let i = 0; i <= steps; i++) {
+            const u = i / steps;
+            const a = base + span * u;
+            if (i === 0) ctx.moveTo(Math.cos(a) * (r - 1), Math.sin(a) * (r - 1));
+            else ctx.lineTo(Math.cos(a) * (r - 1), Math.sin(a) * (r - 1));
+          }
+          for (let i = steps; i >= 0; i--) {
+            const u = i / steps;
+            const a = base + span * u;
+            const taper = Math.pow(Math.sin(Math.PI * Math.pow(u, 1.2)), 0.72);
+            const rr = Math.max(11, r - (5.5 * (1 - p * 0.45)) * taper);
+            ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+          }
+          ctx.closePath();
+          ctx.fill();
+
+          // 双镰刀刃尖纯白十字星闪
+          const tipA = base + span * 0.96;
+          const tx = Math.cos(tipA) * r;
+          const ty = Math.sin(tipA) * r;
+          const st = Math.min(18, r * 0.16) * alpha;
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.translate(tx, ty);
+          ctx.rotate(tipA + 0.4);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = alpha * 0.96;
+          ctx.beginPath();
+          ctx.moveTo(0, -st);
+          ctx.lineTo(st * 0.2, -st * 0.2);
+          ctx.lineTo(st * 1.25, 0);
+          ctx.lineTo(st * 0.2, st * 0.2);
+          ctx.lineTo(0, st);
+          ctx.lineTo(-st * 0.2, st * 0.2);
+          ctx.lineTo(-st * 1.25, 0);
+          ctx.lineTo(-st * 0.2, -st * 0.2);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_overload' && !isClassicVfx && this.reactOverloadSprite) {
+        // 路线 B：⚡ 电浆爆（火 + 雷）专属预烘焙炽金超载核爆贴图（2 次 drawImage，丝滑无刺零卡顿）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.26;
+        ctx.save();
+        ctx.rotate(p * 0.9);
+        ctx.globalAlpha = Math.pow(alpha, 1.08) * 0.96;
+        ctx.drawImage(this.reactOverloadSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.72) {
+          const innerSize = r * 1.48;
+          ctx.save();
+          ctx.rotate(-sw.rotation - p * 1.5);
+          ctx.globalAlpha = (1 - p / 0.72) * 0.62;
+          ctx.drawImage(this.reactOverloadSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_quench' && !isClassicVfx && this.reactQuenchSprite) {
+        // 路线 B：🔥 淬裂（火 + 冰）专属预烘焙冰火双色热震裂晶贴图（双向对转切面冰火绽放）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.34;
+        ctx.save();
+        ctx.rotate(p * 1.25);
+        ctx.globalAlpha = Math.pow(alpha, 1.05) * 0.98;
+        ctx.drawImage(this.reactQuenchSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.65) {
+          const echoSize = r * 1.62;
+          ctx.save();
+          ctx.rotate(-p * 1.6 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.65) * 0.65;
+          ctx.drawImage(this.reactQuenchSprite, -echoSize * 0.5, -echoSize * 0.5, echoSize, echoSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_maglock' && !isClassicVfx && this.reactMaglockSprite) {
+        // 路线 B：❄️ 磁锁（冰 + 雷）专属预烘焙青金六角赛博电磁定身力场
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.24;
+        ctx.save();
+        ctx.rotate(p * 0.7);
+        ctx.globalAlpha = Math.pow(alpha, 1.06) * 0.96;
+        ctx.drawImage(this.reactMaglockSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.75) {
+          const lockSize = r * (1.75 - p * 0.45);
+          ctx.save();
+          ctx.rotate(-p * 1.1 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.75) * 0.58;
+          ctx.drawImage(this.reactMaglockSprite, -lockSize * 0.5, -lockSize * 0.5, lockSize, lockSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'emp_blast' && !isClassicVfx) {
+        // 路线 B：雷鸣手雷预烘焙双贴图无刺高压 EMP 爆裂（仅 2~3 次 drawImage 加法叠光，彻底无毛刺、满 6 槽齐炸 0 卡顿！）
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 1. 前 65% 帧：柔和连贯的高压电浆火球穹顶快速膨胀消散
+        if (p < 0.65 && this.empBlastCoreSprite) {
+          const u = p / 0.65;
+          const ease = 1 - Math.pow(1 - u, 2.2);
+          const coreAlpha = Math.pow(1 - u, 1.35);
+          const coreSize = r * (1.28 + ease * 0.92);
+          ctx.globalAlpha = coreAlpha * 0.94;
+          ctx.drawImage(this.empBlastCoreSprite, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
+        }
+
+        // 2. 主层丝滑双色电离冲击波（顺时针缓慢旋动，零锯齿、零尖刺）
+        if (this.empBlastRingSprite) {
+          const ringSize = r * 2.24;
+          ctx.save();
+          ctx.rotate(p * 0.85);
+          ctx.globalAlpha = Math.pow(alpha, 1.1) * 0.96;
+          ctx.drawImage(this.empBlastRingSprite, -ringSize * 0.5, -ringSize * 0.5, ringSize, ringSize);
+          ctx.restore();
+
+          // 3. 内层反向旋转谐波电浆副环（1 次 drawImage 造出丰富 3D 能量层次）
+          if (p < 0.82) {
+            const subAlpha = (1 - p / 0.82) * alpha * 0.55;
+            const subSize = r * 1.56;
+            ctx.save();
+            ctx.rotate(-sw.rotation * 1.4 - p * 1.6);
+            ctx.globalAlpha = subAlpha;
+            ctx.drawImage(this.empBlastRingSprite, -subSize * 0.5, -subSize * 0.5, subSize, subSize);
+            ctx.restore();
+          }
+        }
       } else {
-        // 等离子/电磁双层冲击波环（优先走预烘焙 128×128 贴图单次 drawImage，零圆弧路径开销）
+        // 等离子/电磁双层冲击波环（优先走预烘焙 128×128 贴图单次 drawImage，路线 B 追加 EMP 爆发星刺与外电离环）
         const plasmaSprite = this.getPlasmaRingSprite(sw.color, sw.accentColor);
         if (plasmaSprite) {
           ctx.globalAlpha = alpha;
@@ -2566,23 +4540,104 @@ export class RigRenderer {
           ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
           ctx.stroke();
         }
+        if (!isClassicVfx && p < 0.72) {
+          const burstA = (1 - p / 0.72) * alpha;
+          ctx.globalCompositeOperation = 'lighter';
+          // 6 道径向收尖等离子爆发锐芒（雷鸣手雷 / 雷枪落雷瞬间炸裂感）
+          ctx.fillStyle = sw.accentColor;
+          ctx.globalAlpha = burstA * 0.9;
+          const spikeIn = r * 0.42;
+          const spikeOut = r * 1.04;
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + p * 0.45;
+            const perpA = a + Math.PI * 0.5;
+            const hw = Math.max(1.8, r * 0.055 * burstA);
+            const sx = Math.cos(a) * spikeIn;
+            const sy = Math.sin(a) * spikeIn;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * spikeOut, Math.sin(a) * spikeOut);
+            ctx.lineTo(sx + Math.cos(perpA) * hw, sy + Math.sin(perpA) * hw);
+            ctx.lineTo(Math.cos(a) * (spikeIn * 0.7), Math.sin(a) * (spikeIn * 0.7));
+            ctx.lineTo(sx - Math.cos(perpA) * hw, sy - Math.sin(perpA) * hw);
+            ctx.closePath();
+            ctx.fill();
+          }
+          // 高亮外缘电离细环
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2 * burstA;
+          ctx.globalAlpha = burstA * 0.88;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.94, 0, Math.PI * 2);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }
   }
 
-  /** 渲染瞬发贯穿激光光柱（棱镜激光炮 / 次元斩 / 弹幕过载射线） */
+  /** 渲染瞬发贯穿激光光柱（棱镜激光炮 / 星刃与影皇次元裂隙斩 / 弹幕过载射线） */
   private drawBeams(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (const b of engine.beams) {
       const alpha = Math.max(0, b.life / b.maxLife);
       const w = b.width * (0.45 + 0.55 * alpha);
       this.drawLaserBeamSprite(ctx, b.x1, b.y1, b.x2, b.y2, w, b.color, b.color, b.coreColor, alpha, 1.15, 0.75);
+
+      // 路线 B：大招宽幅次元裂隙斩追加两侧空间裂纹回波 + 首尾双端四芒星闪
+      if (!isClassicVfx && b.width >= 14) {
+        const dx = b.x2 - b.x1;
+        const dy = b.y2 - b.y1;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const ang = Math.atan2(dy, dx);
+        const spread = w * (0.68 + (1 - alpha) * 0.55);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = b.color;
+        ctx.lineWidth = Math.max(1.4, w * 0.14);
+        ctx.globalAlpha = alpha * 0.72;
+        ctx.beginPath();
+        ctx.moveTo(b.x1 + nx * spread, b.y1 + ny * spread);
+        ctx.lineTo(b.x2 + nx * spread, b.y2 + ny * spread);
+        ctx.moveTo(b.x1 - nx * spread, b.y1 - ny * spread);
+        ctx.lineTo(b.x2 - nx * spread, b.y2 - ny * spread);
+        ctx.stroke();
+
+        // 起止双端次元十字星闪
+        const star = Math.min(30, b.width * 0.85) * alpha;
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = alpha * 0.96;
+        for (const pt of [
+          { x: b.x1, y: b.y1 },
+          { x: b.x2, y: b.y2 },
+        ]) {
+          ctx.save();
+          ctx.translate(pt.x, pt.y);
+          ctx.rotate(ang + 0.4);
+          ctx.beginPath();
+          ctx.moveTo(0, -star);
+          ctx.lineTo(star * 0.18, -star * 0.18);
+          ctx.lineTo(star * 1.35, 0);
+          ctx.lineTo(star * 0.18, star * 0.18);
+          ctx.lineTo(0, star);
+          ctx.lineTo(-star * 0.18, star * 0.18);
+          ctx.lineTo(-star * 1.35, 0);
+          ctx.lineTo(-star * 0.18, -star * 0.18);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        ctx.restore();
+      }
     }
   }
 
-  /** 渲染持续扫射型聚能激光柱（预烘焙单次贴图电浆死光，0 路径三角化 + 0 多层过绘，横竖屏双激光满帧） */
+  /** 渲染持续扫射型聚能激光柱（预烘焙单次贴图电浆死光 + 路线 B 棱镜色散、炮口晶芒与高速压能脉冲环） */
   private drawContinuousWeaponLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (let wi = 0; wi < engine.weapons.length; wi++) {
       const w = engine.weapons[wi];
       if (w.defId !== 'laser_prism' || !w.laserActiveTimer || w.laserActiveTimer <= 0) continue;
@@ -2606,8 +4661,17 @@ export class RigRenderer {
         const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
         const end = clipRayToArena(muzzleX, muzzleY, ang, beamLen);
         const isCenterMain = beamCount >= 3 && Math.abs(frac) < 0.05;
-        const bw = isCenterMain ? baseWidth * 1.22 : baseWidth;
-        const outerCol = isCenterMain ? def.accentColor : def.color;
+        const bw = isCenterMain ? baseWidth * 1.25 : baseWidth;
+        const outerCol = isClassicVfx
+          ? isCenterMain
+            ? def.accentColor
+            : def.color
+          : isCenterMain
+            ? '#67e8f9'
+            : frac < 0
+              ? '#c084fc'
+              : def.color;
+        const midCol = !isClassicVfx && isCenterMain && w.tier >= 4 ? '#fde047' : def.color;
         this.drawLaserBeamSprite(
           ctx,
           muzzleX,
@@ -2616,13 +4680,105 @@ export class RigRenderer {
           end.y,
           bw,
           outerCol,
-          def.color,
+          midCol,
           '#ffffff',
           intensity,
           b === 0 ? 1.45 : 0,
           1.05,
           def.accentColor,
         );
+
+        // 路线 B 专属：沿光束奔涌的 3 道高速压能椭圆脉冲环 + 末端灼烧十字星芒
+        if (!isClassicVfx) {
+          const dx = end.x - muzzleX;
+          const dy = end.y - muzzleY;
+          const dist = Math.hypot(dx, dy);
+          if (dist > 36) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const ringCount = isCenterMain || beamCount === 1 ? 3 : 2;
+            const ringCol = isCenterMain && w.tier >= 4 ? '#fef08a' : outerCol;
+            for (let ri = 0; ri < ringCount; ri++) {
+              const u = (t * 2.75 + ri / ringCount + wi * 0.23 + b * 0.19) % 1;
+              if (u < 0.05 || u > 0.96) continue;
+              const rx = muzzleX + dx * u;
+              const ry = muzzleY + dy * u;
+              const ringFade = Math.sin(u * Math.PI) * intensity;
+              ctx.save();
+              ctx.translate(rx, ry);
+              ctx.rotate(ang);
+              ctx.strokeStyle = ringCol;
+              ctx.lineWidth = 2.0;
+              ctx.globalAlpha = 0.85 * ringFade;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, bw * 0.34, bw * 1.12, 0, 0, Math.PI * 2);
+              ctx.stroke();
+
+              ctx.fillStyle = '#ffffff';
+              ctx.globalAlpha = 0.72 * ringFade;
+              ctx.beginPath();
+              ctx.ellipse(0, 0, bw * 0.62, bw * 0.28, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.restore();
+            }
+
+            // 末端灼烧星芒
+            const endStar = (9 + w.tier * 1.8) * intensity * pulse;
+            ctx.save();
+            ctx.translate(end.x, end.y);
+            ctx.rotate(t * 7 + b * 1.2);
+            ctx.fillStyle = '#ffffff';
+            ctx.globalAlpha = 0.92 * intensity;
+            ctx.beginPath();
+            ctx.moveTo(0, -endStar);
+            ctx.lineTo(endStar * 0.22, -endStar * 0.22);
+            ctx.lineTo(endStar, 0);
+            ctx.lineTo(endStar * 0.22, endStar * 0.22);
+            ctx.lineTo(0, endStar);
+            ctx.lineTo(-endStar * 0.22, endStar * 0.22);
+            ctx.lineTo(-endStar, 0);
+            ctx.lineTo(-endStar * 0.22, -endStar * 0.22);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+            ctx.restore();
+          }
+        }
+      }
+
+      // 路线 B 专属：炮口棱镜折射十字光斑 + 垂直光学镜头横闪
+      if (!isClassicVfx) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.translate(muzzleX, muzzleY);
+        ctx.rotate(baseAngle);
+        const flareW = (18 + w.tier * 4) * intensity * pulse;
+        ctx.fillStyle = w.tier >= 4 ? '#fde047' : '#67e8f9';
+        ctx.globalAlpha = 0.72 * intensity;
+        ctx.beginPath();
+        ctx.moveTo(0, -flareW);
+        ctx.lineTo(3.2, 0);
+        ctx.lineTo(0, flareW);
+        ctx.lineTo(-3.2, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        const starR = (10 + w.tier * 2) * intensity;
+        ctx.rotate(t * 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.96 * intensity;
+        ctx.beginPath();
+        ctx.moveTo(0, -starR);
+        ctx.lineTo(starR * 0.24, -starR * 0.24);
+        ctx.lineTo(starR, 0);
+        ctx.lineTo(starR * 0.24, starR * 0.24);
+        ctx.lineTo(0, starR);
+        ctx.lineTo(-starR * 0.24, starR * 0.24);
+        ctx.lineTo(-starR, 0);
+        ctx.lineTo(-starR * 0.24, -starR * 0.24);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
     }
   }
@@ -2740,49 +4896,512 @@ export class RigRenderer {
   }
 
   private drawSlashBursts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const profile = getVisualProfile();
+    const customVfx = getActiveCustomVfxRenderer();
+    const steps = 16;
     for (const s of engine.slashBursts) {
+      if (customVfx?.drawSlashBurst?.(ctx, s)) continue;
+
+      if (profile.vfxPack === 'classic_v1') {
+        const p = 1 - s.life / s.maxLife;
+        const a = 1 - p;
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.rotate(s.angle + p * 0.25);
+        ctx.globalAlpha = a;
+        const rOut = s.radius * (0.8 + p * 0.25);
+        const rIn = Math.max(12, rOut - 24 * (1 - p * 0.5));
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut, -s.spread / 2, s.spread / 2);
+        ctx.arc(0, 0, rIn, s.spread / 2, -s.spread / 2, true);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
+
       const p = 1 - s.life / s.maxLife;
-      const a = 1 - p;
+      const fade = Math.max(0, 1 - p * p);
+      // 路线 B：2K 硬边尖尾番剧弯月刀光（两头锋利收尖 + 深色外切边 + 纯白刃核 + 内弧速度线 + 刀尖星芒）
+      const head = Math.min(1, p / 0.28);
+      const easeHead = 1 - Math.pow(1 - head, 3);
+      const tail = Math.max(0, (p - 0.16) / 0.84);
+      if (tail >= 0.98) continue;
+
+      const a0 = -s.spread * 0.56 + s.spread * 1.12 * tail;
+      const a1 = -s.spread * 0.56 + s.spread * 1.12 * easeHead;
+      const rOut = s.radius * (0.86 + easeHead * 0.2);
+      const thickMax = Math.min(34, s.radius * 0.34) * (1 - tail * 0.45);
+
       ctx.save();
       ctx.translate(s.x, s.y);
-      ctx.rotate(s.angle + p * 0.25);
-      ctx.globalAlpha = a;
-      const rOut = s.radius * (0.8 + p * 0.25);
-      const rIn = Math.max(12, rOut - 24 * (1 - p * 0.5));
-      ctx.fillStyle = s.color;
+      ctx.rotate(s.angle + p * 0.18);
+      ctx.globalAlpha = fade;
+
+      // 1. 深色赛博外切描边层（暗场高对比锐度）
+      ctx.fillStyle = '#090e1a';
       ctx.beginPath();
-      ctx.arc(0, 0, rOut, -s.spread / 2, s.spread / 2);
-      ctx.arc(0, 0, rIn, s.spread / 2, -s.spread / 2, true);
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const r = rOut + 3.2;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const taper = Math.pow(Math.sin(Math.PI * Math.pow(k, 1.3)), 0.72);
+        const r = Math.max(10, rOut - (thickMax + 5) * taper);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
       ctx.closePath();
       ctx.fill();
+
+      // 2. 主元素亮色弯月本体
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const x = Math.cos(a) * rOut;
+        const y = Math.sin(a) * rOut;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const taper = Math.pow(Math.sin(Math.PI * Math.pow(k, 1.3)), 0.72);
+        const r = Math.max(12, rOut - thickMax * taper);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 3. 纯白炽热锋利刃核
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const r = rOut - 0.8;
+        const x = Math.cos(a) * r;
+        const y = Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const k = i / steps;
+        const a = a0 + (a1 - a0) * k;
+        const taper = Math.pow(Math.sin(Math.PI * Math.pow(k, 1.3)), 0.72);
+        const r = Math.max(14, rOut - thickMax * 0.42 * taper);
+        ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // 4. 内侧细锐速度余波弧（大招级巨型弧斩额外追加 X 型错角余晖弧）
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2 * fade;
+      ctx.beginPath();
+      const echoStart = a0 + (a1 - a0) * 0.22;
+      const echoEnd = a0 + (a1 - a0) * 0.94;
+      ctx.arc(0, 0, Math.max(12, rOut - thickMax * 0.95), echoStart, echoEnd);
       ctx.stroke();
+
+      if (s.radius >= 110) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.rotate(0.46);
+        ctx.strokeStyle = s.color;
+        ctx.lineWidth = 5.5 * fade;
+        ctx.globalAlpha = fade * 0.65;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut * 0.88, echoStart, echoEnd);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.0 * fade;
+        ctx.globalAlpha = fade * 0.9;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut * 0.88, echoStart + 0.12, echoEnd);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 5. 刀锋前端四芒星闪光
+      if (p < 0.62) {
+        const tipX = Math.cos(a1) * rOut;
+        const tipY = Math.sin(a1) * rOut;
+        const star = (1 - p / 0.62) * Math.min(24, s.radius * 0.22);
+        ctx.translate(tipX, tipY);
+        ctx.rotate(a1 + 0.35);
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(0, -star);
+        ctx.lineTo(star * 0.18, -star * 0.18);
+        ctx.lineTo(star * 1.15, 0);
+        ctx.lineTo(star * 0.18, star * 0.18);
+        ctx.lineTo(0, star);
+        ctx.lineTo(-star * 0.18, star * 0.18);
+        ctx.lineTo(-star * 1.15, 0);
+        ctx.lineTo(-star * 0.18, -star * 0.18);
+        ctx.closePath();
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
 
-  /** 渲染连锁闪电与落雷锯齿电弧（V1.17 按色合批 + 锐利斜切折角：44 次圆角路径描边压至 2~3 次极速批处理！） */
+  /**
+   * 渲染持续放电型「磁暴电弧圈」实时高压电流束：
+   * - 彻底摒弃“带刺树枝”式死胡同短叉！改用真实高压特斯拉线圈的「高密液态分形主束 + 闭合分流再汇聚子电弧 + 沿弧奔流的长尾电荷彗芒」
+   * - T1 → T2 → T3 → T4 阶数视觉进化：
+   *   · T1 一阶：高密 10 段细腻青蓝液态电弧 + 沿束流光电荷
+   *   · T2 二阶：青蓝主束 + 1 道首尾闭合分流副电弧（从主束分叉后再丝滑汇入，绝无毛刺！）
+   *   · T3 三阶：青蓝 + 霓虹电紫(#c084fc) 双色交织闭合超载电弧 + 目标脚下脉动电离接地环
+   *   · T4 神阶：炽金(#fde047) + 极光青 双股闭合高压麻花电弧 + 流动金白电荷彗芒 + 主目标旋转黄金接地雷阵
+   */
+  private drawContinuousArcStreams(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    let anyActive = false;
+    for (let i = 0; i < engine.weapons.length; i++) {
+      const w = engine.weapons[i];
+      if (w.arcActive && w.arcChainPoints && w.arcChainPoints.length >= 2) {
+        anyActive = true;
+        break;
+      }
+    }
+    if (!anyActive) return;
+
+    const t = engine.elapsedSec;
+    const stepTick = Math.floor(t * 22);
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+
+    ctx.save();
+    ctx.globalCompositeOperation = isClassicVfx ? 'source-over' : 'lighter';
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let wi = 0; wi < engine.weapons.length; wi++) {
+      const w = engine.weapons[wi];
+      const pts = w.arcChainPoints;
+      if (!w.arcActive || !pts || pts.length < 2) continue;
+
+      const tier = w.tier;
+      const seed = w.uid * 13.7;
+      const primaryColor = '#38bdf8';
+      const accentColor = tier >= 4 ? '#fde047' : tier >= 3 ? '#c084fc' : '#7dd3fc';
+      const baseWidth = tier >= 4 ? 4.2 : tier >= 3 ? 3.6 : tier >= 2 ? 3.1 : 2.6;
+
+      // 1. 绘制每段连接（主束最粗最亮，后续连锁逐级收细；高密细折角 + 闭合分流子弧，零“带刺”突兀短枝！）
+      for (let si = 1; si < pts.length; si++) {
+        const a = pts[si - 1];
+        const b = pts[si];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const isPrimary = si === 1;
+        const decay = isPrimary ? 1.0 : Math.max(0.58, 0.88 - (si - 1) * 0.065);
+        const segW = baseWidth * decay;
+        const steps = isPrimary ? 12 : 8;
+
+        const mainCoords: number[] = [a.x, a.y];
+        const loopCoordsA: number[] = [];
+        const loopCoordsB: number[] = [];
+
+        // 闭合分流电弧起止区间（从主束自然分出，再平滑汇回主束或目标，像真实高压电浆拉弧！）
+        const loopStartK = 1;
+        const loopEndK = steps - 1;
+
+        for (let k = 1; k < steps; k++) {
+          const u = k / steps;
+          const env = Math.sin(u * Math.PI) * (isPrimary ? 0.32 + u * 0.68 : 1.0);
+          // 双谐波平滑蠕动 + 细腻高频电噪（自然电流质感，不生硬折角）
+          const wave1 = Math.sin(u * Math.PI * 3.4 - t * 24 + seed + si * 2.1) * (isPrimary ? 6.2 : 5.0);
+          const wave2 = Math.sin(u * Math.PI * 7.2 + t * 34 + seed * 1.3 + si) * (isPrimary ? 2.4 : 2.2);
+          const hRaw = Math.sin((stepTick * 19 + wi * 37 + si * 29 + k * 13) * 12.9898) * 43758.5453;
+          const jitter = (hRaw - Math.floor(hRaw) - 0.5) * 2 * (isPrimary ? 5.8 : 7.2);
+          const offset = (wave1 * 0.52 + wave2 * 0.23 + jitter * 0.45) * env * (0.85 + tier * 0.1);
+
+          const px = a.x + dx * u + nx * offset;
+          const py = a.y + dy * u + ny * offset;
+          mainCoords.push(px, py);
+
+          // T2+ 第 1 条闭合分流子电弧（从主束平滑分出，拱起一段高频电弧后再汇回目标/主束！）
+          if (tier >= 2 && !isClassicVfx && k >= loopStartK && k <= loopEndK) {
+            const lu = (k - loopStartK) / Math.max(1, loopEndK - loopStartK);
+            const lEnv = Math.sin(lu * Math.PI);
+            const sideSign = (si + wi) % 2 === 0 ? 1 : -1;
+            const arch = sideSign * (isPrimary ? 13 : 9.5) * lEnv * (tier >= 4 ? 1.15 : 0.85);
+            const lWave = Math.sin(lu * Math.PI * 4.5 - t * 30 + seed + si) * 4.5 * lEnv;
+            const h2Raw = Math.sin((stepTick * 23 + wi * 41 + si * 17 + k * 29) * 12.9898) * 43758.5453;
+            const lJit = (h2Raw - Math.floor(h2Raw) - 0.5) * 2 * 4.8 * lEnv;
+            const lx = a.x + dx * u + nx * (offset * 0.35 + arch + lWave + lJit);
+            const ly = a.y + dy * u + ny * (offset * 0.35 + arch + lWave + lJit);
+            if (k === loopStartK) loopCoordsA.push(px, py);
+            else if (k === loopEndK) loopCoordsA.push(px, py);
+            else loopCoordsA.push(lx, ly);
+          }
+
+          // T4 神阶专属第 2 条反向对称闭合电弧（金蓝双弧交缠，极具电浆张力且零毛刺！）
+          if (tier >= 4 && !isClassicVfx && isPrimary && k >= loopStartK && k <= loopEndK) {
+            const lu = (k - loopStartK) / Math.max(1, loopEndK - loopStartK);
+            const lEnv = Math.sin(lu * Math.PI);
+            const sideSign = (si + wi) % 2 === 0 ? -1 : 1;
+            const arch = sideSign * 14 * lEnv;
+            const lWave = Math.cos(lu * Math.PI * 5.0 - t * 28 + seed) * 4.2 * lEnv;
+            const lx = a.x + dx * u + nx * (offset * 0.3 + arch + lWave);
+            const ly = a.y + dy * u + ny * (offset * 0.3 + arch + lWave);
+            if (k === loopStartK) loopCoordsB.push(px, py);
+            else if (k === loopEndK) loopCoordsB.push(px, py);
+            else loopCoordsB.push(lx, ly);
+          }
+        }
+        mainCoords.push(b.x, b.y);
+
+        // 绘制主束 3 层结构（宽电离辉光 + 饱和青蓝主体 + 极锐纯白液态电芯）
+        ctx.beginPath();
+        ctx.moveTo(mainCoords[0], mainCoords[1]);
+        for (let m = 2; m < mainCoords.length; m += 2) ctx.lineTo(mainCoords[m], mainCoords[m + 1]);
+
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = segW * 3.0;
+        ctx.globalAlpha = (isPrimary ? 0.25 : 0.17) * decay;
+        ctx.stroke();
+
+        ctx.lineWidth = segW * 1.28;
+        ctx.globalAlpha = (isPrimary ? 0.88 : 0.75) * decay;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.25, segW * 0.52);
+        ctx.globalAlpha = isPrimary ? 0.98 : 0.88;
+        ctx.stroke();
+
+        // T2+ 绘制第 1 条首尾闭合分流子电弧（T2 冰青 / T3 霓虹紫电 / T4 炽金高压弧！）
+        if (loopCoordsA.length >= 6) {
+          ctx.beginPath();
+          ctx.moveTo(loopCoordsA[0], loopCoordsA[1]);
+          for (let m = 2; m < loopCoordsA.length; m += 2) ctx.lineTo(loopCoordsA[m], loopCoordsA[m + 1]);
+
+          ctx.strokeStyle = accentColor;
+          ctx.lineWidth = Math.max(2.4, segW * 1.45);
+          ctx.globalAlpha = (isPrimary ? 0.28 : 0.2) * decay;
+          ctx.stroke();
+
+          ctx.lineWidth = Math.max(1.3, segW * (tier >= 4 ? 0.72 : 0.56));
+          ctx.globalAlpha = (isPrimary ? 0.9 : 0.72) * decay;
+          ctx.stroke();
+
+          if (tier >= 3) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 0.95;
+            ctx.globalAlpha = isPrimary ? 0.86 : 0.65;
+            ctx.stroke();
+          }
+        }
+
+        // T4 神阶主束第 2 条反向青白闭合副电弧
+        if (loopCoordsB.length >= 6) {
+          ctx.beginPath();
+          ctx.moveTo(loopCoordsB[0], loopCoordsB[1]);
+          for (let m = 2; m < loopCoordsB.length; m += 2) ctx.lineTo(loopCoordsB[m], loopCoordsB[m + 1]);
+          ctx.strokeStyle = '#67e8f9';
+          ctx.lineWidth = Math.max(1.3, segW * 0.52);
+          ctx.globalAlpha = 0.78;
+          ctx.stroke();
+        }
+
+        // 2. 沿主束真实路径高速奔流的「电荷流光彗芒」（紧贴电流路径滑动，持续输电感爆棚！）
+        if (!isClassicVfx) {
+          const pulseCount = isPrimary ? (tier >= 4 ? 3 : tier >= 2 ? 2 : 1) : 1;
+          const pulseSpeed = 2.8 + tier * 0.45;
+          const pulseColor = tier >= 4 ? '#fde047' : tier >= 3 ? '#c084fc' : '#7dd3fc';
+          const pulseOrb = this.getLaserOrbSprite(pulseColor, '#ffffff');
+          const segCount = mainCoords.length / 2 - 1;
+          if (pulseOrb && segCount >= 1) {
+            for (let pi = 0; pi < pulseCount; pi++) {
+              const pu = (t * pulseSpeed + pi / pulseCount + si * 0.27 + seed * 0.13) % 1;
+              const fIdx = pu * segCount;
+              const idx = Math.min(segCount - 1, Math.floor(fIdx));
+              const frac = fIdx - idx;
+              const px = mainCoords[idx * 2] + (mainCoords[(idx + 1) * 2] - mainCoords[idx * 2]) * frac;
+              const py = mainCoords[idx * 2 + 1] + (mainCoords[(idx + 1) * 2 + 1] - mainCoords[idx * 2 + 1]) * frac;
+              const pr = (isPrimary ? 7.2 : 5.2) + tier * 0.95;
+              ctx.globalAlpha = 0.92 * Math.sin(pu * Math.PI);
+              ctx.drawImage(pulseOrb, px - pr, py - pr, pr * 2, pr * 2);
+            }
+          }
+        }
+      }
+
+      // 3. 发射球尖端 + 每个持续受击目标身上的「接地电离爆闪与阶数专属法阵」
+      for (let ni = 0; ni < pts.length; ni++) {
+        const pt = pts[ni];
+        const isEmitter = ni === 0;
+        const isPrimaryTarget = ni === 1;
+        const pulse = 0.84 + 0.22 * Math.sin(t * 28 + ni * 1.7 + seed);
+        const nodeCol = isPrimaryTarget && tier >= 4 ? '#fde047' : tier >= 3 && !isEmitter ? '#c084fc' : primaryColor;
+        const orb = this.getLaserOrbSprite(nodeCol, '#ffffff');
+        const orbR = (isEmitter ? 9 : isPrimaryTarget ? 15 : 10.5) * (0.85 + tier * 0.1) * pulse;
+        if (orb) {
+          ctx.globalAlpha = isPrimaryTarget ? 0.9 : 0.72;
+          ctx.drawImage(orb, pt.x - orbR, pt.y - orbR, orbR * 2, orbR * 2);
+        }
+
+        if (!isEmitter) {
+          const sr = (isPrimaryTarget ? 11 : 7.5) * pulse;
+          const ir = sr * 0.24;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = isPrimaryTarget ? 0.95 : 0.78;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - sr);
+          ctx.lineTo(pt.x + ir, pt.y - ir);
+          ctx.lineTo(pt.x + sr, pt.y);
+          ctx.lineTo(pt.x + ir, pt.y + ir);
+          ctx.lineTo(pt.x, pt.y + sr);
+          ctx.lineTo(pt.x - ir, pt.y + ir);
+          ctx.lineTo(pt.x - sr, pt.y);
+          ctx.lineTo(pt.x - ir, pt.y - ir);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        if (tier >= 3 && !isEmitter && !isClassicVfx) {
+          const ringR = (isPrimaryTarget ? 21 : 15) * (0.9 + 0.14 * Math.sin(t * 16 + ni));
+          ctx.strokeStyle = tier >= 4 && isPrimaryTarget ? '#fde047' : '#c084fc';
+          ctx.lineWidth = isPrimaryTarget ? 2.2 : 1.5;
+          ctx.globalAlpha = isPrimaryTarget ? 0.82 : 0.55;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          if (tier >= 4 && isPrimaryTarget) {
+            const rot = t * 5.2 + seed;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.88;
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              const a = rot + (k * Math.PI) / 2;
+              ctx.moveTo(pt.x + Math.cos(a) * (ringR - 4), pt.y + Math.sin(a) * (ringR - 4));
+              ctx.lineTo(pt.x + Math.cos(a) * (ringR + 6), pt.y + Math.sin(a) * (ringR + 6));
+            }
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    ctx.restore();
+  }
+
+  /**
+   * 渲染连锁闪电与落雷锯齿电弧：
+   * - classic_v1（现网原版）：保留单中点经典合批描边
+   * - route_b_2k（路线 B 升级版）：借鉴《哈迪斯》宙斯 &《流放之路》Arc——
+   *   4 段分形锯齿主电弧 + 死胡同分支小电叉 + 3 层 Additive 霓虹电离光晕 + 节点白炽爆闪星芒！
+   */
   private drawLightningBolts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     if (engine.lightningBolts.length === 0) return;
     const minX = this.camX - 180;
     const maxX = this.camX + this.viewW + 180;
     const minY = this.camY - 180;
     const maxY = this.camY + this.viewH + 180;
-    const t90 = engine.elapsedSec * 90;
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
 
-    // 预计算可见闪电的锯齿折点并按颜色分桶，避免同帧对每条闪电重复调用 save/restore 与 round 拐点三角化
-    const byColor = new Map<string, Array<{ coords: number[]; width: number }>>();
-    const allCores: number[][] = [];
-    let maxCoreW = 2.4;
-    let avgAlphaSum = 0;
-    let visibleCount = 0;
+    if (isClassicVfx) {
+      const t90 = engine.elapsedSec * 90;
+      const byColor = new Map<string, Array<{ coords: number[]; width: number }>>();
+      const allCores: number[][] = [];
+      let maxCoreW = 2.4;
+      let avgAlphaSum = 0;
+      let visibleCount = 0;
+
+      for (let bi = 0; bi < engine.lightningBolts.length; bi++) {
+        const bolt = engine.lightningBolts[bi];
+        const pts = bolt.points;
+        if (pts.length < 2) continue;
+        let inView = false;
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
+          if (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY) {
+            inView = true;
+            break;
+          }
+        }
+        if (!inView) continue;
+
+        const coords: number[] = [pts[0].x, pts[0].y];
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1];
+          const curr = pts[i];
+          const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + t90) * 11;
+          const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + t90) * 11;
+          coords.push(mx, my, curr.x, curr.y);
+        }
+        const bucket = byColor.get(bolt.color);
+        if (bucket) bucket.push({ coords, width: bolt.width });
+        else byColor.set(bolt.color, [{ coords, width: bolt.width }]);
+        allCores.push(coords);
+        if (bolt.width > maxCoreW) maxCoreW = bolt.width;
+        avgAlphaSum += Math.max(0.25, bolt.life / bolt.maxLife);
+        visibleCount += 1;
+      }
+
+      if (visibleCount === 0) return;
+      const batchAlpha = Math.min(1, avgAlphaSum / visibleCount);
+
+      ctx.save();
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'bevel';
+      for (const [color, list] of byColor) {
+        let maxW = 3;
+        ctx.beginPath();
+        for (let j = 0; j < list.length; j++) {
+          const { coords, width } = list[j];
+          if (width > maxW) maxW = width;
+          ctx.moveTo(coords[0], coords[1]);
+          for (let k = 2; k < coords.length; k += 2) ctx.lineTo(coords[k], coords[k + 1]);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = maxW * 2.2;
+        ctx.globalAlpha = batchAlpha * 0.44;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let j = 0; j < allCores.length; j++) {
+        const coords = allCores[j];
+        ctx.moveTo(coords[0], coords[1]);
+        for (let k = 2; k < coords.length; k += 2) ctx.lineTo(coords[k], coords[k + 1]);
+      }
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.min(3.6, maxCoreW * 0.92);
+      ctx.globalAlpha = batchAlpha;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // ===== 路线 B：AAA 分形闪电链（4 段分形锯齿 + 分支小电叉 + 3 层 Additive 辉光 + 命中节点星爆！） =====
+    const stepTick = Math.floor(engine.elapsedSec * 20);
+    const byColor = new Map<string, Array<{ coords: number[]; forks: number[][]; width: number; alpha: number }>>();
+    const allCores: Array<{ coords: number[]; width: number; alpha: number }> = [];
+    const impactNodes: Array<{ x: number; y: number; color: string; r: number; alpha: number }> = [];
 
     for (let bi = 0; bi < engine.lightningBolts.length; bi++) {
       const bolt = engine.lightningBolts[bi];
       const pts = bolt.points;
       if (pts.length < 2) continue;
-      // 粗筛视口：只要起止点或中点落在视口内就绘制
+
       let inView = false;
       for (let i = 0; i < pts.length; i++) {
         const pt = pts[i];
@@ -2793,167 +5412,862 @@ export class RigRenderer {
       }
       if (!inView) continue;
 
+      const lifeRatio = Math.max(0, bolt.life / bolt.maxLife);
+      // 末段高频微闪烁（像真高压放电衰减！）
+      const flicker = lifeRatio > 0.35 ? 1 : (stepTick + bi) % 2 === 0 ? 0.95 : 0.42;
+      const alpha = Math.max(0.18, Math.pow(lifeRatio, 0.72) * flicker);
+
       const coords: number[] = [pts[0].x, pts[0].y];
+      const forks: number[][] = [];
+
       for (let i = 1; i < pts.length; i++) {
-        const prev = pts[i - 1];
-        const curr = pts[i];
-        const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + t90) * 11;
-        const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + t90) * 11;
-        coords.push(mx, my, curr.x, curr.y);
+        const a = pts[i - 1];
+        const b = pts[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const jitterAmp = Math.min(24, Math.max(9, len * 0.16));
+
+        // 4 段分形锯齿中点位移（A -> P1 -> P2 -> P3 -> B）
+        const segs = len > 95 ? 4 : 3;
+        for (let s = 1; s < segs; s++) {
+          const u = s / segs;
+          const hashSeed = (stepTick * 17 + bi * 31 + i * 53 + s * 19) * 12.9898;
+          const r1 = Math.sin(hashSeed) * 43758.5453;
+          const n = (r1 - Math.floor(r1) - 0.5) * 2;
+          const env = Math.sin(u * Math.PI);
+          const px = a.x + dx * u + nx * n * jitterAmp * env;
+          const py = a.y + dy * u + ny * n * jitterAmp * env;
+          coords.push(px, py);
+
+          // 去除“带刺”式死胡同短枝：改为闭合分流电弧（从 25% 处分出、75% 处自然汇回主链！）
+          if (s === 1 && segs >= 4 && len > 80) {
+            const side = n >= 0 ? 1 : -1;
+            const arch = Math.min(22, len * 0.18) * side;
+            const p1x = a.x + dx * 0.25 + nx * n * jitterAmp * 0.7;
+            const p1y = a.y + dy * 0.25 + ny * n * jitterAmp * 0.7;
+            const p2x = a.x + dx * 0.5 + nx * (arch + n * 6);
+            const p2y = a.y + dy * 0.5 + ny * (arch + n * 6);
+            const p3x = a.x + dx * 0.75 + nx * n * jitterAmp * 0.6;
+            const p3y = a.y + dy * 0.75 + ny * n * jitterAmp * 0.6;
+            forks.push([p1x, p1y, p2x, p2y, p3x, p3y]);
+          }
+        }
+        coords.push(b.x, b.y);
       }
+
+      // 收集命中节点爆闪（起点 + 每个弹跳命中点）
+      for (let i = 0; i < pts.length; i++) {
+        const isFirst = i === 0;
+        impactNodes.push({
+          x: pts[i].x,
+          y: pts[i].y,
+          color: bolt.color,
+          r: (isFirst ? 10 : 15) * (0.65 + lifeRatio * 0.5),
+          alpha,
+        });
+      }
+
       const bucket = byColor.get(bolt.color);
-      if (bucket) bucket.push({ coords, width: bolt.width });
-      else byColor.set(bolt.color, [{ coords, width: bolt.width }]);
-      allCores.push(coords);
-      if (bolt.width > maxCoreW) maxCoreW = bolt.width;
-      avgAlphaSum += Math.max(0.25, bolt.life / bolt.maxLife);
-      visibleCount += 1;
+      if (bucket) bucket.push({ coords, forks, width: bolt.width, alpha });
+      else byColor.set(bolt.color, [{ coords, forks, width: bolt.width, alpha }]);
+      allCores.push({ coords, width: bolt.width, alpha });
     }
 
-    if (visibleCount === 0) return;
-    const batchAlpha = Math.min(1, avgAlphaSum / visibleCount);
+    if (allCores.length === 0) return;
 
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'butt';
-    ctx.lineJoin = 'bevel';
+    ctx.lineJoin = 'miter';
 
-    // 1. 按颜色合并绘制所有外层霓虹电光（通常仅 1~2 次 stroke）
+    // 1. 按颜色合批绘制 3 层电离外辉 + 主电弧 + 分支细电叉
     for (const [color, list] of byColor) {
-      let maxW = 3;
+      let maxW = 3.2;
+      let sumA = 0;
       ctx.beginPath();
       for (let j = 0; j < list.length; j++) {
-        const { coords, width } = list[j];
-        if (width > maxW) maxW = width;
-        ctx.moveTo(coords[0], coords[1]);
-        for (let k = 2; k < coords.length; k += 2) {
-          ctx.lineTo(coords[k], coords[k + 1]);
+        const item = list[j];
+        if (item.width > maxW) maxW = item.width;
+        sumA += item.alpha;
+        const c = item.coords;
+        ctx.moveTo(c[0], c[1]);
+        for (let k = 2; k < c.length; k += 2) ctx.lineTo(c[k], c[k + 1]);
+      }
+      const avgA = sumA / list.length;
+
+      // 层 1：宽电离外辉
+      ctx.strokeStyle = color;
+      ctx.lineWidth = maxW * 3.1;
+      ctx.globalAlpha = avgA * 0.26;
+      ctx.stroke();
+
+      // 层 2：高饱和中层霓虹电弧
+      ctx.lineWidth = maxW * 1.38;
+      ctx.globalAlpha = avgA * 0.86;
+      ctx.stroke();
+
+      // 分支小电叉（单次合批描边，零性能压力！）
+      let hasFork = false;
+      ctx.beginPath();
+      for (let j = 0; j < list.length; j++) {
+        const fList = list[j].forks;
+        for (let fi = 0; fi < fList.length; fi++) {
+          const f = fList[fi];
+          ctx.moveTo(f[0], f[1]);
+          ctx.lineTo(f[2], f[3]);
+          ctx.lineTo(f[4], f[5]);
+          hasFork = true;
         }
       }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = maxW * 2.2;
-      ctx.globalAlpha = batchAlpha * 0.44;
-      ctx.stroke();
-    }
-
-    // 2. 合并绘制全部锋利白芯（仅 1 次 stroke！）
-    ctx.beginPath();
-    for (let j = 0; j < allCores.length; j++) {
-      const coords = allCores[j];
-      ctx.moveTo(coords[0], coords[1]);
-      for (let k = 2; k < coords.length; k += 2) {
-        ctx.lineTo(coords[k], coords[k + 1]);
+      if (hasFork) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1.8, maxW * 0.65);
+        ctx.globalAlpha = avgA * 0.85;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        ctx.globalAlpha = avgA * 0.92;
+        ctx.stroke();
       }
     }
+
+    // 2. 层 3：所有主干极锐利纯白白炽电芯（单次合批描边！）
+    let maxCoreW = 2.6;
+    let coreAlphaSum = 0;
+    ctx.beginPath();
+    for (let j = 0; j < allCores.length; j++) {
+      const item = allCores[j];
+      if (item.width > maxCoreW) maxCoreW = item.width;
+      coreAlphaSum += item.alpha;
+      const c = item.coords;
+      ctx.moveTo(c[0], c[1]);
+      for (let k = 2; k < c.length; k += 2) ctx.lineTo(c[k], c[k + 1]);
+    }
+    const avgCoreA = coreAlphaSum / allCores.length;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.min(3.6, maxCoreW * 0.92);
-    ctx.globalAlpha = batchAlpha;
+    ctx.lineWidth = Math.min(3.4, maxCoreW * 0.68);
+    ctx.globalAlpha = Math.min(1, avgCoreA * 1.05);
     ctx.stroke();
+
+    // 3. 命中节点高压电浆星爆（零 shadowBlur，用预烘焙光球 + 4 芒交叉星闪！）
+    for (let ni = 0; ni < impactNodes.length; ni++) {
+      const nd = impactNodes[ni];
+      const orb = this.getLaserOrbSprite(nd.color, '#ffffff');
+      if (orb) {
+        ctx.globalAlpha = nd.alpha * 0.85;
+        ctx.drawImage(orb, nd.x - nd.r, nd.y - nd.r, nd.r * 2, nd.r * 2);
+      }
+      // 锐利电击十字星芒
+      const sr = nd.r * 0.95;
+      const ir = sr * 0.22;
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = nd.alpha;
+      ctx.beginPath();
+      ctx.moveTo(nd.x, nd.y - sr);
+      ctx.lineTo(nd.x + ir, nd.y - ir);
+      ctx.lineTo(nd.x + sr, nd.y);
+      ctx.lineTo(nd.x + ir, nd.y + ir);
+      ctx.lineTo(nd.x, nd.y + sr);
+      ctx.lineTo(nd.x - ir, nd.y + ir);
+      ctx.lineTo(nd.x - sr, nd.y);
+      ctx.lineTo(nd.x - ir, nd.y - ir);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 
   private drawProjectiles(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
+    const profile = getVisualProfile();
+    const customVfx = getActiveCustomVfxRenderer();
+    const isClassicVfx = profile.vfxPack === 'classic_v1';
     for (const p of engine.projectiles) {
+      if (customVfx?.drawProjectile?.(ctx, p, t)) continue;
       ctx.save();
-      if (p.shape === 'wave') {
-        // 6 剑刃羁绊穿透星刃剑气弧
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 6;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.arc(-8, 0, 18, -0.85, 0.85);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.4;
-        ctx.beginPath();
-        ctx.arc(-6, 0, 18, -0.7, 0.7);
-        ctx.stroke();
-      } else if (p.shape === 'chakram') {
-        // 旋转星环飞刃
-        ctx.translate(p.x, p.y);
-        ctx.rotate(t * 22 + p.id);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 3.2;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.6;
-        for (let k = 0; k < 4; k++) {
-          const a = (k * Math.PI) / 2;
+      if (isClassicVfx) {
+        // 现网原版（main 分支 7855b60 100% 原汁原味弹道特效，每把武器各自独立还原）
+        if (p.shape === 'wave') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 6;
+          ctx.lineCap = 'round';
           ctx.beginPath();
-          ctx.moveTo(Math.cos(a) * (p.radius - 2), Math.sin(a) * (p.radius - 2));
-          ctx.lineTo(Math.cos(a) * (p.radius + 3.5), Math.sin(a) * (p.radius + 3.5));
+          ctx.arc(-8, 0, 18, -0.85, 0.85);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(-6, 0, 18, -0.7, 0.7);
+          ctx.stroke();
+        } else if (p.shape === 'chakram') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(t * 22 + p.id);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(a) * (p.radius - 2), Math.sin(a) * (p.radius - 2));
+            ctx.lineTo(Math.cos(a) * (p.radius + 3.5), Math.sin(a) * (p.radius + 3.5));
+            ctx.stroke();
+          }
+        } else if (p.shape === 'beam') {
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 7;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.8;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
+          ctx.stroke();
+        } else if (!p.fromEnemy && p.sourceWeaponDefId === 'wand') {
+          ctx.strokeStyle = '#c084fc';
+          ctx.globalAlpha = 0.6;
+          ctx.lineWidth = p.radius * 1.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.055, p.y - p.vy * 0.055);
+          ctx.stroke();
+
+          ctx.translate(p.x, p.y);
+          ctx.rotate(t * 14 + p.id);
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2;
+            ctx.lineTo(Math.cos(a) * (p.radius + 3), Math.sin(a) * (p.radius + 3));
+            ctx.lineTo(Math.cos(a + Math.PI / 4) * (p.radius * 0.45), Math.sin(a + Math.PI / 4) * (p.radius * 0.45));
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#e879f9';
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        } else if (!p.fromEnemy && p.sourceWeaponDefId === 'smg') {
+          ctx.strokeStyle = p.id % 2 === 0 ? '#22d3ee' : '#f472b6';
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.85;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.038, p.y - p.vy * 0.038);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.8;
+          ctx.globalAlpha = 1;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
+          ctx.stroke();
+        } else if (!p.fromEnemy && p.sourceWeaponDefId === 'shotgun') {
+          if (this.classicShotgunPelletSprite) {
+            ctx.translate(p.x, p.y);
+            ctx.rotate(p.angle);
+            ctx.drawImage(this.classicShotgunPelletSprite, -28, -8);
+          } else {
+            ctx.fillStyle = '#fef08a';
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, p.radius + 0.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (!p.fromEnemy && p.sourceWeaponDefId === 'thunder_bomb') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(t * 16 + p.id);
+          ctx.fillStyle = '#fb923c';
+          ctx.globalAlpha = 0.4;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius + 4, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#fef08a';
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, p.radius + 2.5, 0, Math.PI * 1.2);
+          ctx.stroke();
+        } else if (!p.fromEnemy && p.shape === 'bolt') {
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 4;
+          ctx.lineCap = 'round';
+          ctx.globalAlpha = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(-18, 0);
+          ctx.lineTo(8, 0);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(10, 0);
+          ctx.lineTo(2, -4);
+          ctx.lineTo(4, 0);
+          ctx.lineTo(2, 4);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = p.radius * 1.1;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(p.x - p.vx * 0.032, p.y - p.vy * 0.032);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+          ctx.fillStyle = p.fromEnemy ? '#f0abfc' : '#ffffff';
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 2;
           ctx.stroke();
         }
-      } else if (p.shape === 'beam') {
-        // 聚能极光穿透束
+        ctx.restore();
+        continue;
+      }
+      if (p.shape === 'wave') {
+        // 路线 B：星钢太刀 / 6 剑刃多层次极光弯月剑气（双尾风切残影 + 深色外切 + 炽白锋缘 + 顶点星芒）
+        const isGodWave = (p.tier ?? 1) >= 4;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+
+        // 1. 后方双道半透冰蓝风切尾浪
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = isGodWave ? '#fde047' : '#67e8f9';
+        ctx.lineWidth = 2.2;
+        ctx.globalAlpha = 0.48;
+        ctx.beginPath();
+        ctx.moveTo(-2, -16);
+        ctx.quadraticCurveTo(-16, -12, -26, -22);
+        ctx.moveTo(-2, 16);
+        ctx.quadraticCurveTo(-16, 12, -26, 22);
+        ctx.stroke();
+
         ctx.strokeStyle = p.color;
-        ctx.lineWidth = 7;
+        ctx.lineWidth = 3.2;
+        ctx.globalAlpha = 0.34;
+        ctx.beginPath();
+        ctx.moveTo(-1, -18);
+        ctx.quadraticCurveTo(-10, 0, -1, 18);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. 深暗对比外切
+        ctx.fillStyle = '#090e1a';
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.quadraticCurveTo(7, -19, -13, -24);
+        ctx.quadraticCurveTo(2, -7, 0, 0);
+        ctx.quadraticCurveTo(2, 7, -13, 24);
+        ctx.quadraticCurveTo(7, 19, 16, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. 主元素极光弯月
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.quadraticCurveTo(6, -17, -11, -21);
+        ctx.quadraticCurveTo(3, -5, 2, 0);
+        ctx.quadraticCurveTo(3, 5, -11, 21);
+        ctx.quadraticCurveTo(6, 17, 14, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4. 炽白前锋刃脊 + 顶点四芒寒星闪
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(13, 0);
+        ctx.quadraticCurveTo(7, -13, -5, -16);
+        ctx.quadraticCurveTo(6, -4, 6, 0);
+        ctx.quadraticCurveTo(6, 4, -5, 16);
+        ctx.quadraticCurveTo(7, 13, 13, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = isGodWave ? '#fef08a' : '#ffffff';
+        const st = isGodWave ? 9.5 : 7.5;
+        ctx.beginPath();
+        ctx.moveTo(12, -st);
+        ctx.lineTo(12 + st * 0.22, -st * 0.22);
+        ctx.lineTo(12 + st * 1.15, 0);
+        ctx.lineTo(12 + st * 0.22, st * 0.22);
+        ctx.lineTo(12, st);
+        ctx.lineTo(12 - st * 0.22, st * 0.22);
+        ctx.lineTo(12 - st * 0.9, 0);
+        ctx.lineTo(12 - st * 0.22, -st * 0.22);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.shape === 'thunder_lance') {
+        // 路线 B：雷霆长枪 T3/T4 贯穿雷霆枪芒/神罚雷矛（流光双股闭合电尾 + 双音爆压缩环 + 炽金雷矛头 + 尖端星闪）
+        const isGodLance = (p.tier ?? 3) >= 4;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+
+        // 1. 光滑双股闭合高压电浆拖尾（绝无毛刺）
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const w1 = Math.sin(t * 36 + p.id) * 4.5;
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = isGodLance ? 4.4 : 3.4;
         ctx.lineCap = 'round';
         ctx.globalAlpha = 0.65;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.045, p.y - p.vy * 0.045);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.8;
-        ctx.globalAlpha = 1;
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.04, p.y - p.vy * 0.04);
-        ctx.stroke();
-      } else if (!p.fromEnemy && p.sourceWeaponDefId === 'wand') {
-        // 紫晶法杖：自动追踪奥术彗星尾迹 + 星芒核心
-        ctx.strokeStyle = '#c084fc';
-        ctx.globalAlpha = 0.6;
-        ctx.lineWidth = p.radius * 1.5;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.055, p.y - p.vy * 0.055);
+        ctx.moveTo(8, 0);
+        ctx.quadraticCurveTo(-14, w1, -44, 0);
         ctx.stroke();
 
-        ctx.translate(p.x, p.y);
-        ctx.rotate(t * 14 + p.id);
-        ctx.globalAlpha = 1;
+        ctx.strokeStyle = isGodLance ? '#fde047' : '#7dd3fc';
+        ctx.lineWidth = isGodLance ? 2.6 : 2.0;
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        ctx.moveTo(10, 0);
+        ctx.quadraticCurveTo(-12, -w1 * 0.9, -38, 0);
+        ctx.stroke();
+
+        // 2. 沿矛身跟随的双倾斜音爆环
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        ctx.ellipse(-6, 0, 3.2, isGodLance ? 11.5 : 9, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = isGodLance ? '#fde047' : '#38bdf8';
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.66;
+        ctx.beginPath();
+        ctx.ellipse(-20, 0, 4.0, isGodLance ? 14 : 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 3. 深海蓝硬边对比轮廓 + 炽金雷霆矛身 + 纯白核心矛脊
+        ctx.fillStyle = '#0c1836';
+        ctx.beginPath();
+        ctx.moveTo(24, 0);
+        ctx.lineTo(1, -8.5);
+        ctx.lineTo(-32, 0);
+        ctx.lineTo(1, 8.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = isGodLance ? '#fde047' : '#fbbf24';
+        ctx.beginPath();
+        ctx.moveTo(22, 0);
+        ctx.lineTo(2, -6.5);
+        ctx.lineTo(-27, 0);
+        ctx.lineTo(2, 6.5);
+        ctx.closePath();
+        ctx.fill();
+
         ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(20, 0);
+        ctx.lineTo(4, -2.8);
+        ctx.lineTo(-16, 0);
+        ctx.lineTo(4, 2.8);
+        ctx.closePath();
+        ctx.fill();
+
+        // 矛尖十字电星闪
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const st = isGodLance ? 10 : 7.5;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(20, -st);
+        ctx.lineTo(20 + st * 0.22, -st * 0.22);
+        ctx.lineTo(20 + st * 1.25, 0);
+        ctx.lineTo(20 + st * 0.22, st * 0.22);
+        ctx.lineTo(20, st);
+        ctx.lineTo(20 - st * 0.22, st * 0.22);
+        ctx.lineTo(20 - st * 0.9, 0);
+        ctx.lineTo(20 - st * 0.22, -st * 0.22);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      } else if (p.shape === 'flame_dagger') {
+        // 路线 B：疾风双刃 T4 交叉炽焰飞刃（高速火焰尾流 + 碧金双色双刃苦无轮廓 + 炽白刃脊）
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#f97316';
+        ctx.globalAlpha = 0.56;
+        ctx.beginPath();
+        ctx.moveTo(6, -4.5);
+        ctx.quadraticCurveTo(-12, -3.2, -30, 0);
+        ctx.quadraticCurveTo(-12, 3.2, 6, 4.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#fde047';
+        ctx.globalAlpha = 0.84;
+        ctx.beginPath();
+        ctx.moveTo(8, -2.2);
+        ctx.quadraticCurveTo(-8, -1.6, -20, 0);
+        ctx.quadraticCurveTo(-8, 1.6, 8, 2.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // 锐利飞刃本体
+        ctx.fillStyle = '#090e1a';
+        ctx.beginPath();
+        ctx.moveTo(16, 0);
+        ctx.lineTo(2, -6.2);
+        ctx.lineTo(-10, -2);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(-10, 2);
+        ctx.lineTo(2, 6.2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#34d399';
+        ctx.beginPath();
+        ctx.moveTo(14.5, 0);
+        ctx.lineTo(2.5, -4.6);
+        ctx.lineTo(-7, -1.3);
+        ctx.lineTo(-4, 0);
+        ctx.lineTo(-7, 1.3);
+        ctx.lineTo(2.5, 4.6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(13.5, 0);
+        ctx.lineTo(4, -2.1);
+        ctx.lineTo(-3, 0);
+        ctx.lineTo(4, 2.1);
+        ctx.closePath();
+        ctx.fill();
+      } else if (p.shape === 'crimson_wave') {
+        // 路线 B：绯月镰刀 T4 厚重推进血月炎浪（宽幅 ±34px 暗血外切 + 炽红炎月 + 双翼尖四芒星闪 + 尾焰拖弧）
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+
+        // 1. 后方暗血残影与炽橙尾焰流
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#fb923c';
+        ctx.lineWidth = 3.2;
+        ctx.globalAlpha = 0.62;
+        ctx.beginPath();
+        ctx.moveTo(-2, -26);
+        ctx.quadraticCurveTo(-20, -18, -34, -32);
+        ctx.moveTo(-2, 26);
+        ctx.quadraticCurveTo(-20, 18, -34, 32);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 4.6;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.moveTo(-4, -28);
+        ctx.quadraticCurveTo(-18, 0, -4, 28);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. 深暗血红厚重外切轮廓
+        ctx.fillStyle = '#4c0519';
+        ctx.beginPath();
+        ctx.moveTo(22, 0);
+        ctx.quadraticCurveTo(10, -30, -18, -37);
+        ctx.quadraticCurveTo(0, -13, -4, 0);
+        ctx.quadraticCurveTo(0, 13, -18, 37);
+        ctx.quadraticCurveTo(10, 30, 22, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. 绯红血月主弧
+        ctx.fillStyle = '#f43f5e';
+        ctx.beginPath();
+        ctx.moveTo(19, 0);
+        ctx.quadraticCurveTo(8, -26, -15, -33);
+        ctx.quadraticCurveTo(2, -10, 0, 0);
+        ctx.quadraticCurveTo(2, 10, -15, 33);
+        ctx.quadraticCurveTo(8, 26, 19, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4. 炽橙烈焰内刃 + 纯白锋缘
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.moveTo(17.5, 0);
+        ctx.quadraticCurveTo(8, -21, -8, -26);
+        ctx.quadraticCurveTo(6, -8, 5, 0);
+        ctx.quadraticCurveTo(6, 8, -8, 26);
+        ctx.quadraticCurveTo(8, 21, 17.5, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(17, 0);
+        ctx.quadraticCurveTo(10, -15, -2, -19);
+        ctx.quadraticCurveTo(9, -6, 9, 0);
+        ctx.quadraticCurveTo(9, 6, -2, 19);
+        ctx.quadraticCurveTo(10, 15, 17, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 双翼尖四芒血月星闪
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#fef08a';
+        for (const ty of [-32, 32]) {
+          const st = 7.2;
+          ctx.beginPath();
+          ctx.moveTo(-14, ty - st);
+          ctx.lineTo(-14 + st * 0.24, ty - st * 0.24);
+          ctx.lineTo(-14 + st, ty);
+          ctx.lineTo(-14 + st * 0.24, ty + st * 0.24);
+          ctx.lineTo(-14, ty + st);
+          ctx.lineTo(-14 - st * 0.24, ty + st * 0.24);
+          ctx.lineTo(-14 - st, ty);
+          ctx.lineTo(-14 - st * 0.24, ty - st * 0.24);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      } else if (p.shape === 'chakram') {
+        // 路线 B：星环飞刃高速破空双色尾流 + 霓虹旋风残影光环 + 6 齿高速旋转锯刃（与 chakram.png 外观 100% 统一）
+        const rr = p.radius + 2.5;
+        ctx.translate(p.x, p.y);
+
+        // 1. 沿飞行方向拖曳的洋红+青蓝双层回旋风切尾流
+        ctx.save();
+        ctx.rotate(p.angle);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#e879f9';
+        ctx.globalAlpha = 0.36;
+        ctx.beginPath();
+        ctx.moveTo(4, -rr * 0.92);
+        ctx.quadraticCurveTo(-14, -rr * 0.6, -38, 0);
+        ctx.quadraticCurveTo(-14, rr * 0.6, 4, rr * 0.92);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2.1;
+        ctx.globalAlpha = 0.68;
+        ctx.beginPath();
+        ctx.moveTo(2, -rr * 0.68);
+        ctx.quadraticCurveTo(-14, -rr * 0.34, -32, -2);
+        ctx.moveTo(2, rr * 0.68);
+        ctx.quadraticCurveTo(-14, rr * 0.34, -32, 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. 高转速动态残影风环 + 6 齿星环本体
+        ctx.rotate(t * 28 + p.id);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 3.2;
+        ctx.globalAlpha = 0.42;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr + 5.5, 0, Math.PI * 1.45);
+        ctx.stroke();
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.62;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr + 3.8, Math.PI * 0.8, Math.PI * 2.1);
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.fillStyle = p.color;
+        ctx.strokeStyle = '#090e1a';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2;
+          ctx.moveTo(Math.cos(a) * (rr - 2), Math.sin(a) * (rr - 2));
+          ctx.lineTo(Math.cos(a + 0.32) * (rr + 6.2), Math.sin(a + 0.32) * (rr + 6.2));
+          ctx.lineTo(Math.cos(a + 0.62) * (rr - 1), Math.sin(a + 0.62) * (rr - 1));
+        }
+        ctx.fill();
+        ctx.stroke();
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr - 1, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, rr, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(3, rr - 4), 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (p.shape === 'beam') {
+        // 路线 B：聚能极光尖尾穿透光矛
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(-28, -4.5);
+        ctx.lineTo(-38, 0);
+        ctx.lineTo(-28, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-20, -2);
+        ctx.lineTo(-26, 0);
+        ctx.lineTo(-20, 2);
+        ctx.closePath();
+        ctx.fill();
+      } else if (!p.fromEnemy && p.sourceWeaponDefId === 'wand') {
+        // 路线 B：紫晶法杖正弦流动星云缎带彗星 + 星尘微粒 + 切面四芒星晶核
+        const isGodWand = (p.tier ?? 1) >= 4;
+        ctx.translate(p.x, p.y);
+        ctx.save();
+        ctx.rotate(p.angle);
+        ctx.globalCompositeOperation = 'lighter';
+
+        const wave1 = Math.sin(t * 22 + p.id * 1.7) * 5.2;
+        const wave2 = Math.sin(t * 22 + p.id * 1.7 - 1.6) * 6.5;
+
+        // 流动紫晶外缎带
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = p.radius * 1.35;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 0.52;
+        ctx.beginPath();
+        ctx.moveTo(4, 0);
+        ctx.bezierCurveTo(-10, wave1, -24, -wave2, -40, wave1 * 0.45);
+        ctx.stroke();
+
+        // 高亮粉紫内丝带
+        ctx.strokeStyle = isGodWand ? '#67e8f9' : '#f0abfc';
+        ctx.lineWidth = p.radius * 0.68;
+        ctx.globalAlpha = 0.88;
+        ctx.beginPath();
+        ctx.moveTo(5, 0);
+        ctx.bezierCurveTo(-9, wave1 * 0.72, -21, -wave2 * 0.65, -32, wave1 * 0.25);
+        ctx.stroke();
+
+        // 2 颗伴飞星尘菱晶
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = 0.88;
+        const motes = [
+          { x: -16, y: wave1 * 0.9 + 4, s: 2.8 },
+          { x: -28, y: -wave2 * 0.7 - 3, s: 2.2 },
+        ];
+        for (const m of motes) {
+          ctx.beginPath();
+          ctx.moveTo(m.x, m.y - m.s);
+          ctx.lineTo(m.x + m.s, m.y);
+          ctx.lineTo(m.x, m.y + m.s);
+          ctx.lineTo(m.x - m.s, m.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // 切面四芒奥术星晶核
+        ctx.rotate(t * 15 + p.id);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = isGodWand ? '#fef08a' : '#ffffff';
         ctx.beginPath();
         for (let k = 0; k < 4; k++) {
           const a = (k * Math.PI) / 2;
-          ctx.lineTo(Math.cos(a) * (p.radius + 3), Math.sin(a) * (p.radius + 3));
-          ctx.lineTo(Math.cos(a + Math.PI / 4) * (p.radius * 0.45), Math.sin(a + Math.PI / 4) * (p.radius * 0.45));
+          ctx.lineTo(Math.cos(a) * (p.radius + 5), Math.sin(a) * (p.radius + 5));
+          ctx.lineTo(Math.cos(a + Math.PI / 4) * (p.radius * 0.42), Math.sin(a + Math.PI / 4) * (p.radius * 0.42));
         }
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#e879f9';
-        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = isGodWand ? '#67e8f9' : '#c084fc';
+        ctx.lineWidth = 1.8;
         ctx.stroke();
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'smg') {
-        // 赛博微冲：高密双色霓虹曳光弹线
-        ctx.strokeStyle = p.id % 2 === 0 ? '#22d3ee' : '#f472b6';
-        ctx.lineWidth = 4.2;
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.85;
+        // 路线 B：赛博微冲超高速双色霓虹脉冲光针曳光弹（加法外辉光套 + 锐利霓虹弹针 + 炽白弹尖）
+        const tier = p.tier ?? 1;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+        const boltCol =
+          tier >= 4
+            ? p.id % 3 === 0
+              ? '#fde047'
+              : p.id % 2 === 0
+                ? '#22d3ee'
+                : '#f472b6'
+            : p.id % 2 === 0
+              ? '#22d3ee'
+              : '#34d399';
+        const tailLen = tier >= 3 ? 30 : 24;
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = boltCol;
+        ctx.globalAlpha = 0.38;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.038, p.y - p.vy * 0.038);
-        ctx.stroke();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.8;
-        ctx.globalAlpha = 1;
+        ctx.moveTo(15, 0);
+        ctx.lineTo(-14, -4.6);
+        ctx.lineTo(-tailLen - 4, 0);
+        ctx.lineTo(-14, 4.6);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.globalAlpha = 0.96;
+        ctx.fillStyle = boltCol;
         ctx.beginPath();
-        ctx.moveTo(p.x, p.y);
-        ctx.lineTo(p.x - p.vx * 0.02, p.y - p.vy * 0.02);
-        ctx.stroke();
+        ctx.moveTo(13, 0);
+        ctx.lineTo(-15, -2.5);
+        ctx.lineTo(-tailLen, 0);
+        ctx.lineTo(-15, 2.5);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(12, 0);
+        ctx.lineTo(-6, -1.2);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(-6, 1.2);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'shotgun') {
-        // 散射雷铳：预烘焙炽焰喷射弹丸贴图（零 lineCap='round' 描边与 arc 三角化）
+        // 路线 B：预烘焙 64×26 2K 硬边尖尾熔岩穿甲火舌弹贴图（零描边三角化，单次 drawImage）
         if (this.shotgunPelletSprite) {
           ctx.translate(p.x, p.y);
           ctx.rotate(p.angle);
-          ctx.drawImage(this.shotgunPelletSprite, -28, -8);
+          ctx.drawImage(this.shotgunPelletSprite, -48, -13);
         } else {
           ctx.fillStyle = '#fef08a';
           ctx.beginPath();
@@ -2961,43 +6275,151 @@ export class RigRenderer {
           ctx.fill();
         }
       } else if (!p.fromEnemy && p.sourceWeaponDefId === 'thunder_bomb') {
-        // 雷鸣手雷：高压电浆核心球 + 旋转电弧环
+        // 路线 B：雷鸣手雷高压 EMP 电浆雷弹（流光雷电彗尾 + 旋转双金属约束爪 + 闭合环绕电浆环 + 脉冲核心）
+        const r = p.radius;
         ctx.translate(p.x, p.y);
-        ctx.rotate(t * 16 + p.id);
-        ctx.fillStyle = '#fb923c';
-        ctx.globalAlpha = 0.4;
+
+        // 1. 沿飞行方向拖曳的雷电彗尾（光滑无刺！）
+        ctx.save();
+        ctx.rotate(p.angle);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#38bdf8';
+        ctx.globalAlpha = 0.42;
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 4, 0, Math.PI * 2);
+        ctx.moveTo(2, -r * 0.72);
+        ctx.quadraticCurveTo(-14, -r * 0.42, -32, 0);
+        ctx.quadraticCurveTo(-14, r * 0.42, 2, r * 0.72);
+        ctx.closePath();
         ctx.fill();
+
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 1.8;
+        ctx.globalAlpha = 0.84;
+        const wob = Math.sin(t * 28 + p.id) * 3.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.quadraticCurveTo(-11, wob, -24, 0);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. 旋转金属约束弧爪 + 高压电浆核 + 闭合脉动电环
+        ctx.rotate(t * 18 + p.id);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#38bdf8';
+        ctx.globalAlpha = 0.36;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.strokeStyle = '#38bdf8';
+        ctx.lineWidth = 2.1;
+        ctx.globalAlpha = 0.92;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r + 4.5, r * 0.72, 0.55, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 主电浆球 + 白热核
         ctx.globalAlpha = 1;
+        ctx.fillStyle = '#fb923c';
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 0.6, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#fef08a';
         ctx.beginPath();
-        ctx.arc(0, 0, p.radius, 0, Math.PI * 2);
+        ctx.arc(0, 0, r * 0.78, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(0, 0, p.radius + 2.5, 0, Math.PI * 1.2);
-        ctx.stroke();
-      } else if (!p.fromEnemy && p.shape === 'bolt') {
-        // 青光灵弩 / 穿刺矢：流光羽箭造型
-        ctx.translate(p.x, p.y);
-        ctx.rotate(p.angle);
-        ctx.strokeStyle = p.color;
-        ctx.lineWidth = 4;
-        ctx.lineCap = 'round';
-        ctx.globalAlpha = 0.65;
-        ctx.beginPath();
-        ctx.moveTo(-18, 0);
-        ctx.lineTo(8, 0);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.moveTo(10, 0);
-        ctx.lineTo(2, -4);
-        ctx.lineTo(4, 0);
-        ctx.lineTo(2, 4);
+        ctx.arc(0, 0, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 对称钛金约束环扣
+        ctx.strokeStyle = '#0f172a';
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.8, -0.55, 0.55);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.8, Math.PI - 0.55, Math.PI + 0.55);
+        ctx.stroke();
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.8, -0.5, 0.5);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 1.8, Math.PI - 0.5, Math.PI + 0.5);
+        ctx.stroke();
+      } else if (!p.fromEnemy && p.shape === 'bolt') {
+        // 路线 B：青光灵弩切面寒晶穿甲箭（双寒雾尾迹带 + V 形破风寒流切口 + 切面冰晶矛头 + 炽白棱脊）
+        const isGodBolt = (p.tier ?? 1) >= 4;
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle);
+
+        // 1. 双道半透寒气凝结尾流 + V 形破风寒流纹
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 1.5;
+        ctx.globalAlpha = 0.56;
+        ctx.beginPath();
+        ctx.moveTo(-2, -4.4);
+        ctx.lineTo(-28, -2.2);
+        ctx.moveTo(-2, 4.4);
+        ctx.lineTo(-28, 2.2);
+        ctx.stroke();
+
+        // 破风人字形寒气尾羽
+        ctx.strokeStyle = isGodBolt ? '#fef08a' : '#e0f2fe';
+        ctx.lineWidth = 1.4;
+        ctx.globalAlpha = 0.76;
+        ctx.beginPath();
+        ctx.moveTo(-10, -5.2);
+        ctx.lineTo(-6, 0);
+        ctx.lineTo(-10, 5.2);
+        ctx.moveTo(-18, -4.0);
+        ctx.lineTo(-14, 0);
+        ctx.lineTo(-18, 4.0);
+        ctx.stroke();
+        ctx.restore();
+
+        // 2. 深海蓝外切描边
+        ctx.fillStyle = '#0c4a6e';
+        ctx.beginPath();
+        ctx.moveTo(17, 0);
+        ctx.lineTo(1, -6.4);
+        ctx.lineTo(-25, 0);
+        ctx.lineTo(1, 6.4);
+        ctx.closePath();
+        ctx.fill();
+
+        // 3. 切面寒晶主体
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.moveTo(15.5, 0);
+        ctx.lineTo(1.5, -5.0);
+        ctx.lineTo(-22, 0);
+        ctx.lineTo(1.5, 5.0);
+        ctx.closePath();
+        ctx.fill();
+
+        // 4. 上半高光切面 + 纯白晶脊
+        ctx.fillStyle = isGodBolt ? '#fef08a' : '#a5f3fc';
+        ctx.beginPath();
+        ctx.moveTo(15, 0);
+        ctx.lineTo(2.5, -4.2);
+        ctx.lineTo(-12, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.moveTo(14.5, 0);
+        ctx.lineTo(3.5, -2.1);
+        ctx.lineTo(-12, 0);
+        ctx.lineTo(3.5, 2.1);
         ctx.closePath();
         ctx.fill();
       } else {
@@ -3029,6 +6451,7 @@ export class RigRenderer {
     const maxX = this.camX + this.viewW + 120;
     const minY = this.camY - 120;
     const maxY = this.camY + this.viewH + 120;
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
     for (const pt of engine.particles) {
       if (pt.shape !== 'dust' && pt.shape !== 'ring') continue;
       if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
@@ -3040,11 +6463,32 @@ export class RigRenderer {
         ctx.arc(pt.x, pt.y, pt.size * (1 + p * 0.6), 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = 3 * (1 - p * 0.6);
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, Math.max(4, pt.size * p), 0, Math.PI * 2);
-        ctx.stroke();
+        const rr = Math.max(4, pt.size * p);
+        if (isClassicVfx) {
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = 3 * (1 - p * 0.6);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+        } else {
+          // 路线 B：加法叠光双环能量涟漪（击杀爆裂与暴击环通透明亮）
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = 3.8 * (1 - p * 0.58);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          if (rr > 10) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5 * (1 - p * 0.62);
+            ctx.globalAlpha = Math.max(0, 1 - p) * 0.85;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, rr * 0.8, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
       }
     }
     ctx.globalAlpha = 1;
@@ -3055,14 +6499,37 @@ export class RigRenderer {
     const maxX = this.camX + this.viewW + 40;
     const minY = this.camY - 40;
     const maxY = this.camY + this.viewH + 40;
+    const vfxPack = getVisualProfile().vfxPack;
     for (const pt of engine.particles) {
       if (pt.shape !== 'spark' && pt.shape !== 'circle') continue;
       if (pt.x < minX || pt.x > maxX || pt.y < minY || pt.y > maxY) continue;
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      const lifeRatio = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = lifeRatio;
       ctx.fillStyle = pt.color;
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
-      ctx.fill();
+      if (pt.shape === 'spark' && vfxPack === 'pixelfx_dev') {
+        const s = Math.max(3, Math.round(pt.size * 1.6));
+        ctx.fillRect(Math.round(pt.x - s * 0.5), Math.round(pt.y - s * 0.5), s, s);
+      } else if (pt.shape === 'spark' && vfxPack !== 'classic_v1') {
+        // 路线 B：沿速度方向拉伸的 2K 硬边菱形碎芒（零 save/restore 开销，告别普通小圆点）
+        const speed = Math.hypot(pt.vx, pt.vy);
+        const dx = speed > 1 ? pt.vx / speed : 1;
+        const dy = speed > 1 ? pt.vy / speed : 0;
+        const len = Math.max(pt.size * 2.3, Math.min(14, speed * 0.032)) * (0.45 + lifeRatio * 0.55);
+        const halfW = Math.max(1.3, pt.size * 0.55);
+        const px = -dy * halfW;
+        const py = dx * halfW;
+        ctx.beginPath();
+        ctx.moveTo(pt.x + dx * len, pt.y + dy * len);
+        ctx.lineTo(pt.x + px, pt.y + py);
+        ctx.lineTo(pt.x - dx * len * 0.75, pt.y - dy * len * 0.75);
+        ctx.lineTo(pt.x - px, pt.y - py);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
     ctx.globalAlpha = 1;
   }
@@ -4005,12 +7472,21 @@ export function renderWeaponThumb(
   ctx.arc(0, 0, Math.min(width, height) * 0.56, 0, Math.PI * 2);
   ctx.fill();
 
-  // 斜 32° 展陈角度，按武器长度自动居中缩放
-  const scale = Math.min(width / (def.visualLength + 30), height / 38) * 0.96;
-  ctx.rotate(-0.56);
-  ctx.scale(scale, scale);
-  ctx.translate(-def.visualLength * 0.42, defId === 'scythe' ? -4 : 0);
+  // 按当前 weaponPack 决定绘制高清赛博武器 PNG 还是初版矢量几何
+  const useHdThumb = getVisualProfile().weaponPack === 'route_b_hd';
+  if (!useHdThumb || !drawHdWeaponInThumb(ctx, defId, width, height)) {
+    if (useHdThumb) {
+      onHdWeaponSpriteReady(defId, () => {
+        renderWeaponThumb(ctx, width, height, defId, tier);
+      });
+    }
+    // 斜 32° 展陈角度，按武器长度自动居中缩放（初版或加载中回退）
+    const scale = Math.min(width / (def.visualLength + 30), height / 38) * 0.96;
+    ctx.rotate(-0.56);
+    ctx.scale(scale, scale);
+    ctx.translate(-def.visualLength * 0.42, defId === 'scythe' ? -4 : 0);
 
-  drawWeaponGeometry(ctx, defId, tierColor, def.color, def.accentColor, def.visualLength, false);
+    drawWeaponGeometry(ctx, defId, tierColor, def.color, def.accentColor, def.visualLength, false);
+  }
   ctx.restore();
 }

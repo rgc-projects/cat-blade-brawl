@@ -8,7 +8,15 @@ export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
 export type ElementType = 'fire' | 'ice' | 'thunder';
 export type EliteAffix = 'berserk' | 'frost_nova' | 'inferno' | 'storm_caller' | 'vanguard';
-export type ProjectileShape = 'orb' | 'bolt' | 'chakram' | 'beam' | 'wave';
+export type ProjectileShape =
+  | 'orb'
+  | 'bolt'
+  | 'chakram'
+  | 'beam'
+  | 'wave'
+  | 'thunder_lance'
+  | 'flame_dagger'
+  | 'crimson_wave';
 
 export interface EliteAffixMeta {
   id: EliteAffix;
@@ -219,6 +227,11 @@ export interface EquippedWeapon {
   laserBeamCount?: number;
   laserBeamAngle?: number;
   laserBeamLen?: number;
+  /** 持续放电武器专属状态（磁暴电弧圈：实时锁敌追踪 + 持续链式放电 + 平稳周期跳伤） */
+  arcActive?: boolean;
+  arcTickTimer?: number;
+  arcChainPoints?: Vec2[];
+  arcPulseCount?: number;
 }
 
 export interface ItemDef {
@@ -377,6 +390,10 @@ export interface EnemyEntity {
   lastHitWeaponDefId?: string;
   /** 单体属性共鸣内置冷却（ICD，0.55s 防高频多弹道无限连环淬裂/电浆爆） */
   elementReactionCd?: number;
+  /** 最近一次受击方向角、元素与暴击标记（驱动 0.09s 受击方向星闪与元素受击描边，零额外实体开销） */
+  lastHitAngle?: number;
+  lastHitElement?: ElementType;
+  lastHitCrit?: boolean;
 }
 
 export interface RotatingLaserEntity {
@@ -423,6 +440,8 @@ export interface ProjectileEntity {
   explosiveRadius?: number;
   shape?: ProjectileShape;
   homing?: boolean;
+  /** 雷霆枪芒剩余可召唤天降落雷的次数（防多穿透同帧无限爆雷） */
+  maxSkyStrikesLeft?: number;
 }
 
 export interface BeamEffectEntity {
@@ -445,7 +464,17 @@ export interface ShockwaveRingEntity {
   accentColor: string;
   life: number;
   maxLife: number;
-  kind: 'ring' | 'plasma' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'crimson_moon';
+  kind:
+    | 'ring'
+    | 'plasma'
+    | 'emp_blast'
+    | 'react_overload'
+    | 'react_quench'
+    | 'react_maglock'
+    | 'frost_star'
+    | 'flame_vortex'
+    | 'arcane_hex'
+    | 'crimson_moon';
   rotation: number;
 }
 

@@ -2760,4 +2760,103 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       else g.wx = prevWx;
     }
   });
+
+  it('T4 spear thrusts piercing thunder_lance that triggers primary + 1-hop chained secondary sky-lightnings (capped, zero recursion)', () => {
+    const eng = new GameEngine(() => 0.5);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo' });
+    eng.weapons = [];
+    eng.addOrMergeWeapon('spear', 4, false);
+    eng.enemies = [];
+
+    // 3 只敌人处于中距（超出纯近战 145px 但位于 T4 雷枪 210px 触发与 305px 枪芒射程内），彼此相距 90px
+    const e1 = eng.spawnEnemyAt('golem', eng.playerX + 185, eng.playerY);
+    const e2 = eng.spawnEnemyAt('golem', eng.playerX + 245, eng.playerY - 75);
+    const e3 = eng.spawnEnemyAt('golem', eng.playerX + 245, eng.playerY + 75);
+    const e4 = eng.spawnEnemyAt('golem', eng.playerX + 325, eng.playerY);
+    for (const e of [e1, e2, e3, e4]) {
+      e.hp = 5000;
+      e.maxHp = 5000;
+      e.speed = 0;
+    }
+
+    const idleInput = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    eng.weapons[0].cooldownTimer = 0;
+    let sawLance = false;
+    let maxBolts = 0;
+    for (let f = 0; f < 30; f++) {
+      eng.step(1 / 60, idleInput);
+      if (eng.projectiles.some((p) => p.shape === 'thunder_lance')) sawLance = true;
+      maxBolts = Math.max(maxBolts, eng.lightningBolts.length);
+    }
+
+    expect(sawLance).toBe(true);
+    // 1 道主落雷 + 2 道传导弧 + 2 道副落雷 = 5 道闪电（严格单跳封顶，绝不无限递归）
+    expect(maxBolts).toBeGreaterThanOrEqual(5);
+    expect(maxBolts).toBeLessThanOrEqual(8);
+    expect(e1.hp).toBeLessThan(5000);
+    expect(e2.hp).toBeLessThan(5000);
+    expect(e3.hp).toBeLessThan(5000);
+  });
+
+  it('T4 dagger throws crossed flame_daggers every 3rd swing, T4 scythe launches crimson_wave, and thunder_bomb emits emp_blast', () => {
+    const idleInput = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 疾风双刃 T4：第 3 斩甩出 2 道交叉炽焰飞刃
+    const engDagger = new GameEngine(() => 0.5);
+    engDagger.startNewRun('star_cat');
+    engDagger.weapons = [];
+    engDagger.addOrMergeWeapon('dagger', 4, false);
+    engDagger.enemies = [];
+    const dTarget = engDagger.spawnEnemyAt('golem', engDagger.playerX + 95, engDagger.playerY);
+    dTarget.hp = 9999;
+    dTarget.maxHp = 9999;
+    dTarget.speed = 0;
+    engDagger.weapons[0].shotsFired = 2;
+    engDagger.weapons[0].cooldownTimer = 0;
+    let sawFlameDaggers = 0;
+    for (let f = 0; f < 15; f++) {
+      engDagger.step(1 / 60, idleInput);
+      sawFlameDaggers = Math.max(
+        sawFlameDaggers,
+        engDagger.projectiles.filter((p) => p.shape === 'flame_dagger').length,
+      );
+    }
+    expect(sawFlameDaggers).toBe(2);
+
+    // 2. 绯月镰刀 T4：挥砍推出穿透血月炎浪
+    const engScythe = new GameEngine(() => 0.5);
+    engScythe.startNewRun('star_cat');
+    engScythe.weapons = [];
+    engScythe.addOrMergeWeapon('scythe', 4, false);
+    engScythe.enemies = [];
+    const sTarget = engScythe.spawnEnemyAt('golem', engScythe.playerX + 145, engScythe.playerY);
+    sTarget.hp = 9999;
+    sTarget.maxHp = 9999;
+    sTarget.speed = 0;
+    engScythe.weapons[0].cooldownTimer = 0;
+    let sawCrimsonWave = false;
+    for (let f = 0; f < 15; f++) {
+      engScythe.step(1 / 60, idleInput);
+      if (engScythe.projectiles.some((p) => p.shape === 'crimson_wave')) sawCrimsonWave = true;
+    }
+    expect(sawCrimsonWave).toBe(true);
+
+    // 3. 雷鸣手雷命中引爆专属 5 层 emp_blast
+    const engBomb = new GameEngine(() => 0.5);
+    engBomb.startNewRun('star_cat');
+    engBomb.weapons = [];
+    engBomb.addOrMergeWeapon('thunder_bomb', 4, false);
+    engBomb.enemies = [];
+    const bTarget = engBomb.spawnEnemyAt('golem', engBomb.playerX + 120, engBomb.playerY);
+    bTarget.hp = 9999;
+    bTarget.maxHp = 9999;
+    bTarget.speed = 0;
+    engBomb.weapons[0].cooldownTimer = 0;
+    let sawEmpBlast = false;
+    for (let f = 0; f < 30; f++) {
+      engBomb.step(1 / 60, idleInput);
+      if (engBomb.shockwaves.some((sw) => sw.kind === 'emp_blast')) sawEmpBlast = true;
+    }
+    expect(sawEmpBlast).toBe(true);
+  });
 });
