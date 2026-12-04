@@ -219,6 +219,11 @@ export interface EquippedWeapon {
   laserBeamCount?: number;
   laserBeamAngle?: number;
   laserBeamLen?: number;
+  /** 持续放电武器专属状态（磁暴电弧圈：实时锁敌追踪 + 持续链式放电 + 平稳周期跳伤） */
+  arcActive?: boolean;
+  arcTickTimer?: number;
+  arcChainPoints?: Vec2[];
+  arcPulseCount?: number;
 }
 
 export interface ItemDef {

@@ -738,6 +738,7 @@ export class RigRenderer {
       this.drawSlashBursts(ctx, engine);
       this.drawBeams(ctx, engine);
       this.drawContinuousWeaponLasers(ctx, engine);
+      this.drawContinuousArcStreams(ctx, engine);
       this.drawRotatingLasers(ctx, engine);
       this.drawLightningBolts(ctx, engine);
       this.drawProjectiles(ctx, engine);
@@ -3294,6 +3295,241 @@ export class RigRenderer {
       }
       ctx.restore();
     }
+  }
+
+  /**
+   * 渲染持续放电型「磁暴电弧圈」实时高压电流束（借鉴《守望先锋》温斯顿特斯拉炮 +《星际战甲》Amprex +《雷神之锤》闪电枪）：
+   * - 核心稳定锚点束（近枪口低抖、近目标高振幅蠕动）+ 沿链路高速奔流的流动电荷脉冲包（一眼看懂持续输电！）
+   * - 主副电弧视觉层级分明（主束最粗最亮、后续连锁逐级收细，满屏清晰不杂乱）
+   * - T1 → T2 → T3 → T4 阶数视觉质变：
+   *   · T1 一阶：单股稳压青蓝电流束 + 1 颗流动电荷脉冲（3 目标）
+   *   · T2 二阶：加粗青电主束 + 正弦螺旋副电丝缠绕 + 2 颗脉冲（4 目标）
+   *   · T3 三阶：青蓝 + 电紫(#c084fc) 双色交织超载电弧 + 中段分支小电叉 + 目标电离接地环（5 目标）
+   *   · T4 神阶：炽金(#fde047) + 极光青 双股麻花高压天雷束 + 剧烈分支叉电 + 主目标旋转接地雷阵（7 目标）
+   */
+  private drawContinuousArcStreams(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    let anyActive = false;
+    for (let i = 0; i < engine.weapons.length; i++) {
+      const w = engine.weapons[i];
+      if (w.arcActive && w.arcChainPoints && w.arcChainPoints.length >= 2) {
+        anyActive = true;
+        break;
+      }
+    }
+    if (!anyActive) return;
+
+    const t = engine.elapsedSec;
+    const stepTick = Math.floor(t * 24);
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+
+    ctx.save();
+    ctx.globalCompositeOperation = isClassicVfx ? 'source-over' : 'lighter';
+    ctx.lineCap = 'butt';
+    ctx.lineJoin = 'miter';
+
+    for (let wi = 0; wi < engine.weapons.length; wi++) {
+      const w = engine.weapons[wi];
+      const pts = w.arcChainPoints;
+      if (!w.arcActive || !pts || pts.length < 2) continue;
+
+      const tier = w.tier;
+      const seed = w.uid * 13.7;
+      const primaryColor = tier >= 4 ? '#38bdf8' : tier >= 3 ? '#38bdf8' : '#38bdf8';
+      const accentColor = tier >= 4 ? '#fde047' : tier >= 3 ? '#c084fc' : tier >= 2 ? '#7dd3fc' : '#bae6fd';
+      const baseWidth = tier >= 4 ? 4.4 : tier >= 3 ? 3.8 : tier >= 2 ? 3.2 : 2.6;
+
+      // 1. 绘制每段连接（seg 0 = 武器→主目标最粗最稳；seg 1+ = 次级连锁逐级收细，符合 Amprex 视觉层级！）
+      for (let si = 1; si < pts.length; si++) {
+        const a = pts[si - 1];
+        const b = pts[si];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const isPrimary = si === 1;
+        const decay = isPrimary ? 1.0 : Math.max(0.55, 0.86 - (si - 1) * 0.07);
+        const segW = baseWidth * decay;
+        const steps = isPrimary ? 8 : 5;
+
+        // 计算平滑蠕动主束（近枪口低抖，中后段高频波纹+分形抖动，保证持续放电丝滑不刺眼！）
+        const mainCoords: number[] = [a.x, a.y];
+        const waveCoords: number[] = [a.x, a.y];
+        const forks: number[][] = [];
+
+        for (let k = 1; k < steps; k++) {
+          const u = k / steps;
+          // 枪口处振幅压低（u^0.75 * sin(u*PI)），瞄准轴线极稳！
+          const env = Math.sin(u * Math.PI) * (isPrimary ? 0.35 + u * 0.65 : 1.0);
+          const wave = Math.sin(u * Math.PI * 3.2 - t * 26 + seed + si * 2.1) * (isPrimary ? 6.5 : 5.5);
+          const hRaw = Math.sin((stepTick * 19 + wi * 37 + si * 29 + k * 13) * 12.9898) * 43758.5453;
+          const jitter = (hRaw - Math.floor(hRaw) - 0.5) * 2 * (isPrimary ? 7.5 : 10.5);
+          const offset = (wave * 0.55 + jitter * 0.45) * env * (0.85 + tier * 0.12);
+
+          const px = a.x + dx * u + nx * offset;
+          const py = a.y + dy * u + ny * offset;
+          mainCoords.push(px, py);
+
+          // T2+ 螺旋缠绕副电丝（T2 淡青细丝 / T3 紫电超载双绞 / T4 炽金高压双螺旋！）
+          if (tier >= 2 && !isClassicVfx) {
+            const helixPhase = u * Math.PI * (isPrimary ? 4.2 : 2.8) - t * (22 + tier * 4) + seed + si;
+            const helixAmp = (isPrimary ? 9.5 : 6.8) * Math.sin(u * Math.PI) * (tier >= 4 ? 1.2 : 0.9);
+            const wx = a.x + dx * u + nx * (Math.sin(helixPhase) * helixAmp);
+            const wy = a.y + dy * u + ny * (Math.sin(helixPhase) * helixAmp);
+            waveCoords.push(wx, wy);
+          }
+
+          // T3/T4 动态分支小电叉（持续放电时的电离逸散枝条！）
+          if (tier >= 3 && !isClassicVfx && k === Math.floor(steps * 0.55) && len > 60) {
+            const side = offset >= 0 ? 1 : -1;
+            const flen = Math.min(tier >= 4 ? 32 : 22, len * 0.24);
+            const fx1 = px + (dx / len) * (flen * 0.45) + nx * side * (flen * 0.55);
+            const fy1 = py + (dy / len) * (flen * 0.45) + ny * side * (flen * 0.55);
+            const fx2 = fx1 + (dx / len) * (flen * 0.45) + nx * side * (flen * 0.25);
+            const fy2 = fy1 + (dy / len) * (flen * 0.45) + ny * side * (flen * 0.25);
+            forks.push([px, py, fx1, fy1, fx2, fy2]);
+          }
+        }
+        mainCoords.push(b.x, b.y);
+        if (tier >= 2 && !isClassicVfx) waveCoords.push(b.x, b.y);
+
+        // 绘制主束 3 层结构（外电离辉光 + 主霓虹电束 + 炽白锚点芯）
+        ctx.beginPath();
+        ctx.moveTo(mainCoords[0], mainCoords[1]);
+        for (let m = 2; m < mainCoords.length; m += 2) ctx.lineTo(mainCoords[m], mainCoords[m + 1]);
+
+        ctx.strokeStyle = primaryColor;
+        ctx.lineWidth = segW * 2.8;
+        ctx.globalAlpha = (isPrimary ? 0.26 : 0.18) * decay;
+        ctx.stroke();
+
+        ctx.lineWidth = segW * 1.25;
+        ctx.globalAlpha = (isPrimary ? 0.88 : 0.74) * decay;
+        ctx.stroke();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = Math.max(1.2, segW * 0.54);
+        ctx.globalAlpha = isPrimary ? 0.98 : 0.86;
+        ctx.stroke();
+
+        // T2+ 绘制缠绕副电丝（T3 紫电 / T4 炽金！）
+        if (tier >= 2 && !isClassicVfx && waveCoords.length >= 4) {
+          ctx.beginPath();
+          ctx.moveTo(waveCoords[0], waveCoords[1]);
+          for (let m = 2; m < waveCoords.length; m += 2) ctx.lineTo(waveCoords[m], waveCoords[m + 1]);
+          ctx.strokeStyle = accentColor;
+          ctx.lineWidth = Math.max(1.4, segW * (tier >= 4 ? 0.85 : 0.62));
+          ctx.globalAlpha = (isPrimary ? 0.88 : 0.68) * decay;
+          ctx.stroke();
+
+          if (tier >= 4) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.05;
+            ctx.globalAlpha = isPrimary ? 0.85 : 0.6;
+            ctx.stroke();
+          }
+        }
+
+        // T3/T4 分支电叉
+        if (forks.length > 0) {
+          ctx.beginPath();
+          for (let fi = 0; fi < forks.length; fi++) {
+            const f = forks[fi];
+            ctx.moveTo(f[0], f[1]);
+            ctx.lineTo(f[2], f[3]);
+            ctx.lineTo(f[4], f[5]);
+          }
+          ctx.strokeStyle = tier >= 4 ? '#fde047' : '#c084fc';
+          ctx.lineWidth = tier >= 4 ? 2.1 : 1.6;
+          ctx.globalAlpha = 0.82;
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 0.9;
+          ctx.globalAlpha = 0.9;
+          ctx.stroke();
+        }
+
+        // 2. 沿电流束高速奔流的「流动电荷脉冲包」（一眼看出持续高压输电！）
+        if (!isClassicVfx) {
+          const pulseCount = isPrimary ? (tier >= 4 ? 3 : tier >= 2 ? 2 : 1) : 1;
+          const pulseSpeed = 2.6 + tier * 0.45;
+          const pulseColor = tier >= 4 ? '#fde047' : tier >= 3 ? '#c084fc' : '#7dd3fc';
+          const pulseOrb = this.getLaserOrbSprite(pulseColor, '#ffffff');
+          if (pulseOrb) {
+            for (let pi = 0; pi < pulseCount; pi++) {
+              const pu = (t * pulseSpeed + pi / pulseCount + si * 0.27 + seed * 0.13) % 1;
+              const px = a.x + dx * pu;
+              const py = a.y + dy * pu;
+              const pr = (isPrimary ? 7.5 : 5.5) + tier * 1.1;
+              ctx.globalAlpha = 0.92 * Math.sin(pu * Math.PI);
+              ctx.drawImage(pulseOrb, px - pr, py - pr, pr * 2, pr * 2);
+            }
+          }
+        }
+      }
+
+      // 3. 发射球尖端 + 每个持续受击目标身上的「接地电离爆闪与阶数专属法阵」
+      for (let ni = 0; ni < pts.length; ni++) {
+        const pt = pts[ni];
+        const isEmitter = ni === 0;
+        const isPrimaryTarget = ni === 1;
+        const pulse = 0.84 + 0.22 * Math.sin(t * 28 + ni * 1.7 + seed);
+        const nodeCol = isPrimaryTarget && tier >= 4 ? '#fde047' : tier >= 3 && !isEmitter ? '#c084fc' : primaryColor;
+        const orb = this.getLaserOrbSprite(nodeCol, '#ffffff');
+        const orbR = (isEmitter ? 9 : isPrimaryTarget ? 15 : 10.5) * (0.85 + tier * 0.1) * pulse;
+        if (orb) {
+          ctx.globalAlpha = isPrimaryTarget ? 0.9 : 0.72;
+          ctx.drawImage(orb, pt.x - orbR, pt.y - orbR, orbR * 2, orbR * 2);
+        }
+
+        // 接地十字电星（Quake/Winston 持续触电反馈）
+        if (!isEmitter) {
+          const sr = (isPrimaryTarget ? 11 : 7.5) * pulse;
+          const ir = sr * 0.24;
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = isPrimaryTarget ? 0.95 : 0.78;
+          ctx.beginPath();
+          ctx.moveTo(pt.x, pt.y - sr);
+          ctx.lineTo(pt.x + ir, pt.y - ir);
+          ctx.lineTo(pt.x + sr, pt.y);
+          ctx.lineTo(pt.x + ir, pt.y + ir);
+          ctx.lineTo(pt.x, pt.y + sr);
+          ctx.lineTo(pt.x - ir, pt.y + ir);
+          ctx.lineTo(pt.x - sr, pt.y);
+          ctx.lineTo(pt.x - ir, pt.y - ir);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // T3 史诗：每个受击目标脚下持续脉动的青紫电离接地环
+        if (tier >= 3 && !isEmitter && !isClassicVfx) {
+          const ringR = (isPrimaryTarget ? 21 : 15) * (0.9 + 0.14 * Math.sin(t * 16 + ni));
+          ctx.strokeStyle = tier >= 4 && isPrimaryTarget ? '#fde047' : '#c084fc';
+          ctx.lineWidth = isPrimaryTarget ? 2.2 : 1.5;
+          ctx.globalAlpha = isPrimaryTarget ? 0.82 : 0.55;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, ringR, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // T4 神阶主目标专属：4 瓣旋转黄金雷电接地电极刻度（无 setLineDash，零掉帧！）
+          if (tier >= 4 && isPrimaryTarget) {
+            const rot = t * 5.2 + seed;
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.88;
+            ctx.beginPath();
+            for (let k = 0; k < 4; k++) {
+              const a = rot + (k * Math.PI) / 2;
+              ctx.moveTo(pt.x + Math.cos(a) * (ringR - 4), pt.y + Math.sin(a) * (ringR - 4));
+              ctx.lineTo(pt.x + Math.cos(a) * (ringR + 6), pt.y + Math.sin(a) * (ringR + 6));
+            }
+            ctx.stroke();
+          }
+        }
+      }
+    }
+
+    ctx.restore();
   }
 
   /**

@@ -682,6 +682,9 @@ export class GameEngine {
       w.angleHistory = [];
       w.laserActiveTimer = 0;
       w.laserTickTimer = 0;
+      w.arcActive = false;
+      w.arcTickTimer = 0;
+      w.arcChainPoints = undefined;
     }
 
     // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏
@@ -2854,6 +2857,11 @@ export class GameEngine {
         continue;
       }
 
+      if (def.id === 'arc_coil') {
+        this.stepContinuousArcCoil(w, def, effectiveTierDmgMult, effectiveTierCdMult, target, desiredAngle, dt);
+        continue;
+      }
+
       if (w.animState === 'idle') {
         w.aimAngle = lerpAngle(w.aimAngle, desiredAngle, Math.min(1, 14 * dt));
         w.renderAngle = w.aimAngle;
@@ -2879,7 +2887,7 @@ export class GameEngine {
         w.aimAngle = w.attackTargetAngle;
 
         if (def.style === 'ranged') {
-          this.fireRangedWeapon(w, def, effectiveTierDmgMult, i, target);
+          this.fireRangedWeapon(w, def, effectiveTierDmgMult, i);
         } else {
           // 启动 3 阶段近战挥砍/突刺状态机
           w.animState = 'anticipation';
@@ -3159,6 +3167,148 @@ export class GameEngine {
     }
   }
 
+  /** 推进持续放电型磁暴电弧圈（类似温斯顿特斯拉炮 / Warframe Amprex：实时锁敌追踪 + 持续电弧链传导） */
+  private stepContinuousArcCoil(
+    w: EquippedWeapon,
+    def: (typeof WEAPONS)[string],
+    tierDmgMult: number,
+    tierCdMult: number,
+    nearestTarget: EnemyEntity | null,
+    desiredAngle: number,
+    dt: number,
+  ): void {
+    const lockRange = def.range * 1.05;
+    const inRange =
+      nearestTarget !== null &&
+      nearestTarget.hp > 0 &&
+      Math.hypot(nearestTarget.x - w.mountX, nearestTarget.y - w.mountY) <= lockRange;
+
+    if (!inRange || !nearestTarget) {
+      w.arcActive = false;
+      w.arcChainPoints = undefined;
+      w.arcTickTimer = 0;
+      w.aimAngle = lerpAngle(w.aimAngle, desiredAngle, Math.min(1, 14 * dt));
+      w.renderAngle = w.aimAngle;
+      return;
+    }
+
+    const targetAng = Math.atan2(nearestTarget.y - w.mountY, nearestTarget.x - w.mountX);
+    w.aimAngle = lerpAngle(w.aimAngle, targetAng, Math.min(1, 18 * dt));
+    w.renderAngle = w.aimAngle;
+    w.attackTargetAngle = targetAng;
+    // 持续放电时武器产生细微高频高压震颤 + 球尖常亮电弧
+    w.offsetAlongAim = -1.6 + Math.sin(this.elapsedSec * 44 + w.uid * 2.1) * 1.05;
+    w.muzzleFlashTimer = 0.05;
+
+    // 实时构建「武器电浆球尖端 → 主目标 → 连锁目标们」持续链式路径（每帧紧跟目标移动，绝不断裂！）
+    const tipDist = def.visualLength + 7;
+    const tipX = w.mountX + Math.cos(w.renderAngle) * tipDist;
+    const tipY = w.mountY + Math.sin(w.renderAngle) * tipDist;
+
+    const maxBounces = w.tier >= 4 ? 6 : w.tier >= 3 ? 4 : w.tier >= 2 ? 3 : (def.chainTargets ?? 2);
+    const jumpRange = w.tier >= 4 ? 255 : w.tier >= 3 ? 235 : 215;
+    const chainEnemies: EnemyEntity[] = [nearestTarget];
+    const visited = new Set<number>([nearestTarget.id]);
+    let curr: EnemyEntity = nearestTarget;
+
+    for (let b = 0; b < maxBounces; b++) {
+      let next: EnemyEntity | null = null;
+      let bestDist = jumpRange;
+      for (let ei = 0; ei < this.enemies.length; ei++) {
+        const cand = this.enemies[ei];
+        if (cand.hp <= 0 || visited.has(cand.id)) continue;
+        const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
+        if (d < bestDist) {
+          bestDist = d;
+          next = cand;
+        }
+      }
+      if (!next) break;
+      visited.add(next.id);
+      chainEnemies.push(next);
+      curr = next;
+    }
+
+    const pts: Vec2[] = [{ x: tipX, y: tipY }];
+    for (let i = 0; i < chainEnemies.length; i++) {
+      pts.push({ x: chainEnemies[i].x, y: chainEnemies[i].y });
+    }
+    w.arcActive = true;
+    w.arcChainPoints = pts;
+
+    // 平稳持续跳伤节拍（攻速与高阶平滑提升频率，零卡顿）
+    const atkSpeedMult = this.getEffectiveAttackSpeedMult(true);
+    const tickInterval = Math.max(0.11, (0.21 * tierCdMult) / atkSpeedMult);
+    w.arcTickTimer = (w.arcTickTimer ?? 0) - dt;
+    if (w.arcTickTimer > 0) return;
+    w.arcTickTimer = tickInterval;
+    w.arcPulseCount = (w.arcPulseCount ?? 0) + 1;
+    w.shotsFired += 1;
+
+    const mastery = this.getWeaponMasteryBonuses(def.id);
+    const oc = this.getWeaponOverclockBonuses(w);
+    const rawDmg =
+      this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+    const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
+
+    // 按持续放电节拍换算单跳伤害（总 DPS 与原本单发齐平且更稳定流畅）
+    const baseTickDmg = rawDmg * 0.28;
+    const isCrit = this.rng() < critChance;
+    const primaryDmg = Math.max(1, Math.round(baseTickDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1)));
+    const allowPrimaryProc = w.arcPulseCount % 2 === 1;
+
+    this.damageEnemy(
+      nearestTarget,
+      primaryDmg,
+      isCrit,
+      w.mountX,
+      w.mountY,
+      def.knockback * 0.35,
+      w.uid,
+      allowPrimaryProc,
+      allowPrimaryProc ? 'thunder' : undefined,
+    );
+
+    const chainRatio = w.tier >= 4 ? 0.78 : w.tier >= 3 ? 0.72 : 0.66;
+    const chainDmg = Math.max(1, Math.round(primaryDmg * chainRatio));
+    for (let i = 1; i < chainEnemies.length; i++) {
+      const targetEnemy = chainEnemies[i];
+      const prev = chainEnemies[i - 1];
+      this.damageEnemy(
+        targetEnemy,
+        chainDmg,
+        false,
+        prev.x,
+        prev.y,
+        45,
+        w.uid,
+        false,
+        allowPrimaryProc && i <= 2 ? 'thunder' : undefined,
+      );
+    }
+
+    // 节流粒子 & 阶数专属过载波（T3 节点电离环，T4 金蓝高压过载波；同时写入 lightningBolts 保持事件与测试 100% 兼容）
+    if (w.arcPulseCount % 2 === 1) {
+      this.spawnBurstParticles(nearestTarget.x, nearestTarget.y, w.tier >= 4 ? '#fde047' : '#7dd3fc', w.tier >= 3 ? 4 : 2);
+      if (this.frameVfxBolts < 6) {
+        this.frameVfxBolts += 1;
+        this.pushLightningBolt({
+          points: pts.slice(0, Math.min(pts.length, 4)),
+          color: w.tier >= 4 ? '#fde047' : w.tier >= 3 ? '#c084fc' : def.color,
+          life: 0.11,
+          maxLife: 0.11,
+          width: w.tier >= 4 ? 3.2 : 2.2,
+        });
+      }
+    }
+    if (w.tier >= 3 && w.arcPulseCount % 4 === 0) {
+      this.emitRing(nearestTarget.x, nearestTarget.y, w.tier >= 4 ? '#fde047' : '#a855f7', w.tier >= 4 ? 54 : 38);
+      if (w.tier >= 4 && chainEnemies.length >= 3) {
+        this.emitRing(chainEnemies[2].x, chainEnemies[2].y, '#38bdf8', 34);
+      }
+    }
+  }
+
   /** 推进持续扫射型激光炮（聚能激光柱）：平滑追踪目标 + 周期低尖峰伤害结算 */
   private stepContinuousLaser(
     w: EquippedWeapon,
@@ -3265,52 +3415,7 @@ export class GameEngine {
     def: (typeof WEAPONS)[string],
     tierDmgMult: number,
     slotIdx = 0,
-    lockedTarget: EnemyEntity | null = null,
   ): void {
-    // 磁暴电弧圈：中远程瞬发高压分支闪电链（直接从顶部电浆球发射至主目标并疯狂弹跳！）
-    if (def.id === 'arc_coil') {
-      const target = lockedTarget ?? this.findNearestEnemy(w.mountX, w.mountY, def.range * 1.2);
-      if (!target) return;
-      w.shotsFired += 1;
-      w.muzzleFlashTimer = 0.11;
-      w.recoilVel = -165;
-      this.playerAttackPhase = 'strike';
-      this.playerAttackAnim = Math.max(this.playerAttackAnim, 0.12);
-      this.playerAttackAngle = w.attackTargetAngle;
-      this.onSound?.('shoot');
-      this.triggerDirectionalKick(w.attackTargetAngle, w.tier >= 4 ? 2.1 : 1.3);
-
-      const mastery = this.getWeaponMasteryBonuses(def.id);
-      const oc = this.getWeaponOverclockBonuses(w);
-      const rawDmg =
-        this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
-      const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
-      const isCrit = this.rng() < critChance;
-      const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1));
-
-      const tipDist = def.visualLength + 6;
-      const tipPos: Vec2 = {
-        x: w.mountX + Math.cos(w.attackTargetAngle) * tipDist,
-        y: w.mountY + Math.sin(w.attackTargetAngle) * tipDist,
-      };
-
-      this.damageEnemy(target, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid, true, 'thunder');
-      const bounces = w.tier >= 4 ? 6 : w.tier >= 3 ? 4 : (def.chainTargets ?? 2);
-      const boltWidth = w.tier >= 4 ? 4.8 : w.tier >= 3 ? 4.2 : 3.5;
-      this.triggerChainLightning(
-        target,
-        Math.round(dmg * (w.tier >= 4 ? 0.78 : 0.7)),
-        bounces,
-        w.uid,
-        def.color,
-        boltWidth,
-        tipPos,
-        w.tier >= 3,
-        w.tier >= 4,
-      );
-      return;
-    }
-
     w.shotsFired += 1;
     const gunLv = this.getSynergyLevel('gun');
     const salvoMult = gunLv >= 6 && w.shotsFired % 4 === 0 ? 2 : 1;

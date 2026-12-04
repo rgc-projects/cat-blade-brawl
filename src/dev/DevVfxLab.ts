@@ -807,6 +807,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     eng.rotatingLasers.length = 0;
     eng.hazards.length = 0;
     eng.ultZones.length = 0;
+    for (const w of eng.weapons) {
+      w.arcActive = false;
+      w.arcChainPoints = undefined;
+      w.laserActiveTimer = 0;
+    }
   }
 
   /** 按同心战术环在主角射程内均匀布置 1~40 只靶场木桩（方便测试闪电链/AOE/弹幕群伤） */
