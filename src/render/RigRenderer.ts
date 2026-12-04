@@ -3296,27 +3296,104 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染连锁闪电与落雷锯齿电弧（V1.17 按色合批 + 锐利斜切折角：44 次圆角路径描边压至 2~3 次极速批处理！） */
+  /**
+   * 渲染连锁闪电与落雷锯齿电弧：
+   * - classic_v1（现网原版）：保留单中点经典合批描边
+   * - route_b_2k（路线 B 升级版）：借鉴《哈迪斯》宙斯 &《流放之路》Arc——
+   *   4 段分形锯齿主电弧 + 死胡同分支小电叉 + 3 层 Additive 霓虹电离光晕 + 节点白炽爆闪星芒！
+   */
   private drawLightningBolts(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     if (engine.lightningBolts.length === 0) return;
     const minX = this.camX - 180;
     const maxX = this.camX + this.viewW + 180;
     const minY = this.camY - 180;
     const maxY = this.camY + this.viewH + 180;
-    const t90 = engine.elapsedSec * 90;
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
 
-    // 预计算可见闪电的锯齿折点并按颜色分桶，避免同帧对每条闪电重复调用 save/restore 与 round 拐点三角化
-    const byColor = new Map<string, Array<{ coords: number[]; width: number }>>();
-    const allCores: number[][] = [];
-    let maxCoreW = 2.4;
-    let avgAlphaSum = 0;
-    let visibleCount = 0;
+    if (isClassicVfx) {
+      const t90 = engine.elapsedSec * 90;
+      const byColor = new Map<string, Array<{ coords: number[]; width: number }>>();
+      const allCores: number[][] = [];
+      let maxCoreW = 2.4;
+      let avgAlphaSum = 0;
+      let visibleCount = 0;
+
+      for (let bi = 0; bi < engine.lightningBolts.length; bi++) {
+        const bolt = engine.lightningBolts[bi];
+        const pts = bolt.points;
+        if (pts.length < 2) continue;
+        let inView = false;
+        for (let i = 0; i < pts.length; i++) {
+          const pt = pts[i];
+          if (pt.x >= minX && pt.x <= maxX && pt.y >= minY && pt.y <= maxY) {
+            inView = true;
+            break;
+          }
+        }
+        if (!inView) continue;
+
+        const coords: number[] = [pts[0].x, pts[0].y];
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1];
+          const curr = pts[i];
+          const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + t90) * 11;
+          const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + t90) * 11;
+          coords.push(mx, my, curr.x, curr.y);
+        }
+        const bucket = byColor.get(bolt.color);
+        if (bucket) bucket.push({ coords, width: bolt.width });
+        else byColor.set(bolt.color, [{ coords, width: bolt.width }]);
+        allCores.push(coords);
+        if (bolt.width > maxCoreW) maxCoreW = bolt.width;
+        avgAlphaSum += Math.max(0.25, bolt.life / bolt.maxLife);
+        visibleCount += 1;
+      }
+
+      if (visibleCount === 0) return;
+      const batchAlpha = Math.min(1, avgAlphaSum / visibleCount);
+
+      ctx.save();
+      ctx.lineCap = 'butt';
+      ctx.lineJoin = 'bevel';
+      for (const [color, list] of byColor) {
+        let maxW = 3;
+        ctx.beginPath();
+        for (let j = 0; j < list.length; j++) {
+          const { coords, width } = list[j];
+          if (width > maxW) maxW = width;
+          ctx.moveTo(coords[0], coords[1]);
+          for (let k = 2; k < coords.length; k += 2) ctx.lineTo(coords[k], coords[k + 1]);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = maxW * 2.2;
+        ctx.globalAlpha = batchAlpha * 0.44;
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      for (let j = 0; j < allCores.length; j++) {
+        const coords = allCores[j];
+        ctx.moveTo(coords[0], coords[1]);
+        for (let k = 2; k < coords.length; k += 2) ctx.lineTo(coords[k], coords[k + 1]);
+      }
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = Math.min(3.6, maxCoreW * 0.92);
+      ctx.globalAlpha = batchAlpha;
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // ===== 路线 B：AAA 分形闪电链（4 段分形锯齿 + 分支小电叉 + 3 层 Additive 辉光 + 命中节点星爆！） =====
+    const stepTick = Math.floor(engine.elapsedSec * 20);
+    const byColor = new Map<string, Array<{ coords: number[]; forks: number[][]; width: number; alpha: number }>>();
+    const allCores: Array<{ coords: number[]; width: number; alpha: number }> = [];
+    const impactNodes: Array<{ x: number; y: number; color: string; r: number; alpha: number }> = [];
 
     for (let bi = 0; bi < engine.lightningBolts.length; bi++) {
       const bolt = engine.lightningBolts[bi];
       const pts = bolt.points;
       if (pts.length < 2) continue;
-      // 粗筛视口：只要起止点或中点落在视口内就绘制
+
       let inView = false;
       for (let i = 0; i < pts.length; i++) {
         const pt = pts[i];
@@ -3327,61 +3404,170 @@ export class RigRenderer {
       }
       if (!inView) continue;
 
+      const lifeRatio = Math.max(0, bolt.life / bolt.maxLife);
+      // 末段高频微闪烁（像真高压放电衰减！）
+      const flicker = lifeRatio > 0.35 ? 1 : (stepTick + bi) % 2 === 0 ? 0.95 : 0.42;
+      const alpha = Math.max(0.18, Math.pow(lifeRatio, 0.72) * flicker);
+
       const coords: number[] = [pts[0].x, pts[0].y];
+      const forks: number[][] = [];
+
       for (let i = 1; i < pts.length; i++) {
-        const prev = pts[i - 1];
-        const curr = pts[i];
-        const mx = (prev.x + curr.x) * 0.5 + Math.sin(i * 19 + t90) * 11;
-        const my = (prev.y + curr.y) * 0.5 + Math.cos(i * 23 + t90) * 11;
-        coords.push(mx, my, curr.x, curr.y);
+        const a = pts[i - 1];
+        const b = pts[i];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = -dy / len;
+        const ny = dx / len;
+        const jitterAmp = Math.min(24, Math.max(9, len * 0.16));
+
+        // 4 段分形锯齿中点位移（A -> P1 -> P2 -> P3 -> B）
+        const segs = len > 95 ? 4 : 3;
+        for (let s = 1; s < segs; s++) {
+          const u = s / segs;
+          const hashSeed = (stepTick * 17 + bi * 31 + i * 53 + s * 19) * 12.9898;
+          const r1 = Math.sin(hashSeed) * 43758.5453;
+          const n = (r1 - Math.floor(r1) - 0.5) * 2;
+          const env = Math.sin(u * Math.PI);
+          const px = a.x + dx * u + nx * n * jitterAmp * env;
+          const py = a.y + dy * u + ny * n * jitterAmp * env;
+          coords.push(px, py);
+
+          // 在主链中段生成 1 条锋利分支“死胡同小电叉”（PoE Arc / Hades Zeus 招牌质感！）
+          if (s === Math.floor(segs * 0.5) && len > 65) {
+            const side = n >= 0 ? 1 : -1;
+            const forkLen = Math.min(36, len * 0.28);
+            const f1x = px + (dx / len) * (forkLen * 0.45) + nx * side * (forkLen * 0.52);
+            const f1y = py + (dy / len) * (forkLen * 0.45) + ny * side * (forkLen * 0.52);
+            const f2x = f1x + (dx / len) * (forkLen * 0.48) + nx * side * (forkLen * 0.25);
+            const f2y = f1y + (dy / len) * (forkLen * 0.48) + ny * side * (forkLen * 0.25);
+            forks.push([px, py, f1x, f1y, f2x, f2y]);
+          }
+        }
+        coords.push(b.x, b.y);
       }
+
+      // 收集命中节点爆闪（起点 + 每个弹跳命中点）
+      for (let i = 0; i < pts.length; i++) {
+        const isFirst = i === 0;
+        impactNodes.push({
+          x: pts[i].x,
+          y: pts[i].y,
+          color: bolt.color,
+          r: (isFirst ? 10 : 15) * (0.65 + lifeRatio * 0.5),
+          alpha,
+        });
+      }
+
       const bucket = byColor.get(bolt.color);
-      if (bucket) bucket.push({ coords, width: bolt.width });
-      else byColor.set(bolt.color, [{ coords, width: bolt.width }]);
-      allCores.push(coords);
-      if (bolt.width > maxCoreW) maxCoreW = bolt.width;
-      avgAlphaSum += Math.max(0.25, bolt.life / bolt.maxLife);
-      visibleCount += 1;
+      if (bucket) bucket.push({ coords, forks, width: bolt.width, alpha });
+      else byColor.set(bolt.color, [{ coords, forks, width: bolt.width, alpha }]);
+      allCores.push({ coords, width: bolt.width, alpha });
     }
 
-    if (visibleCount === 0) return;
-    const batchAlpha = Math.min(1, avgAlphaSum / visibleCount);
+    if (allCores.length === 0) return;
 
     ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
     ctx.lineCap = 'butt';
-    ctx.lineJoin = 'bevel';
+    ctx.lineJoin = 'miter';
 
-    // 1. 按颜色合并绘制所有外层霓虹电光（通常仅 1~2 次 stroke）
+    // 1. 按颜色合批绘制 3 层电离外辉 + 主电弧 + 分支细电叉
     for (const [color, list] of byColor) {
-      let maxW = 3;
+      let maxW = 3.2;
+      let sumA = 0;
       ctx.beginPath();
       for (let j = 0; j < list.length; j++) {
-        const { coords, width } = list[j];
-        if (width > maxW) maxW = width;
-        ctx.moveTo(coords[0], coords[1]);
-        for (let k = 2; k < coords.length; k += 2) {
-          ctx.lineTo(coords[k], coords[k + 1]);
+        const item = list[j];
+        if (item.width > maxW) maxW = item.width;
+        sumA += item.alpha;
+        const c = item.coords;
+        ctx.moveTo(c[0], c[1]);
+        for (let k = 2; k < c.length; k += 2) ctx.lineTo(c[k], c[k + 1]);
+      }
+      const avgA = sumA / list.length;
+
+      // 层 1：宽电离外辉
+      ctx.strokeStyle = color;
+      ctx.lineWidth = maxW * 3.1;
+      ctx.globalAlpha = avgA * 0.26;
+      ctx.stroke();
+
+      // 层 2：高饱和中层霓虹电弧
+      ctx.lineWidth = maxW * 1.38;
+      ctx.globalAlpha = avgA * 0.86;
+      ctx.stroke();
+
+      // 分支小电叉（单次合批描边，零性能压力！）
+      let hasFork = false;
+      ctx.beginPath();
+      for (let j = 0; j < list.length; j++) {
+        const fList = list[j].forks;
+        for (let fi = 0; fi < fList.length; fi++) {
+          const f = fList[fi];
+          ctx.moveTo(f[0], f[1]);
+          ctx.lineTo(f[2], f[3]);
+          ctx.lineTo(f[4], f[5]);
+          hasFork = true;
         }
       }
-      ctx.strokeStyle = color;
-      ctx.lineWidth = maxW * 2.2;
-      ctx.globalAlpha = batchAlpha * 0.44;
-      ctx.stroke();
-    }
-
-    // 2. 合并绘制全部锋利白芯（仅 1 次 stroke！）
-    ctx.beginPath();
-    for (let j = 0; j < allCores.length; j++) {
-      const coords = allCores[j];
-      ctx.moveTo(coords[0], coords[1]);
-      for (let k = 2; k < coords.length; k += 2) {
-        ctx.lineTo(coords[k], coords[k + 1]);
+      if (hasFork) {
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(1.8, maxW * 0.65);
+        ctx.globalAlpha = avgA * 0.85;
+        ctx.stroke();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        ctx.globalAlpha = avgA * 0.92;
+        ctx.stroke();
       }
     }
+
+    // 2. 层 3：所有主干极锐利纯白白炽电芯（单次合批描边！）
+    let maxCoreW = 2.6;
+    let coreAlphaSum = 0;
+    ctx.beginPath();
+    for (let j = 0; j < allCores.length; j++) {
+      const item = allCores[j];
+      if (item.width > maxCoreW) maxCoreW = item.width;
+      coreAlphaSum += item.alpha;
+      const c = item.coords;
+      ctx.moveTo(c[0], c[1]);
+      for (let k = 2; k < c.length; k += 2) ctx.lineTo(c[k], c[k + 1]);
+    }
+    const avgCoreA = coreAlphaSum / allCores.length;
     ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = Math.min(3.6, maxCoreW * 0.92);
-    ctx.globalAlpha = batchAlpha;
+    ctx.lineWidth = Math.min(3.4, maxCoreW * 0.68);
+    ctx.globalAlpha = Math.min(1, avgCoreA * 1.05);
     ctx.stroke();
+
+    // 3. 命中节点高压电浆星爆（零 shadowBlur，用预烘焙光球 + 4 芒交叉星闪！）
+    for (let ni = 0; ni < impactNodes.length; ni++) {
+      const nd = impactNodes[ni];
+      const orb = this.getLaserOrbSprite(nd.color, '#ffffff');
+      if (orb) {
+        ctx.globalAlpha = nd.alpha * 0.85;
+        ctx.drawImage(orb, nd.x - nd.r, nd.y - nd.r, nd.r * 2, nd.r * 2);
+      }
+      // 锐利电击十字星芒
+      const sr = nd.r * 0.95;
+      const ir = sr * 0.22;
+      ctx.fillStyle = '#ffffff';
+      ctx.globalAlpha = nd.alpha;
+      ctx.beginPath();
+      ctx.moveTo(nd.x, nd.y - sr);
+      ctx.lineTo(nd.x + ir, nd.y - ir);
+      ctx.lineTo(nd.x + sr, nd.y);
+      ctx.lineTo(nd.x + ir, nd.y + ir);
+      ctx.lineTo(nd.x, nd.y + sr);
+      ctx.lineTo(nd.x - ir, nd.y + ir);
+      ctx.lineTo(nd.x - sr, nd.y);
+      ctx.lineTo(nd.x - ir, nd.y - ir);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     ctx.restore();
   }
 

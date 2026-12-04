@@ -2879,7 +2879,7 @@ export class GameEngine {
         w.aimAngle = w.attackTargetAngle;
 
         if (def.style === 'ranged') {
-          this.fireRangedWeapon(w, def, effectiveTierDmgMult, i);
+          this.fireRangedWeapon(w, def, effectiveTierDmgMult, i, target);
         } else {
           // 启动 3 阶段近战挥砍/突刺状态机
           w.animState = 'anticipation';
@@ -3265,7 +3265,52 @@ export class GameEngine {
     def: (typeof WEAPONS)[string],
     tierDmgMult: number,
     slotIdx = 0,
+    lockedTarget: EnemyEntity | null = null,
   ): void {
+    // 磁暴电弧圈：中远程瞬发高压分支闪电链（直接从顶部电浆球发射至主目标并疯狂弹跳！）
+    if (def.id === 'arc_coil') {
+      const target = lockedTarget ?? this.findNearestEnemy(w.mountX, w.mountY, def.range * 1.2);
+      if (!target) return;
+      w.shotsFired += 1;
+      w.muzzleFlashTimer = 0.11;
+      w.recoilVel = -165;
+      this.playerAttackPhase = 'strike';
+      this.playerAttackAnim = Math.max(this.playerAttackAnim, 0.12);
+      this.playerAttackAngle = w.attackTargetAngle;
+      this.onSound?.('shoot');
+      this.triggerDirectionalKick(w.attackTargetAngle, w.tier >= 4 ? 2.1 : 1.3);
+
+      const mastery = this.getWeaponMasteryBonuses(def.id);
+      const oc = this.getWeaponOverclockBonuses(w);
+      const rawDmg =
+        this.getWeaponEffectiveBaseDamage(def) * tierDmgMult * mastery.dmgMult * this.getEffectiveTotalDamageMult();
+      const critChance = def.critChance + mastery.critBonus + oc.critBonus + this.getEffectiveCritBonus();
+      const isCrit = this.rng() < critChance;
+      const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1));
+
+      const tipDist = def.visualLength + 6;
+      const tipPos: Vec2 = {
+        x: w.mountX + Math.cos(w.attackTargetAngle) * tipDist,
+        y: w.mountY + Math.sin(w.attackTargetAngle) * tipDist,
+      };
+
+      this.damageEnemy(target, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid, true, 'thunder');
+      const bounces = w.tier >= 4 ? 6 : w.tier >= 3 ? 4 : (def.chainTargets ?? 2);
+      const boltWidth = w.tier >= 4 ? 4.8 : w.tier >= 3 ? 4.2 : 3.5;
+      this.triggerChainLightning(
+        target,
+        Math.round(dmg * (w.tier >= 4 ? 0.78 : 0.7)),
+        bounces,
+        w.uid,
+        def.color,
+        boltWidth,
+        tipPos,
+        w.tier >= 3,
+        w.tier >= 4,
+      );
+      return;
+    }
+
     w.shotsFired += 1;
     const gunLv = this.getSynergyLevel('gun');
     const salvoMult = gunLv >= 6 && w.shotsFired % 4 === 0 ? 2 : 1;
@@ -4843,7 +4888,7 @@ export class GameEngine {
     }
   }
 
-  /** 连锁闪电弹跳（支持雷霆羁绊与磁暴电弧圈） */
+  /** 连锁闪电弹跳（支持雷霆羁绊与远程磁暴电弧圈，含武器起点连线、节点电爆与 T4 双轨金蓝电弧） */
   private triggerChainLightning(
     origin: EnemyEntity,
     chainDamage: number,
@@ -4851,14 +4896,25 @@ export class GameEngine {
     source: number | 'skill' | undefined,
     color: string,
     width = 2.6,
+    emitterTip?: Vec2,
+    emitNodeRings = false,
+    twinGoldArc = false,
   ): void {
     const visited = new Set<number>([origin.id]);
     let curr: EnemyEntity = origin;
-    const boltPts: Vec2[] = [{ x: curr.x, y: curr.y }];
+    const boltPts: Vec2[] = emitterTip ? [emitterTip, { x: curr.x, y: curr.y }] : [{ x: curr.x, y: curr.y }];
 
+    if (emitterTip) {
+      this.spawnBurstParticles(origin.x, origin.y, '#7dd3fc', emitNodeRings ? 5 : 3);
+      if (emitNodeRings) {
+        this.emitRing(origin.x, origin.y, twinGoldArc ? '#fde047' : '#38bdf8', twinGoldArc ? 52 : 38);
+      }
+    }
+
+    const jumpRange = emitterTip ? 235 : 185;
     for (let b = 0; b < maxBounces; b++) {
       let next: EnemyEntity | null = null;
-      let bestDist = 175;
+      let bestDist = jumpRange;
       for (const cand of this.enemies) {
         if (cand.hp <= 0 || visited.has(cand.id)) continue;
         const d = Math.hypot(cand.x - curr.x, cand.y - curr.y);
@@ -4870,19 +4926,37 @@ export class GameEngine {
       if (!next) break;
       visited.add(next.id);
       boltPts.push({ x: next.x, y: next.y });
-      this.damageEnemy(next, chainDamage, false, curr.x, curr.y, 70, source, false);
+      this.damageEnemy(next, chainDamage, false, curr.x, curr.y, 70, source, false, emitterTip ? 'thunder' : undefined);
+      if (emitterTip) {
+        this.spawnBurstParticles(next.x, next.y, twinGoldArc ? '#fde047' : '#7dd3fc', 3);
+        if (emitNodeRings && b < 3) {
+          this.emitRing(next.x, next.y, '#38bdf8', 32);
+        }
+      }
       curr = next;
     }
 
-    if (boltPts.length >= 2 && this.frameVfxBolts < 6) {
+    if (boltPts.length >= 2 && this.frameVfxBolts < 8) {
       this.frameVfxBolts += 1;
+      const lifeSec = emitterTip ? 0.24 : 0.2;
       this.pushLightningBolt({
         points: boltPts,
         color,
-        life: 0.2,
-        maxLife: 0.2,
+        life: lifeSec,
+        maxLife: lifeSec,
         width,
       });
+      // T4 神阶双轨金蓝雷电天网：追加一条相位交错的炽金副电弧
+      if (twinGoldArc && this.frameVfxBolts < 8) {
+        this.frameVfxBolts += 1;
+        this.pushLightningBolt({
+          points: boltPts,
+          color: '#fde047',
+          life: 0.2,
+          maxLife: 0.2,
+          width: Math.max(2.6, width * 0.68),
+        });
+      }
     }
   }
 
