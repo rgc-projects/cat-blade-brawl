@@ -390,6 +390,10 @@ export interface EnemyEntity {
   lastHitWeaponDefId?: string;
   /** 单体属性共鸣内置冷却（ICD，0.55s 防高频多弹道无限连环淬裂/电浆爆） */
   elementReactionCd?: number;
+  /** 最近一次受击方向角、元素与暴击标记（驱动 0.09s 受击方向星闪与元素受击描边，零额外实体开销） */
+  lastHitAngle?: number;
+  lastHitElement?: ElementType;
+  lastHitCrit?: boolean;
 }
 
 export interface RotatingLaserEntity {
@@ -460,7 +464,17 @@ export interface ShockwaveRingEntity {
   accentColor: string;
   life: number;
   maxLife: number;
-  kind: 'ring' | 'plasma' | 'emp_blast' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'crimson_moon';
+  kind:
+    | 'ring'
+    | 'plasma'
+    | 'emp_blast'
+    | 'react_overload'
+    | 'react_quench'
+    | 'react_maglock'
+    | 'frost_star'
+    | 'flame_vortex'
+    | 'arcane_hex'
+    | 'crimson_moon';
   rotation: number;
 }
 

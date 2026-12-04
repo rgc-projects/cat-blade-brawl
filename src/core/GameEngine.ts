@@ -4898,6 +4898,9 @@ export class GameEngine {
     enemy.hp = nextHp;
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
+    enemy.lastHitAngle = Math.atan2(enemy.y - fromY, enemy.x - fromX);
+    enemy.lastHitElement = element;
+    enemy.lastHitCrit = crit;
 
     // 轻量 3 属性刃相共鸣（灼烧/冰缓/磁暴 -> 电浆爆/淬裂/磁锁）
     if (element && allowThunderProc && enemy.hp > 0) {
@@ -4943,7 +4946,16 @@ export class GameEngine {
       isNumericDamage: true,
     });
 
-    this.spawnBurstParticles(enemy.x, enemy.y, crit ? '#fde047' : '#67e8f9', crit ? 5 : 3);
+    const hitSparkCol = crit
+      ? '#fde047'
+      : element === 'fire'
+        ? '#fb923c'
+        : element === 'ice'
+          ? '#67e8f9'
+          : element === 'thunder'
+            ? '#fef08a'
+            : '#e0f2fe';
+    this.spawnBurstParticles(enemy.x, enemy.y, hitSparkCol, crit ? 5 : 3);
     if (crit) {
       // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧；且严禁技能自身暴击自刷冷却（仅武器暴击在非阻塞期减 0.025s CD）
       if (source !== 'skill' && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
@@ -5038,10 +5050,10 @@ export class GameEngine {
           maxRadius: 118,
           color: '#fb923c',
           accentColor: '#fde047',
-          kind: 'plasma',
-          life: 0.3,
-          maxLife: 0.3,
-          rotation: 0,
+          kind: 'react_overload',
+          life: 0.32,
+          maxLife: 0.32,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.spawnBurstParticles(enemy.x, enemy.y, '#fb923c', 8);
         this.pushFloatingText({
@@ -5084,13 +5096,13 @@ export class GameEngine {
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 76,
+          maxRadius: 82,
           color: '#f43f5e',
           accentColor: '#67e8f9',
-          kind: 'flame_vortex',
-          life: 0.28,
-          maxLife: 0.28,
-          rotation: 0,
+          kind: 'react_quench',
+          life: 0.3,
+          maxLife: 0.3,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.spawnBurstParticles(enemy.x, enemy.y, '#67e8f9', 6);
         this.pushFloatingText({
@@ -5150,13 +5162,13 @@ export class GameEngine {
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 95,
+          maxRadius: 96,
           color: '#67e8f9',
           accentColor: '#fde047',
-          kind: 'frost_star',
-          life: 0.32,
-          maxLife: 0.32,
-          rotation: 0,
+          kind: 'react_maglock',
+          life: 0.34,
+          maxLife: 0.34,
+          rotation: this.rng() * Math.PI * 2,
         });
         this.pushFloatingText({
           x: enemy.x,

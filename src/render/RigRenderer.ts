@@ -118,6 +118,12 @@ export class RigRenderer {
   private shotgunPelletSprite: HTMLCanvasElement | null = null;
   private empBlastCoreSprite: HTMLCanvasElement | null = null;
   private empBlastRingSprite: HTMLCanvasElement | null = null;
+  /** 预烘焙三大元素共鸣专属 256×256 丝滑无刺贴图（火+雷电浆爆 / 火+冰淬裂晶爆 / 冰+雷磁锁六角力场） */
+  private reactOverloadSprite: HTMLCanvasElement | null = null;
+  private reactQuenchSprite: HTMLCanvasElement | null = null;
+  private reactMaglockSprite: HTMLCanvasElement | null = null;
+  /** 预烘焙 96×96 怪物元素附着边缘柔晕贴图（火/冰/雷/碎甲，1 次 drawImage 零卡顿） */
+  private statusGlowSprites = new Map<string, HTMLCanvasElement>();
   private classicFlameVortexSprite: HTMLCanvasElement | null = null;
   private classicShotgunPelletSprite: HTMLCanvasElement | null = null;
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
@@ -377,6 +383,202 @@ export class RigRenderer {
       rctx.arc(0, 0, 78, 0, Math.PI * 2);
       rctx.stroke();
       this.empBlastRingSprite = er;
+    }
+
+    // 2B-1. 256×256 三大元素共鸣专属贴图（电浆爆 / 淬裂 / 磁锁 —— 丝滑无刺、1~2 次 drawImage 极速出图）
+    const ro = document.createElement('canvas');
+    ro.width = 256;
+    ro.height = 256;
+    const roctx = ro.getContext('2d');
+    if (roctx) {
+      roctx.translate(128, 128);
+      // ⚡ 电浆爆（火 + 雷）：炽橙金热能超载穹顶 + 双层热浪环 + 3 道顺滑炽焰电弧流
+      const grad = roctx.createRadialGradient(0, 0, 6, 0, 0, 118);
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      grad.addColorStop(0.24, 'rgba(254, 240, 138, 0.88)');
+      grad.addColorStop(0.5, 'rgba(249, 115, 22, 0.56)');
+      grad.addColorStop(0.76, 'rgba(225, 29, 72, 0.22)');
+      grad.addColorStop(1, 'rgba(249, 115, 22, 0)');
+      roctx.fillStyle = grad;
+      roctx.beginPath();
+      roctx.arc(0, 0, 118, 0, Math.PI * 2);
+      roctx.fill();
+
+      roctx.strokeStyle = 'rgba(251, 146, 60, 0.94)';
+      roctx.lineWidth = 6;
+      roctx.beginPath();
+      roctx.arc(0, 0, 104, 0, Math.PI * 2);
+      roctx.stroke();
+      roctx.strokeStyle = 'rgba(254, 240, 138, 0.95)';
+      roctx.lineWidth = 2.2;
+      roctx.beginPath();
+      roctx.arc(0, 0, 104, 0, Math.PI * 2);
+      roctx.stroke();
+
+      const steps = 18;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        const span = 1.35;
+        roctx.fillStyle = k === 0 ? 'rgba(255, 255, 255, 0.9)' : 'rgba(253, 224, 71, 0.85)';
+        roctx.beginPath();
+        for (let i = 0; i <= steps; i++) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          if (i === 0) roctx.moveTo(Math.cos(a) * 95, Math.sin(a) * 95);
+          else roctx.lineTo(Math.cos(a) * 95, Math.sin(a) * 95);
+        }
+        for (let i = steps; i >= 0; i--) {
+          const u = i / steps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.78);
+          const rr = 95 - 12 * taper;
+          roctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        roctx.closePath();
+        roctx.fill();
+      }
+      this.reactOverloadSprite = ro;
+    }
+
+    const rq = document.createElement('canvas');
+    rq.width = 256;
+    rq.height = 256;
+    const rqctx = rq.getContext('2d');
+    if (rqctx) {
+      rqctx.translate(128, 128);
+      // 🔥 淬裂（火 + 冰）：冰蓝与绯红双色热震裂晶绽放（6 枚切面冰火晶瓣 + 蒸汽白闪核 + 双色交织环）
+      const steam = rqctx.createRadialGradient(0, 0, 4, 0, 0, 104);
+      steam.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      steam.addColorStop(0.32, 'rgba(165, 243, 252, 0.62)');
+      steam.addColorStop(0.62, 'rgba(244, 63, 94, 0.34)');
+      steam.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      rqctx.fillStyle = steam;
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rqctx.fill();
+
+      // 半冰半火对冲外环
+      rqctx.lineWidth = 4.5;
+      rqctx.strokeStyle = 'rgba(103, 232, 249, 0.92)';
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 96, -Math.PI * 0.45, Math.PI * 0.45);
+      rqctx.stroke();
+      rqctx.strokeStyle = 'rgba(251, 113, 133, 0.92)';
+      rqctx.beginPath();
+      rqctx.arc(0, 0, 96, Math.PI * 0.55, Math.PI * 1.45);
+      rqctx.stroke();
+
+      // 6 枚切面冰火淬裂晶瓣（交替冰青/绯红，带纯白高光脊）
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        rqctx.save();
+        rqctx.rotate(a);
+        rqctx.fillStyle = k % 2 === 0 ? 'rgba(103, 232, 249, 0.9)' : 'rgba(251, 113, 133, 0.9)';
+        rqctx.beginPath();
+        rqctx.moveTo(26, 0);
+        rqctx.lineTo(66, -12);
+        rqctx.lineTo(106, 0);
+        rqctx.lineTo(66, 12);
+        rqctx.closePath();
+        rqctx.fill();
+
+        rqctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+        rqctx.beginPath();
+        rqctx.moveTo(34, 0);
+        rqctx.lineTo(66, -4.5);
+        rqctx.lineTo(96, 0);
+        rqctx.lineTo(66, 4.5);
+        rqctx.closePath();
+        rqctx.fill();
+        rqctx.restore();
+      }
+      this.reactQuenchSprite = rq;
+    }
+
+    const rm = document.createElement('canvas');
+    rm.width = 256;
+    rm.height = 256;
+    const rmctx = rm.getContext('2d');
+    if (rmctx) {
+      rmctx.translate(128, 128);
+      // ❄️ 磁锁（冰 + 雷）：极光青 + 电金六边形赛博电磁寒霜锁阵（6 顶点辉晶 + 双同心定身环）
+      const field = rmctx.createRadialGradient(0, 0, 12, 0, 0, 114);
+      field.addColorStop(0, 'rgba(224, 242, 254, 0.48)');
+      field.addColorStop(0.55, 'rgba(56, 189, 248, 0.34)');
+      field.addColorStop(0.85, 'rgba(192, 132, 252, 0.22)');
+      field.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      rmctx.fillStyle = field;
+      rmctx.beginPath();
+      rmctx.arc(0, 0, 114, 0, Math.PI * 2);
+      rmctx.fill();
+
+      // 外层青白六边形锁框 + 内层金色反向六边形
+      for (let layer = 0; layer < 2; layer++) {
+        const rad = layer === 0 ? 102 : 76;
+        const rot = layer === 0 ? 0 : Math.PI / 6;
+        rmctx.strokeStyle = layer === 0 ? 'rgba(103, 232, 249, 0.95)' : 'rgba(253, 224, 71, 0.85)';
+        rmctx.lineWidth = layer === 0 ? 4.2 : 2.6;
+        rmctx.beginPath();
+        for (let k = 0; k < 6; k++) {
+          const a = (k / 6) * Math.PI * 2 + rot;
+          const x = Math.cos(a) * rad;
+          const y = Math.sin(a) * rad;
+          if (k === 0) rmctx.moveTo(x, y);
+          else rmctx.lineTo(x, y);
+        }
+        rmctx.closePath();
+        rmctx.stroke();
+      }
+
+      // 6 枚六边形顶点纯白锁扣菱晶
+      rmctx.fillStyle = '#ffffff';
+      for (let k = 0; k < 6; k++) {
+        const a = (k / 6) * Math.PI * 2;
+        const vx = Math.cos(a) * 102;
+        const vy = Math.sin(a) * 102;
+        rmctx.beginPath();
+        rmctx.moveTo(vx, vy - 8);
+        rmctx.lineTo(vx + 6, vy);
+        rmctx.lineTo(vx, vy + 8);
+        rmctx.lineTo(vx - 6, vy);
+        rmctx.closePath();
+        rmctx.fill();
+      }
+
+      // 圆润内电离稳态环
+      rmctx.strokeStyle = 'rgba(255, 255, 255, 0.88)';
+      rmctx.lineWidth = 2.0;
+      rmctx.beginPath();
+      rmctx.arc(0, 0, 90, 0, Math.PI * 2);
+      rmctx.stroke();
+      this.reactMaglockSprite = rm;
+    }
+
+    // 2B-2. 预烘焙 96×96 怪物元素附着边缘柔晕贴图（中心半透镂空保剪影清晰，外缘泛色）
+    this.statusGlowSprites.clear();
+    const statusSpecs: Array<[string, string, string]> = [
+      ['fire', 'rgba(251, 146, 60, 0.52)', 'rgba(239, 68, 68, 0.18)'],
+      ['ice', 'rgba(103, 232, 249, 0.5)', 'rgba(56, 189, 248, 0.16)'],
+      ['thunder', 'rgba(253, 224, 71, 0.48)', 'rgba(56, 189, 248, 0.18)'],
+      ['shatter', 'rgba(192, 132, 252, 0.52)', 'rgba(168, 85, 247, 0.18)'],
+    ];
+    for (const [key, midCol, outerCol] of statusSpecs) {
+      const sc = document.createElement('canvas');
+      sc.width = 96;
+      sc.height = 96;
+      const gctx = sc.getContext('2d');
+      if (gctx) {
+        const g = gctx.createRadialGradient(48, 48, 16, 48, 48, 46);
+        g.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        g.addColorStop(0.55, midCol);
+        g.addColorStop(0.8, outerCol);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        gctx.fillStyle = g;
+        gctx.beginPath();
+        gctx.arc(48, 48, 46, 0, Math.PI * 2);
+        gctx.fill();
+        this.statusGlowSprites.set(key, sc);
+      }
     }
 
     // 2B. 现网原版（main 分支）128×128 烈焰漩涡 + 36×16 炽焰霰弹贴图（供 VisualProfile 热切换 100% 真实对比）
@@ -2015,6 +2217,36 @@ export class RigRenderer {
     ctx.ellipse(0, r * 0.95, r * 0.9, r * 0.34, 0, 0, Math.PI * 2);
     ctx.fill();
 
+    const isClassicVfx = getVisualProfile().vfxPack === 'classic_v1';
+    const isBurning = Boolean(e.burnTimer && e.burnTimer > 0);
+    const isShocked = Boolean(e.shockTimer && e.shockTimer > 0);
+    const isStunned = Boolean(e.stunTimer && e.stunTimer > 0);
+    const isShattered = Boolean(e.shatterTimer && e.shatterTimer > 0);
+
+    // 路线 B：元素附着镂空外缘柔晕（先于主体绘制，保剪影 100% 清晰且零卡顿，仅 1 次 drawImage）
+    if (!isClassicVfx && (isBurning || isSlowed || isShocked || isShattered)) {
+      const auraKey = isShattered ? 'shatter' : isBurning ? 'fire' : isSlowed ? 'ice' : 'thunder';
+      const glowSprite = this.statusGlowSprites.get(auraKey);
+      if (glowSprite) {
+        const gs = r * (2.65 + Math.sin(t * 9 + e.id) * 0.14);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = 0.78;
+        ctx.drawImage(glowSprite, -gs * 0.5, -gs * 0.5, gs, gs);
+        ctx.restore();
+      }
+      // 冰缓专属：脚下淡蓝寒霜冰环
+      if (isSlowed) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(103, 232, 249, 0.72)';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0, r * 0.92, r * 1.15, r * 0.42, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // 受击弹性压扁（Hit-Squash）
     const sx = 1 + e.hitSquash * 0.28;
     const sy = 1 - e.hitSquash * 0.22;
@@ -2025,6 +2257,157 @@ export class RigRenderer {
     this.drawEnemyModel(ctx, e, r, bodyCol, t);
 
     ctx.restore();
+
+    // 路线 B：怪物边缘状态特效 + 0.09s 受击方向弧光与暴击星闪（严格压在攻击预警红线与血条之下，绝不干扰读招！）
+    if (!isClassicVfx) {
+      // 1. 🔥 灼烧：边缘 3 朵轻盈跃动的暖橙水滴火苗（绝不遮脸）
+      if (isBurning) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let f = 0; f < 3; f++) {
+          const phase = (t * 3.8 + f * 0.37 + e.id * 0.29) % 1;
+          const fx = (f - 1) * r * 0.72 + Math.sin(t * 7 + f * 2) * 2.2;
+          const fy = r * 0.35 - phase * (r * 1.35);
+          const fs = (3.4 + (1 - phase) * 2.6) * (e.isBoss ? 1.35 : 1);
+          ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.92;
+          ctx.fillStyle = f === 1 ? '#fde047' : '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(fx, fy - fs * 1.4);
+          ctx.quadraticCurveTo(fx + fs * 0.85, fy, fx, fy + fs * 0.55);
+          ctx.quadraticCurveTo(fx - fs * 0.85, fy, fx, fy - fs * 1.4);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 2. ❄️ 冰缓：左右两侧切面寒晶冰括弧（剪影一眼可辨）
+      if (isSlowed) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(165, 243, 252, 0.72)';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.1;
+        for (const side of [-1, 1]) {
+          const cx = side * (r * 0.86);
+          ctx.beginPath();
+          ctx.moveTo(cx + side * 5.5, 0);
+          ctx.lineTo(cx, -r * 0.48);
+          ctx.lineTo(cx - side * 2.5, 0);
+          ctx.lineTo(cx, r * 0.48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 3. ⚡ 感电：丝滑倾斜闭合电离轨道环 + 2 颗环绕电荷辉点（无毛刺）
+      if (isShocked) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const tilt = 0.38;
+        ctx.strokeStyle = 'rgba(253, 224, 71, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, r * 1.16, r * 0.46, tilt, 0, Math.PI * 2);
+        ctx.stroke();
+        for (let k = 0; k < 2; k++) {
+          const oa = t * 8.5 + k * Math.PI + e.id;
+          const lx = Math.cos(oa) * r * 1.16;
+          const ly = Math.sin(oa) * r * 0.46;
+          const rx = lx * Math.cos(tilt) - ly * Math.sin(tilt);
+          const ry = lx * Math.sin(tilt) + ly * Math.cos(tilt);
+          ctx.fillStyle = k === 0 ? '#ffffff' : '#67e8f9';
+          ctx.beginPath();
+          ctx.arc(rx, ry, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 4. 💫 磁锁定身：旋转青金四角定身锁框（一眼确认敌人被完全控住）
+      if (isStunned) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.rotate(t * 2.2);
+        const box = r + 6.5;
+        const arm = Math.max(5, r * 0.34);
+        ctx.strokeStyle = '#67e8f9';
+        ctx.lineWidth = 2.2;
+        for (let c = 0; c < 4; c++) {
+          ctx.rotate(Math.PI * 0.5);
+          ctx.beginPath();
+          ctx.moveTo(box - arm, -box);
+          ctx.lineTo(box, -box);
+          ctx.lineTo(box, -box + arm);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      // 5. 💎 碎甲易伤 (+25%)：紫青菱形破甲环标
+      if (isShattered) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.85)';
+        ctx.lineWidth = 1.7;
+        const dR = r + 4.5 + Math.sin(t * 10 + e.id) * 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -dR);
+        ctx.lineTo(dR, 0);
+        ctx.lineTo(0, dR);
+        ctx.lineTo(-dR, 0);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 6. 💥 受击瞬间（0.09s）：元素着色受击方向弧光 + 暴击四芒星闪
+      if (isHit) {
+        const hitRatio = Math.min(1, e.flashTimer / 0.09);
+        const impactAng = (e.lastHitAngle ?? 0) + Math.PI;
+        const hitCol = e.lastHitCrit
+          ? '#fde047'
+          : e.lastHitElement === 'fire'
+            ? '#fb923c'
+            : e.lastHitElement === 'ice'
+              ? '#67e8f9'
+              : e.lastHitElement === 'thunder'
+                ? '#fef08a'
+                : '#ffffff';
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = hitCol;
+        ctx.lineWidth = (e.lastHitCrit ? 3.8 : 2.6) * hitRatio;
+        ctx.globalAlpha = hitRatio * 0.95;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 3 + (1 - hitRatio) * 5, impactAng - 0.85, impactAng + 0.85);
+        ctx.stroke();
+
+        // 暴击受击四芒高光星闪
+        if (e.lastHitCrit) {
+          const ix = Math.cos(impactAng) * r * 0.72;
+          const iy = Math.sin(impactAng) * r * 0.72;
+          const st = Math.min(18, r * 0.82) * (0.55 + hitRatio * 0.65);
+          ctx.translate(ix, iy);
+          ctx.rotate(impactAng + 0.4);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = hitRatio;
+          ctx.beginPath();
+          ctx.moveTo(0, -st);
+          ctx.lineTo(st * 0.2, -st * 0.2);
+          ctx.lineTo(st * 1.25, 0);
+          ctx.lineTo(st * 0.2, st * 0.2);
+          ctx.lineTo(0, st);
+          ctx.lineTo(-st * 0.2, st * 0.2);
+          ctx.lineTo(-st * 1.25, 0);
+          ctx.lineTo(-st * 0.2, -st * 0.2);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+    }
 
     // 虚空瞬影刺客闪现红线预警 + 落点十字靶标
     if (e.kind === 'assassin' && e.aiState === 'charge' && e.blinkTargetX !== undefined && e.blinkTargetY !== undefined) {
@@ -2194,20 +2577,55 @@ export class RigRenderer {
       }
     }
 
-    // 属性附着状态指示点（火/冰/雷/磁锁破甲）
-    const pips: string[] = [];
-    if (e.burnTimer && e.burnTimer > 0) pips.push('#fb923c');
-    if (e.slowTimer && e.slowTimer > 0) pips.push('#38bdf8');
-    if (e.shockTimer && e.shockTimer > 0) pips.push('#fde047');
-    if (e.shatterTimer && e.shatterTimer > 0) pips.push('#c084fc');
-    if (pips.length > 0) {
-      const py = -r - (e.isBoss ? 30 : 18);
-      const startX = -((pips.length - 1) * 7) / 2;
-      for (let idx = 0; idx < pips.length; idx++) {
-        ctx.fillStyle = pips[idx];
-        ctx.beginPath();
-        ctx.arc(startX + idx * 7, py, 2.8, 0, Math.PI * 2);
-        ctx.fill();
+    // 属性附着状态指示徽标（火/冰/雷/磁锁破甲 —— 路线 B 升级为高对比描边微图标，现网原版保留圆点）
+    const badges: Array<{ kind: 'fire' | 'ice' | 'thunder' | 'shatter'; color: string }> = [];
+    if (e.burnTimer && e.burnTimer > 0) badges.push({ kind: 'fire', color: '#fb923c' });
+    if (e.slowTimer && e.slowTimer > 0) badges.push({ kind: 'ice', color: '#38bdf8' });
+    if (e.shockTimer && e.shockTimer > 0) badges.push({ kind: 'thunder', color: '#fde047' });
+    if (e.shatterTimer && e.shatterTimer > 0) badges.push({ kind: 'shatter', color: '#c084fc' });
+    if (badges.length > 0) {
+      const py = -r - (e.isBoss ? 32 : 20);
+      const spacing = isClassicVfx ? 7 : 9;
+      const startX = -((badges.length - 1) * spacing) / 2;
+      for (let idx = 0; idx < badges.length; idx++) {
+        const bx = startX + idx * spacing;
+        const b = badges[idx];
+        if (isClassicVfx) {
+          ctx.fillStyle = b.color;
+          ctx.beginPath();
+          ctx.arc(bx, py, 2.8, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.fillStyle = b.color;
+          ctx.strokeStyle = '#090d1a';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          if (b.kind === 'fire') {
+            ctx.moveTo(bx, py - 4.2);
+            ctx.quadraticCurveTo(bx + 3.4, py + 0.5, bx, py + 3.4);
+            ctx.quadraticCurveTo(bx - 3.4, py + 0.5, bx, py - 4.2);
+          } else if (b.kind === 'ice') {
+            ctx.moveTo(bx, py - 4);
+            ctx.lineTo(bx + 3.4, py);
+            ctx.lineTo(bx, py + 4);
+            ctx.lineTo(bx - 3.4, py);
+          } else if (b.kind === 'thunder') {
+            ctx.moveTo(bx + 1.2, py - 4.2);
+            ctx.lineTo(bx - 2.6, py + 0.4);
+            ctx.lineTo(bx + 0.4, py + 0.4);
+            ctx.lineTo(bx - 1.2, py + 4.2);
+            ctx.lineTo(bx + 2.6, py - 0.4);
+            ctx.lineTo(bx - 0.4, py - 0.4);
+          } else {
+            ctx.moveTo(bx, py - 3.8);
+            ctx.lineTo(bx + 3.8, py);
+            ctx.lineTo(bx, py + 3.8);
+            ctx.lineTo(bx - 3.8, py);
+          }
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+        }
       }
     }
 
@@ -3191,7 +3609,7 @@ export class RigRenderer {
       ctx.translate(sw.x, sw.y);
       ctx.rotate(sw.rotation + p * (sw.kind === 'flame_vortex' ? 2.4 : sw.kind === 'arcane_hex' ? 1.1 : 0.4));
 
-      if (sw.kind === 'frost_star') {
+      if (sw.kind === 'frost_star' || (sw.kind === 'react_maglock' && isClassicVfx)) {
         // 6 瓣冰晶新星法阵
         ctx.globalAlpha = alpha * 0.22;
         ctx.fillStyle = sw.color;
@@ -3222,7 +3640,7 @@ export class RigRenderer {
           ctx.lineTo(bx + Math.cos(a - 0.6) * r * 0.22, by + Math.sin(a - 0.6) * r * 0.22);
           ctx.stroke();
         }
-      } else if (sw.kind === 'flame_vortex') {
+      } else if (sw.kind === 'flame_vortex' || (sw.kind === 'react_quench' && isClassicVfx)) {
         // 3 弧段高速旋转烈焰风暴（现网原版 3 圆头弧贴图 vs 路线 B 3 硬边弯刃贴图 + 炽白点火核心）
         ctx.globalAlpha = alpha * 0.92;
         const sprite = isClassicVfx ? this.classicFlameVortexSprite : this.flameVortexSprite;
@@ -3465,6 +3883,57 @@ export class RigRenderer {
           ctx.lineTo(-st * 0.2, -st * 0.2);
           ctx.closePath();
           ctx.fill();
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_overload' && !isClassicVfx && this.reactOverloadSprite) {
+        // 路线 B：⚡ 电浆爆（火 + 雷）专属预烘焙炽金超载核爆贴图（2 次 drawImage，丝滑无刺零卡顿）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.26;
+        ctx.save();
+        ctx.rotate(p * 0.9);
+        ctx.globalAlpha = Math.pow(alpha, 1.08) * 0.96;
+        ctx.drawImage(this.reactOverloadSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.72) {
+          const innerSize = r * 1.48;
+          ctx.save();
+          ctx.rotate(-sw.rotation - p * 1.5);
+          ctx.globalAlpha = (1 - p / 0.72) * 0.62;
+          ctx.drawImage(this.reactOverloadSprite, -innerSize * 0.5, -innerSize * 0.5, innerSize, innerSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_quench' && !isClassicVfx && this.reactQuenchSprite) {
+        // 路线 B：🔥 淬裂（火 + 冰）专属预烘焙冰火双色热震裂晶贴图（双向对转切面冰火绽放）
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.34;
+        ctx.save();
+        ctx.rotate(p * 1.25);
+        ctx.globalAlpha = Math.pow(alpha, 1.05) * 0.98;
+        ctx.drawImage(this.reactQuenchSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.65) {
+          const echoSize = r * 1.62;
+          ctx.save();
+          ctx.rotate(-p * 1.6 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.65) * 0.65;
+          ctx.drawImage(this.reactQuenchSprite, -echoSize * 0.5, -echoSize * 0.5, echoSize, echoSize);
+          ctx.restore();
+        }
+      } else if (sw.kind === 'react_maglock' && !isClassicVfx && this.reactMaglockSprite) {
+        // 路线 B：❄️ 磁锁（冰 + 雷）专属预烘焙青金六角赛博电磁定身力场
+        ctx.globalCompositeOperation = 'lighter';
+        const size = r * 2.24;
+        ctx.save();
+        ctx.rotate(p * 0.7);
+        ctx.globalAlpha = Math.pow(alpha, 1.06) * 0.96;
+        ctx.drawImage(this.reactMaglockSprite, -size * 0.5, -size * 0.5, size, size);
+        ctx.restore();
+        if (p < 0.75) {
+          const lockSize = r * (1.75 - p * 0.45);
+          ctx.save();
+          ctx.rotate(-p * 1.1 + Math.PI / 6);
+          ctx.globalAlpha = (1 - p / 0.75) * 0.58;
+          ctx.drawImage(this.reactMaglockSprite, -lockSize * 0.5, -lockSize * 0.5, lockSize, lockSize);
           ctx.restore();
         }
       } else if (sw.kind === 'emp_blast' && !isClassicVfx) {
@@ -5383,18 +5852,30 @@ export class RigRenderer {
         ctx.fill();
       } else {
         const rr = Math.max(4, pt.size * p);
-        ctx.strokeStyle = pt.color;
-        ctx.lineWidth = (isClassicVfx ? 3 : 3.4) * (1 - p * (isClassicVfx ? 0.6 : 0.55));
-        ctx.beginPath();
-        ctx.arc(pt.x, pt.y, rr, 0, Math.PI * 2);
-        ctx.stroke();
-        // 路线 B：双环内锐高光波纹（现网原版为单环）
-        if (!isClassicVfx && rr > 10) {
-          ctx.strokeStyle = '#ffffff';
-          ctx.lineWidth = 1.4 * (1 - p * 0.6);
+        if (isClassicVfx) {
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = 3 * (1 - p * 0.6);
           ctx.beginPath();
-          ctx.arc(pt.x, pt.y, rr * 0.78, 0, Math.PI * 2);
+          ctx.arc(pt.x, pt.y, rr, 0, Math.PI * 2);
           ctx.stroke();
+        } else {
+          // 路线 B：加法叠光双环能量涟漪（击杀爆裂与暴击环通透明亮）
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.strokeStyle = pt.color;
+          ctx.lineWidth = 3.8 * (1 - p * 0.58);
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, rr, 0, Math.PI * 2);
+          ctx.stroke();
+          if (rr > 10) {
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.5 * (1 - p * 0.62);
+            ctx.globalAlpha = Math.max(0, 1 - p) * 0.85;
+            ctx.beginPath();
+            ctx.arc(pt.x, pt.y, rr * 0.8, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.restore();
         }
       }
     }
