@@ -848,13 +848,13 @@ export class SoundEngine {
     this.bgmGain.gain.setTargetAtTime(bgmOut, now, 0.05);
   }
 
-  private duckBgm(depth = 0.42, holdSec = 0.35): void {
+  private duckBgm(depth = 0.78, holdSec = 0.35): void {
     if (!this.ctx || !this.bgmDuckGain) return;
     const now = this.ctx.currentTime;
     const g = this.bgmDuckGain.gain;
     g.cancelScheduledValues(now);
-    g.setTargetAtTime(Math.max(0.05, depth), now, 0.012);
-    g.setTargetAtTime(1.0, now + holdSec, 0.09);
+    g.setTargetAtTime(Math.max(0.55, depth), now, 0.045);
+    g.setTargetAtTime(1.0, now + holdSec, 0.16);
   }
 
   private isBgmAudible(): boolean {
@@ -3190,7 +3190,7 @@ export class SoundEngine {
   }
 
   public playBossWarning(): void {
-    this.duckBgm(0.28, 1.15);
+    this.duckBgm(0.68, 0.75);
     [220, 155.56, 220, 155.56].forEach((f, idx) => {
       const d = idx * 0.24;
       this.tone(f, f * 0.86, 0.21, 'sawtooth', 0.14, d, 1350);
@@ -3287,10 +3287,10 @@ export class SoundEngine {
         break;
 
       case 'ult':
-        this.duckBgm(0.35, 0.55);
-        this.tone(125, 32, 0.38, 'sine', 0.32);
-        this.noiseBurst(550, 3600, 0.14, 0.18, 'bandpass', 1.2, 0);
-        this.noiseBurst(2800, 340, 0.24, 0.16, 'lowpass', 0.9, 0.08);
+        // 主动技释放绝不压低 BGM，避免战斗音乐出现突兀中断感
+        this.tone(125, 32, 0.38, 'sine', 0.28);
+        this.noiseBurst(550, 3600, 0.14, 0.16, 'bandpass', 1.2, 0);
+        this.noiseBurst(2800, 340, 0.24, 0.14, 'lowpass', 0.9, 0.08);
         [293.66, 440, 587.33, 698.46, 880].forEach((f, idx) => {
           this.tone(f, f * 1.01, 0.26, idx % 2 === 0 ? 'triangle' : 'sine', 0.075, idx * 0.025);
         });
@@ -3308,7 +3308,7 @@ export class SoundEngine {
         break;
 
       case 'merge':
-        this.duckBgm(0.55, 0.38);
+        this.duckBgm(0.85, 0.28);
         this.noiseBurst(4200, 1800, 0.05, 0.1, 'bandpass', 2.8);
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
           this.tone(f, f * 1.015, 0.22, 'triangle', 0.11, idx * 0.055);
@@ -3317,7 +3317,7 @@ export class SoundEngine {
         break;
 
       case 'wave_clear':
-        this.duckBgm(0.5, 0.45);
+        this.duckBgm(0.85, 0.32);
         [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
           this.tone(f, f * 1.01, 0.28, 'triangle', 0.1, idx * 0.06);
         });
