@@ -748,34 +748,48 @@ describe('V1.2 Depth Overhaul: Boss Phase-2, New Tactical Enemies, T3/T4 Evoluti
     expect(engine.shockwaves.length).toBeGreaterThanOrEqual(1);
   });
 
-  it('triggers Overload (fire+thunder), Melt (fire+ice), and Superconduct (ice+thunder stun + shatter)', () => {
+  it('triggers Plasma Burst (fire+thunder + chain arc), Quench Shatter (fire+ice + 3 shards), and Mag-Lock (ice+thunder stun + shatter)', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat');
     engine.enemies = [];
 
-    // 融化（火 + 冰）：触发高额额外爆发伤害
-    const eMelt = engine.spawnEnemyAt('golem', engine.playerX + 90, engine.playerY);
-    eMelt.hp = 1000;
-    eMelt.slowTimer = 2.0; // 已附着冰
+    // 淬裂（火 + 冰）：触发高额爆发 + 迸射 3 枚霜火碎刃
+    const eQuench = engine.spawnEnemyAt('golem', engine.playerX + 90, engine.playerY);
+    eQuench.hp = 1000;
+    eQuench.slowTimer = 2.0; // 已附着冰
     engine.weapons = [];
-    engine.addOrMergeWeapon('dagger', 1, false); // 火元素
+    engine.addOrMergeWeapon('dagger', 1, false); // 火属性
     engine.weapons[0].cooldownTimer = 0;
     for (let i = 0; i < 6; i++) {
       engine.step(0.04, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     }
-    expect(engine.floatingTexts.some((ft) => ft.text.includes('融化'))).toBe(true);
+    expect(engine.floatingTexts.some((ft) => ft.text.includes('淬裂'))).toBe(true);
 
-    // 超导（冰 + 雷）：触发麻痹定身 + 破甲
-    const eSuper = engine.spawnEnemyAt('golem', engine.playerX + 120, engine.playerY);
-    eSuper.hp = 1000;
-    eSuper.slowTimer = 2.0;
+    // 磁锁（冰 + 雷）：触发电磁定身 + 破甲
+    const eLock = engine.spawnEnemyAt('golem', engine.playerX + 120, engine.playerY);
+    eLock.hp = 1000;
+    eLock.slowTimer = 2.0;
     engine.weapons = [];
-    engine.addOrMergeWeapon('laser_prism', 1, false); // 雷元素
+    engine.addOrMergeWeapon('laser_prism', 1, false); // 雷属性
     engine.weapons[0].cooldownTimer = 0;
     engine.step(0.04, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
-    expect(eSuper.stunTimer).toBeGreaterThan(0.5);
-    expect(eSuper.shatterTimer).toBeGreaterThan(2.5);
-    expect(engine.floatingTexts.some((ft) => ft.text.includes('超导'))).toBe(true);
+    expect(eLock.stunTimer).toBeGreaterThan(0.5);
+    expect(eLock.shatterTimer).toBeGreaterThan(2.5);
+    expect(engine.floatingTexts.some((ft) => ft.text.includes('磁锁'))).toBe(true);
+
+    // 电浆爆（火 + 雷）：触发电浆爆破 + 连锁电弧
+    engine.enemies = [];
+    const ePlasma = engine.spawnEnemyAt('golem', engine.playerX + 100, engine.playerY);
+    const eNearby = engine.spawnEnemyAt('golem', engine.playerX + 170, engine.playerY);
+    ePlasma.hp = 1000;
+    eNearby.hp = 1000;
+    ePlasma.burnTimer = 2.0;
+    engine.weapons = [];
+    engine.addOrMergeWeapon('laser_prism', 1, false); // 雷属性
+    engine.weapons[0].cooldownTimer = 0;
+    engine.step(0.04, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(engine.floatingTexts.some((ft) => ft.text.includes('电浆爆'))).toBe(true);
+    expect(eNearby.hp).toBeLessThan(1000);
   });
 
   it('evolves Tier 3/4 weapons mechanically and runs assassin stealth-blink & frost_archer chill AI', () => {
@@ -1378,20 +1392,20 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(eng.camKickX).toBeLessThan(-1);
     expect(Math.hypot(eng.camKickX, eng.camKickY)).toBeLessThanOrEqual(4.51);
 
-    // 3. 元素反应单怪 0.55s 内置冷却（ICD）：触发一次融化后短时间内不再无限连环融化
+    // 3. 属性共鸣单怪 0.55s 内置冷却（ICD）：触发一次淬裂后短时间内不再无限连环淬裂
     target.slowTimer = 3;
     target.burnTimer = 0;
     target.elementReactionCd = 0;
     eng.floatingTexts = [];
-    // 第一次火伤命中冰缓怪 -> 触发融化并进入 0.55s ICD
+    // 第一次火伤命中冰缓怪 -> 触发淬裂并进入 0.55s ICD
     (eng as unknown as { applyElementalStatus: (e: typeof target, el: 'fire' | 'ice' | 'thunder', d: number, s?: number) => void }).applyElementalStatus(target, 'fire', 100, undefined);
     expect(target.elementReactionCd).toBeCloseTo(0.55, 2);
-    const reactCount1 = eng.floatingTexts.filter((f) => f.text === '🔥融化!').length;
+    const reactCount1 = eng.floatingTexts.filter((f) => f.text === '🔥淬裂!').length;
     expect(reactCount1).toBe(1);
-    // ICD 期间再强塞冰+火 -> 不会再次触发融化
+    // ICD 期间再强塞冰+火 -> 不会再次触发淬裂
     target.slowTimer = 3;
     (eng as unknown as { applyElementalStatus: (e: typeof target, el: 'fire' | 'ice' | 'thunder', d: number, s?: number) => void }).applyElementalStatus(target, 'fire', 100, undefined);
-    expect(eng.floatingTexts.filter((f) => f.text === '🔥融化!').length).toBe(1);
+    expect(eng.floatingTexts.filter((f) => f.text === '🔥淬裂!').length).toBe(1);
 
     // 4. GDC Trauma 防抖门控：120ms 内重复小震合并，且 trauma 永远封顶 <= 1.0；关闭开关后双轨均归零
     eng.triggerShake(0.2, 6);

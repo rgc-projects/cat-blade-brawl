@@ -2021,6 +2021,7 @@ body {
   overflow-y: auto;
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   gap: 10px;
   align-content: start;
 }
@@ -2051,6 +2052,351 @@ body {
   max-width: 100%;
   object-fit: contain;
   display: block;
+}
+
+.codex-enemy-card {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  user-select: none;
+  transition: transform 0.14s ease, border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+
+.codex-enemy-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.62);
+  background: rgba(18, 28, 56, 0.96);
+  box-shadow: 0 6px 18px rgba(2, 6, 23, 0.45);
+}
+
+.codex-enemy-card:active {
+  transform: scale(0.98);
+}
+
+.codex-enemy-card.is-boss {
+  border-color: rgba(251, 191, 36, 0.42);
+  background: linear-gradient(180deg, rgba(30, 22, 46, 0.94), rgba(14, 21, 42, 0.94));
+}
+
+.codex-enemy-card.is-boss:hover {
+  border-color: rgba(251, 191, 36, 0.8);
+}
+
+.codex-enemy-card.undiscovered {
+  opacity: 0.88;
+  border-color: rgba(148, 163, 184, 0.26);
+}
+
+.codex-enemy-art {
+  position: relative;
+  width: 100%;
+  height: 60px;
+  min-height: 60px;
+  flex-shrink: 0;
+  border-radius: 6px;
+  background: radial-gradient(circle at 50% 54%, rgba(30, 41, 59, 0.72), rgba(9, 13, 28, 0.85));
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  margin-bottom: 2px;
+}
+
+.codex-enemy-card.is-boss .codex-enemy-art {
+  border-color: rgba(251, 191, 36, 0.24);
+  background: radial-gradient(circle at 50% 54%, rgba(69, 26, 3, 0.35), rgba(12, 16, 34, 0.9));
+}
+
+.codex-enemy-canvas {
+  width: 76px;
+  height: 56px;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.codex-enemy-badge {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 3px;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+}
+
+.codex-enemy-badge.boss {
+  color: #fde047;
+  background: rgba(120, 53, 15, 0.78);
+  border-color: rgba(251, 191, 36, 0.6);
+}
+
+.codex-enemy-lock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 900;
+  color: rgba(226, 232, 240, 0.72);
+  text-shadow: 0 0 8px rgba(15, 23, 42, 0.95);
+  pointer-events: none;
+}
+
+.codex-enemy-role {
+  font-size: 10px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.75);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.codex-enemy-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 11px;
+  color: #94a3b8;
+  line-height: 1.35;
+}
+
+.codex-enemy-cta {
+  margin-top: auto;
+  padding-top: 2px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #67e8f9;
+  opacity: 0.85;
+}
+
+.codex-enemy-card.undiscovered .codex-enemy-cta {
+  color: #fbbf24;
+}
+
+/* 妖灵高清动态详情弹窗 */
+.enemy-detail-modal {
+  width: min(440px, 94vw);
+  max-height: calc(100vh - var(--mini-top-band) - 24px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+}
+
+.enemy-detail-modal.is-boss {
+  border-color: rgba(251, 191, 36, 0.52);
+  box-shadow: 0 0 28px rgba(251, 191, 36, 0.14);
+}
+
+.enemy-detail-header {
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.enemy-detail-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.enemy-detail-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.enemy-detail-title-row .codex-enemy-badge {
+  position: static;
+}
+
+.enemy-detail-name {
+  font-size: 19px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+
+.enemy-detail-sub-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.enemy-detail-role {
+  color: #e2e8f0;
+  font-weight: 700;
+}
+
+.enemy-detail-threat {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+}
+
+.threat-pip {
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.42);
+}
+
+.enemy-detail-stage {
+  position: relative;
+  height: 152px;
+  border-radius: 8px;
+  background:
+    linear-gradient(180deg, rgba(15, 23, 42, 0.72), rgba(7, 11, 24, 0.94)),
+    repeating-linear-gradient(
+      0deg,
+      rgba(56, 189, 248, 0.05) 0px,
+      rgba(56, 189, 248, 0.05) 1px,
+      transparent 1px,
+      transparent 14px
+    );
+  border: 1px solid color-mix(in srgb, var(--enemy-accent, #38bdf8) 38%, rgba(148, 163, 184, 0.2));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.enemy-detail-stage-canvas {
+  width: 220px;
+  height: 146px;
+  max-width: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.enemy-stage-tag {
+  position: absolute;
+  left: 8px;
+  top: 7px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: rgba(148, 163, 184, 0.85);
+  background: rgba(9, 13, 28, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.enemy-detail-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.enemy-stat-cell {
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  border-radius: 6px;
+  padding: 7px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.enemy-stat-k {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.enemy-stat-v {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 900;
+}
+
+.enemy-detail-section {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.enemy-detail-label {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+}
+
+.enemy-habitat-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.enemy-habitat-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 4px;
+  padding: 2px 8px;
+}
+
+.enemy-detail-callout {
+  background: rgba(8, 47, 73, 0.42);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  border-radius: 6px;
+  padding: 9px 11px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.enemy-detail-callout.locked {
+  background: rgba(69, 26, 3, 0.32);
+  border-color: rgba(251, 191, 36, 0.38);
+}
+
+.enemy-detail-text {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+
+.enemy-detail-lore {
+  font-size: 12px;
+  line-height: 1.52;
+  color: #94a3b8;
+  font-style: italic;
+}
+
+.enemy-detail-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+}
+
+.enemy-nav-btn {
+  padding: 6px 14px;
+  font-size: 12px;
+}
+
+.enemy-nav-index {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 800;
+  color: #94a3b8;
 }
 
 .codex-card.undiscovered {
@@ -3102,6 +3448,43 @@ body {
   .codex-weapon-canvas {
     width: 72px;
     height: 40px;
+  }
+
+  .codex-enemy-art {
+    height: 54px;
+    min-height: 54px;
+  }
+
+  .codex-enemy-canvas {
+    width: 68px;
+    height: 50px;
+  }
+
+  .codex-enemy-stats {
+    font-size: 10.5px;
+    gap: 2px 6px;
+  }
+
+  .codex-enemy-cta {
+    font-size: 10px;
+  }
+
+  .enemy-detail-modal {
+    padding: 12px 13px;
+    gap: 8px;
+  }
+
+  .enemy-detail-stage {
+    height: 136px;
+  }
+
+  .enemy-detail-stage-canvas {
+    width: 200px;
+    height: 132px;
+  }
+
+  .enemy-stat-v {
+    font-size: 14px;
   }
 
   .codex-title {

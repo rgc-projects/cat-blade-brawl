@@ -2,7 +2,7 @@ import { ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
-import { ChapterId, EnemyEntity, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
+import { ChapterId, EnemyEntity, EnemyKind, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
 
 export const VIEW_W = 1120;
 export const VIEW_H = 720;
@@ -100,7 +100,7 @@ export class RigRenderer {
   public camY = ARENA_H / 2 - VIEW_H / 2;
   /** 预渲染离屏数字精灵图集（普通白/暴击金/灼烧橙/受击红）——彻底替代运行时 strokeText 消除卡顿 */
   private digitAtlases = new Map<string, Map<string, GlyphSprite>>();
-  /** 状态文案离屏位图缓存（⚡超载!/闪避! 等，LRU 最多 64 项） */
+  /** 状态文案离屏位图缓存（⚡电浆爆!/闪避! 等，LRU 最多 64 项） */
   private textBitmapCache = new Map<string, { canvas: HTMLCanvasElement; w: number; h: number }>();
   /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（消除 165Hz 下 lineCap='round' 局部圆弧实时三角化掉帧） */
   private flameVortexSprite: HTMLCanvasElement | null = null;
@@ -108,8 +108,10 @@ export class RigRenderer {
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
   private laserBeamSprites = new Map<string, HTMLCanvasElement>();
   private laserOrbSprites = new Map<string, HTMLCanvasElement>();
-  /** 预烘焙等离子/超载冲击波环贴图（1 次 drawImage 替代 3 次圆弧绘制） */
+  /** 预烘焙等离子/电浆爆冲击波环贴图（1 次 drawImage 替代 3 次圆弧绘制） */
   private plasmaRingSprites = new Map<string, HTMLCanvasElement>();
+  /** 妖灵图鉴未解锁剪影复用离屏画布 */
+  private enemySilhouetteCanvas: HTMLCanvasElement | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -1280,54 +1282,7 @@ export class RigRenderer {
     ctx.save();
     ctx.scale(e.facingX * sx, sy);
 
-    switch (e.kind) {
-      case 'slime':
-        this.drawSlime(ctx, e, r, bodyCol);
-        break;
-      case 'bat':
-        this.drawArticulatedBat(ctx, e, r, bodyCol);
-        break;
-      case 'samurai':
-        this.drawSamuraiMecha(ctx, e, r, bodyCol);
-        break;
-      case 'wolf':
-        this.drawQuadrupedWolf(ctx, e, r, bodyCol);
-        break;
-      case 'mage':
-        this.drawCultistMage(ctx, e, r, bodyCol, t);
-        break;
-      case 'golem':
-        this.drawCrystalGolem(ctx, e, r, bodyCol, t);
-        break;
-      case 'parasol':
-        this.drawParasolSpirit(ctx, e, r, bodyCol, t);
-        break;
-      case 'lantern':
-        this.drawLanternBomber(ctx, e, r, bodyCol, t);
-        break;
-      case 'turret':
-        this.drawLaserTurret(ctx, e, r, bodyCol, t);
-        break;
-      case 'splitter':
-        this.drawDataSplitter(ctx, e, r, bodyCol, t);
-        break;
-      case 'assassin':
-        this.drawShadowAssassin(ctx, e, r, bodyCol, t);
-        break;
-      case 'frost_archer':
-        this.drawFrostArcher(ctx, e, r, bodyCol, t);
-        break;
-      case 'boss_fox':
-        this.drawNineTailBoss(ctx, e, r, bodyCol, t);
-        break;
-      case 'boss_catgod':
-        this.drawCatGodBoss(ctx, e, r, bodyCol, t);
-        break;
-      case 'boss':
-      case 'boss_samurai':
-        this.drawTwinBladeBoss(ctx, e, r, bodyCol, t);
-        break;
-    }
+    this.drawEnemyModel(ctx, e, r, bodyCol, t);
 
     ctx.restore();
 
@@ -1499,7 +1454,7 @@ export class RigRenderer {
       }
     }
 
-    // 元素附着状态指示点（火/冰/雷/超导破甲）
+    // 属性附着状态指示点（火/冰/雷/磁锁破甲）
     const pips: string[] = [];
     if (e.burnTimer && e.burnTimer > 0) pips.push('#fb923c');
     if (e.slowTimer && e.slowTimer > 0) pips.push('#38bdf8');
@@ -1514,6 +1469,228 @@ export class RigRenderer {
         ctx.arc(startX + idx * 7, py, 2.8, 0, Math.PI * 2);
         ctx.fill();
       }
+    }
+
+    ctx.restore();
+  }
+
+  private drawEnemyModel(
+    ctx: CanvasRenderingContext2D,
+    e: EnemyEntity,
+    r: number,
+    bodyCol: string,
+    t: number,
+  ): void {
+    switch (e.kind) {
+      case 'slime':
+        this.drawSlime(ctx, e, r, bodyCol);
+        break;
+      case 'bat':
+        this.drawArticulatedBat(ctx, e, r, bodyCol);
+        break;
+      case 'samurai':
+        this.drawSamuraiMecha(ctx, e, r, bodyCol);
+        break;
+      case 'wolf':
+        this.drawQuadrupedWolf(ctx, e, r, bodyCol);
+        break;
+      case 'mage':
+        this.drawCultistMage(ctx, e, r, bodyCol, t);
+        break;
+      case 'golem':
+        this.drawCrystalGolem(ctx, e, r, bodyCol, t);
+        break;
+      case 'parasol':
+        this.drawParasolSpirit(ctx, e, r, bodyCol, t);
+        break;
+      case 'lantern':
+        this.drawLanternBomber(ctx, e, r, bodyCol, t);
+        break;
+      case 'turret':
+        this.drawLaserTurret(ctx, e, r, bodyCol, t);
+        break;
+      case 'splitter':
+        this.drawDataSplitter(ctx, e, r, bodyCol, t);
+        break;
+      case 'assassin':
+        this.drawShadowAssassin(ctx, e, r, bodyCol, t);
+        break;
+      case 'frost_archer':
+        this.drawFrostArcher(ctx, e, r, bodyCol, t);
+        break;
+      case 'boss_fox':
+        this.drawNineTailBoss(ctx, e, r, bodyCol, t);
+        break;
+      case 'boss_catgod':
+        this.drawCatGodBoss(ctx, e, r, bodyCol, t);
+        break;
+      case 'boss':
+      case 'boss_samurai':
+        this.drawTwinBladeBoss(ctx, e, r, bodyCol, t);
+        break;
+    }
+  }
+
+  /**
+   * 供妖灵图鉴卡片缩略图与高清动态详情弹窗复用的实时骨骼渲染器（支持未解锁剪影模式）
+   */
+  public renderEnemyPortrait(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    kind: EnemyKind,
+    t: number,
+    options?: { silhouette?: boolean; detailStage?: boolean },
+  ): void {
+    const def = ENEMIES[kind];
+    if (!def) return;
+    const silhouette = Boolean(options?.silhouette);
+    const detailStage = Boolean(options?.detailStage);
+
+    // 针对 16 种妖灵的真实视觉包围盒做居中归一化缩放（避免大体型 Boss 或蝙蝠翅膀被裁切）
+    const fitTable: Record<EnemyKind, { scale: number; offsetY: number }> = {
+      slime: { scale: 1.28, offsetY: 6 },
+      bat: { scale: 0.96, offsetY: 2 },
+      samurai: { scale: 1.06, offsetY: 4 },
+      wolf: { scale: 0.98, offsetY: 4 },
+      mage: { scale: 1.08, offsetY: 5 },
+      golem: { scale: 0.82, offsetY: 4 },
+      parasol: { scale: 0.96, offsetY: 7 },
+      lantern: { scale: 1.12, offsetY: 4 },
+      turret: { scale: 1.06, offsetY: 5 },
+      splitter: { scale: 1.08, offsetY: 2 },
+      assassin: { scale: 1.12, offsetY: 4 },
+      frost_archer: { scale: 1.08, offsetY: 4 },
+      boss: { scale: 0.52, offsetY: 5 },
+      boss_samurai: { scale: 0.52, offsetY: 5 },
+      boss_fox: { scale: 0.48, offsetY: 6 },
+      boss_catgod: { scale: 0.44, offsetY: 6 },
+    };
+    const fit = fitTable[kind] ?? { scale: 1, offsetY: 4 };
+    const unitScale = Math.min(width / 76, height / 58) * (detailStage ? 0.96 : 0.92);
+    const finalScale = unitScale * fit.scale;
+
+    const previewEnemy: EnemyEntity = {
+      id: 0,
+      kind,
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      knockVx: 0,
+      knockVy: 0,
+      radius: def.radius,
+      hp: def.baseHp,
+      maxHp: def.baseHp,
+      speed: def.speed,
+      damage: def.damage,
+      goldDrop: def.goldDrop,
+      facingX: 1,
+      walkPhase: t * 4.2,
+      hitSquash: 0,
+      flashTimer: 0,
+      attackSwing: 0,
+      aiState: 'chase',
+      aiTimer: 0,
+      aimAngle: 0,
+      isBoss: Boolean(def.isBoss),
+      bossPhase: 1,
+    };
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+
+    const cx = width / 2;
+    const cy = height / 2 + fit.offsetY * unitScale;
+    const glowR = Math.min(width, height) * (detailStage ? 0.52 : 0.56);
+    const glow = ctx.createRadialGradient(cx, height * 0.5, 2, cx, height * 0.5, glowR);
+    if (silhouette) {
+      glow.addColorStop(0, def.isBoss ? 'rgba(251, 191, 36, 0.16)' : 'rgba(148, 163, 184, 0.14)');
+      glow.addColorStop(0.65, 'rgba(30, 41, 59, 0.08)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+    } else {
+      glow.addColorStop(0, `${def.color}42`);
+      glow.addColorStop(0.62, `${def.accent}18`);
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+    }
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, height * 0.5, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (detailStage) {
+      const baseY = height * 0.82;
+      const ringRx = Math.min(width * 0.34, 72);
+      const ringRy = ringRx * 0.28;
+      ctx.strokeStyle = silhouette ? 'rgba(148, 163, 184, 0.3)' : `${def.accent}77`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, ringRx, ringRy, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.strokeStyle = silhouette ? 'rgba(100, 116, 139, 0.18)' : `${def.color}44`;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 5]);
+      ctx.beginPath();
+      ctx.ellipse(cx, baseY, ringRx * 1.24, ringRy * 1.24, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    if (silhouette && typeof document !== 'undefined') {
+      const sDpr = 2;
+      const sw = Math.max(1, Math.round(width * sDpr));
+      const sh = Math.max(1, Math.round(height * sDpr));
+      if (!this.enemySilhouetteCanvas) {
+        this.enemySilhouetteCanvas = document.createElement('canvas');
+      }
+      const sc = this.enemySilhouetteCanvas;
+      if (sc.width !== sw || sc.height !== sh) {
+        sc.width = sw;
+        sc.height = sh;
+      }
+      const sctx = sc.getContext('2d');
+      if (sctx) {
+        sctx.setTransform(1, 0, 0, 1, 0, 0);
+        sctx.clearRect(0, 0, sw, sh);
+        sctx.save();
+        sctx.scale(sDpr, sDpr);
+        sctx.translate(cx, cy);
+        sctx.scale(finalScale, finalScale);
+        this.drawEnemyModel(sctx, previewEnemy, def.radius, '#334155', t);
+        sctx.restore();
+
+        sctx.save();
+        sctx.globalCompositeOperation = 'source-in';
+        sctx.fillStyle = def.isBoss ? '#292524' : '#1e293b';
+        sctx.fillRect(0, 0, sw, sh);
+        sctx.restore();
+
+        ctx.save();
+        ctx.shadowColor = def.isBoss ? 'rgba(251, 191, 36, 0.44)' : 'rgba(148, 163, 184, 0.36)';
+        ctx.shadowBlur = detailStage ? 10 : 6;
+        ctx.drawImage(sc, 0, 0, sw, sh, 0, 0, width, height);
+        ctx.restore();
+      }
+    } else {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.beginPath();
+      ctx.ellipse(
+        cx,
+        cy + def.radius * 0.92 * finalScale,
+        def.radius * 0.85 * finalScale,
+        def.radius * 0.3 * finalScale,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(finalScale, finalScale);
+      this.drawEnemyModel(ctx, previewEnemy, def.radius, def.color, t);
+      ctx.restore();
     }
 
     ctx.restore();

@@ -1,11 +1,21 @@
 import './styles.css';
 
-import { ELEMENT_META, ENEMIES, getWeaponSellPrice, ITEMS, SYNERGIES, TIER_META, WEAPON_LIST, WEAPONS } from '@core/catalog';
+import {
+  ELEMENT_META,
+  ENEMIES,
+  ENEMY_CODEX_META,
+  getWeaponSellPrice,
+  ITEMS,
+  SYNERGIES,
+  TIER_META,
+  WEAPON_LIST,
+  WEAPONS,
+} from '@core/catalog';
 import { BLESSINGS, CHAPTER_LIST, CHAPTERS, getWavePreviewInfo } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
-import { ChapterId, HeroId, ItemDef, WeaponTier } from '@core/types';
+import { ChapterId, EnemyKind, HeroId, ItemDef, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
 import {
   DAILY_HERO_TRIAL_LIMIT,
@@ -228,6 +238,7 @@ let settingsOpen = false;
 let pauseView: 'dps' | 'settings' | 'confirm_quit' = 'dps';
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
+let inspectedEnemyKind: EnemyKind | null = null;
 let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
@@ -257,6 +268,15 @@ interface PortraitTarget {
   scale: number;
 }
 let portraitTargets: PortraitTarget[] = [];
+
+interface EnemyPortraitTarget {
+  canvas: HTMLCanvasElement;
+  ctx: CanvasRenderingContext2D;
+  kind: EnemyKind;
+  silhouette: boolean;
+  detailStage: boolean;
+}
+let enemyPortraitTargets: EnemyPortraitTarget[] = [];
 
 function syncTopHudButtons(): void {
   aimModeBtn.innerHTML = `${ICONS.target(13)} ${input.manualAim ? '鼠标瞄准' : '自动瞄准'}`;
@@ -595,6 +615,29 @@ function paintWeaponThumbs(root: ParentNode): void {
   });
 }
 
+/** 渲染妖灵图鉴卡片中的高清实体图标/未解锁剪影 Canvas */
+function paintEnemyThumbs(root: ParentNode): void {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const t = performance.now() / 1000;
+  root.querySelectorAll<HTMLCanvasElement>('[data-enemy-thumb]').forEach((el) => {
+    const kind = el.dataset.enemyThumb as EnemyKind;
+    const seen = el.dataset.enemySeen === '1';
+    const w = Number(el.dataset.w ?? '76');
+    const h = Number(el.dataset.h ?? '56');
+    el.width = w * dpr;
+    el.height = h * dpr;
+    if (el.classList.length === 0 && !el.style.width) {
+      el.style.width = `${w}px`;
+      el.style.height = `${h}px`;
+    }
+    const ctx = el.getContext('2d');
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      renderer.renderEnemyPortrait(ctx, w, h, kind, t, { silhouette: !seen, detailStage: false });
+    }
+  });
+}
+
 // ===== 战斗 HUD 渲染（V1.17 全字段脏值缓存，消除高刷下每帧无意义 DOM 与 CSS 变量重算） =====
 const hudCache = {
   showHud: false,
@@ -856,9 +899,10 @@ function renderWeaponsDock(): void {
   paintWeaponThumbs(weaponsBar);
 }
 
-// ===== 60fps 角色实时动画头像绑定 =====
+// ===== 60fps 角色与妖灵实时动画头像绑定 =====
 function bindPortraitCanvases(): void {
   portraitTargets = [];
+  enemyPortraitTargets = [];
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   overlayRoot.querySelectorAll<HTMLCanvasElement>('[data-portrait-hero]').forEach((el) => {
     const heroId = el.dataset.portraitHero as HeroId;
@@ -874,10 +918,24 @@ function bindPortraitCanvases(): void {
       portraitTargets.push({ canvas: el, ctx, heroId, skinId, scale });
     }
   });
+  overlayRoot.querySelectorAll<HTMLCanvasElement>('[data-portrait-enemy]').forEach((el) => {
+    const kind = el.dataset.portraitEnemy as EnemyKind;
+    const silhouette = el.dataset.enemySeen !== '1';
+    const detailStage = el.dataset.detailStage === '1';
+    const logicalW = Number(el.dataset.w ?? '220');
+    const logicalH = Number(el.dataset.h ?? '148');
+    el.width = logicalW * dpr;
+    el.height = logicalH * dpr;
+    const ctx = el.getContext('2d');
+    if (ctx) {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      enemyPortraitTargets.push({ canvas: el, ctx, kind, silhouette, detailStage });
+    }
+  });
 }
 
 function renderPortraits(t: number): void {
-  if (portraitTargets.length === 0) return;
+  if (portraitTargets.length === 0 && enemyPortraitTargets.length === 0) return;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   for (const item of portraitTargets) {
     renderHeroPortrait(
@@ -888,6 +946,16 @@ function renderPortraits(t: number): void {
       item.skinId,
       t,
       item.scale,
+    );
+  }
+  for (const item of enemyPortraitTargets) {
+    renderer.renderEnemyPortrait(
+      item.ctx,
+      item.canvas.width / dpr,
+      item.canvas.height / dpr,
+      item.kind,
+      t,
+      { silhouette: item.silhouette, detailStage: item.detailStage },
     );
   }
 }
@@ -983,9 +1051,11 @@ function renderLobbyOverlay(): void {
       ? 'settings'
       : loadoutPickerSlot !== null
         ? `loadout:${loadoutPickerSlot}`
-        : mobileDrawer
-          ? `drawer:${mobileDrawer}`
-          : '';
+        : inspectedEnemyKind !== null
+          ? `enemy-detail:${inspectedEnemyKind}`
+          : mobileDrawer
+            ? `drawer:${mobileDrawer}`
+            : '';
   const restoreScroll = beginOverlayRender(lobbyPageKey, lobbyModalKey);
 
   const snap = progressStore.getSnapshot();
@@ -1370,15 +1440,27 @@ function renderLobbyOverlay(): void {
       : codexSubTab === 'enemies'
         ? codexEnemyKeys
             .map((k) => {
-              const def = ENEMIES[k as keyof typeof ENEMIES];
+              const kind = k as EnemyKind;
+              const def = ENEMIES[kind];
+              const meta = ENEMY_CODEX_META[kind];
               const seen = snap.codex.enemies.includes(k);
               return `
-                <div class="codex-card ${seen ? '' : 'undiscovered'}">
-                  <div class="codex-title" style="color:${seen ? def.color : '#64748b'}">
-                    <span>${seen ? def.name : '未知妖灵'}</span>
-                    <span style="font-size:10px;color:${def.isBoss ? '#fbbf24' : '#94a3b8'}">${def.isBoss ? 'BOSS' : '普通'}</span>
+                <div class="codex-card codex-enemy-card ${seen ? '' : 'undiscovered'} ${def.isBoss ? 'is-boss' : ''}" role="button" tabindex="0" data-inspect-enemy="${kind}">
+                  <div class="codex-enemy-art">
+                    <canvas class="codex-enemy-canvas" data-enemy-thumb="${kind}" data-enemy-seen="${seen ? '1' : '0'}" data-w="76" data-h="56"></canvas>
+                    <span class="codex-enemy-badge ${def.isBoss ? 'boss' : ''}">${def.isBoss ? 'BOSS' : '普通'}</span>
+                    ${!seen ? `<span class="codex-enemy-lock" aria-hidden="true">?</span>` : ''}
                   </div>
-                  <div class="codex-desc">生命 ${def.baseHp} · 攻击 ${def.damage} · 赏金 ${def.goldDrop}</div>
+                  <div class="codex-title" style="color:${seen ? def.color : '#94a3b8'}">
+                    <span class="codex-enemy-name">${seen ? def.name : '未知妖灵'}</span>
+                    <span class="codex-enemy-role">${seen ? meta.role : '未收录'}</span>
+                  </div>
+                  <div class="codex-enemy-stats">
+                    <span>生命 ${def.baseHp}</span>
+                    <span>攻击 ${def.damage}</span>
+                    <span>赏金 ${def.goldDrop}</span>
+                  </div>
+                  <div class="codex-enemy-cta">${seen ? '点击查看动态档案 ›' : '点击查看轮廓线索 ›'}</div>
                 </div>
               `;
             })
@@ -1968,6 +2050,99 @@ function renderLobbyOverlay(): void {
     `
     : '';
 
+  const enemyDetailModalHtml =
+    inspectedEnemyKind !== null
+      ? (() => {
+          const kind = inspectedEnemyKind;
+          const def = ENEMIES[kind];
+          const meta = ENEMY_CODEX_META[kind];
+          const seen = snap.codex.enemies.includes(kind);
+          const idx = Math.max(0, codexEnemyKeys.indexOf(kind));
+          const threatDiamonds = Array.from({ length: 5 }, (_, i) =>
+            i < meta.threat
+              ? `<span class="threat-pip filled" style="color:${def.isBoss ? '#fbbf24' : '#38bdf8'}">◆</span>`
+              : `<span class="threat-pip">◇</span>`,
+          ).join('');
+          const habitatPills = meta.habitats
+            .map((h) => `<span class="enemy-habitat-pill">${h}</span>`)
+            .join('');
+          return `
+            <div class="modal-backdrop" id="enemy-detail-backdrop" style="z-index:50;">
+              <div class="modal-card enemy-detail-modal ${def.isBoss ? 'is-boss' : ''}">
+                <div class="modal-header enemy-detail-header">
+                  <div class="enemy-detail-title-group">
+                    <div class="enemy-detail-title-row">
+                      <span class="enemy-detail-name" style="color:${seen ? def.color : '#cbd5e1'}">${seen ? def.name : '未知妖灵'}</span>
+                      <span class="codex-enemy-badge ${def.isBoss ? 'boss' : ''}">${def.isBoss ? 'BOSS' : '普通'}</span>
+                    </div>
+                    <div class="enemy-detail-sub-row">
+                      <span class="enemy-detail-role">${seen ? meta.role : '尚未遭遇'}</span>
+                      <span class="enemy-detail-threat">威胁 ${threatDiamonds}</span>
+                    </div>
+                  </div>
+                  <button id="btn-close-enemy-detail" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+                </div>
+
+                <div class="enemy-detail-stage" style="--enemy-accent:${seen ? def.color : '#64748b'}">
+                  <canvas class="enemy-detail-stage-canvas" data-portrait-enemy="${kind}" data-enemy-seen="${seen ? '1' : '0'}" data-detail-stage="1" data-w="220" data-h="146"></canvas>
+                  <span class="enemy-stage-tag">${seen ? 'LIVE // 实机姿态' : 'LOCKED // 神秘剪影'}</span>
+                </div>
+
+                <div class="enemy-detail-stats-grid">
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">基础生命</span>
+                    <strong class="enemy-stat-v" style="color:#34d399">${def.baseHp}</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">基础攻击</span>
+                    <strong class="enemy-stat-v" style="color:#fb7185">${def.damage}</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">移动速度</span>
+                    <strong class="enemy-stat-v" style="color:#38bdf8">${def.speed}</strong>
+                  </div>
+                  <div class="enemy-stat-cell">
+                    <span class="enemy-stat-k">击败赏金</span>
+                    <strong class="enemy-stat-v" style="color:#fde047">${def.goldDrop}</strong>
+                  </div>
+                </div>
+
+                <div class="enemy-detail-section">
+                  <div class="enemy-detail-label">出没区域</div>
+                  <div class="enemy-habitat-row">${habitatPills}</div>
+                </div>
+
+                ${
+                  seen
+                    ? `
+                      <div class="enemy-detail-callout">
+                        <div class="enemy-detail-label" style="color:#67e8f9;">实战对策</div>
+                        <div class="enemy-detail-text">${meta.tactic}</div>
+                      </div>
+                      <div class="enemy-detail-section">
+                        <div class="enemy-detail-label">妖灵档案</div>
+                        <div class="enemy-detail-lore">${meta.lore}</div>
+                      </div>
+                    `
+                    : `
+                      <div class="enemy-detail-callout locked">
+                        <div class="enemy-detail-label" style="color:#fbbf24;">收录线索</div>
+                        <div class="enemy-detail-text">在上方出没区域的战斗中遭遇该妖灵后，即可解锁完整外形、妖灵档案与实战对策！</div>
+                      </div>
+                    `
+                }
+
+                <div class="enemy-detail-nav">
+                  <button id="btn-enemy-prev" class="btn btn-ghost enemy-nav-btn" type="button">‹ 上一只</button>
+                  <span class="enemy-nav-index">${idx + 1} / ${codexEnemyKeys.length}</span>
+                  <button id="btn-enemy-next" class="btn btn-ghost enemy-nav-btn" type="button">下一只 ›</button>
+                </div>
+              </div>
+            </div>
+          `;
+        })()
+      : '';
+
   overlayRoot.innerHTML = `
     <div class="screen-shell lobby-shell" style="position:relative;">
       <div class="topbar lobby-topbar">
@@ -2013,6 +2188,7 @@ function renderLobbyOverlay(): void {
       ${mobDrawerHtml}
       ${settingsModalHtml}
       ${loadoutModalHtml}
+      ${enemyDetailModalHtml}
       ${legalModalHtml}
     </div>
   `;
@@ -2022,10 +2198,14 @@ function renderLobbyOverlay(): void {
   if (lobbyTab === 'heroes') {
     bindPortraitCanvases();
     paintWeaponThumbs(overlayRoot);
+  } else if (inspectedEnemyKind !== null) {
+    bindPortraitCanvases();
   } else {
     portraitTargets = [];
+    enemyPortraitTargets = [];
   }
   if (lobbyTab === 'codex' && codexSubTab === 'weapons') paintWeaponThumbs(overlayRoot);
+  if (lobbyTab === 'codex' && codexSubTab === 'enemies') paintEnemyThumbs(overlayRoot);
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-open-loadout]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2194,6 +2374,7 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       codexSubTab = btn.dataset.codexTab as CodexSubTab;
+      inspectedEnemyKind = null;
       if (codexSubTab !== 'music' && jukeboxPreview !== null) {
         jukeboxPreview = null;
         syncMusicMode();
@@ -2201,6 +2382,47 @@ function renderLobbyOverlay(): void {
       renderLobbyOverlay();
     });
   });
+
+  overlayRoot.querySelectorAll<HTMLElement>('[data-inspect-enemy]').forEach((card) => {
+    const openDetail = () => {
+      sound.playUiClick();
+      inspectedEnemyKind = card.dataset.inspectEnemy as EnemyKind;
+      renderLobbyOverlay();
+    };
+    card.addEventListener('click', openDetail);
+    card.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') {
+        ev.preventDefault();
+        openDetail();
+      }
+    });
+  });
+
+  document.getElementById('btn-close-enemy-detail')?.addEventListener('click', () => {
+    sound.playUiClick();
+    inspectedEnemyKind = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('enemy-detail-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      inspectedEnemyKind = null;
+      renderLobbyOverlay();
+    }
+  });
+
+  const stepInspectedEnemy = (delta: -1 | 1): void => {
+    if (inspectedEnemyKind === null) return;
+    sound.playUiClick();
+    const curIdx = Math.max(0, codexEnemyKeys.indexOf(inspectedEnemyKind));
+    const nextIdx = (curIdx + delta + codexEnemyKeys.length) % codexEnemyKeys.length;
+    inspectedEnemyKind = codexEnemyKeys[nextIdx] as EnemyKind;
+    renderLobbyOverlay();
+  };
+
+  document.getElementById('btn-enemy-prev')?.addEventListener('click', () => stepInspectedEnemy(-1));
+  document.getElementById('btn-enemy-next')?.addEventListener('click', () => stepInspectedEnemy(1));
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-preview-theme]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2480,6 +2702,7 @@ function renderLobbyOverlay(): void {
     btn.addEventListener('click', () => {
       sound.playUiClick();
       lobbyTab = btn.dataset.lobbyTab as LobbyTab;
+      inspectedEnemyKind = null;
       if (lobbyTab !== 'codex' && jukeboxPreview !== null) {
         jukeboxPreview = null;
         syncMusicMode();
@@ -3666,6 +3889,7 @@ function renderPauseOverlay(): void {
 // ===== 4. 覆盖层总调度 =====
 function renderOverlay(): void {
   portraitTargets = [];
+  enemyPortraitTargets = [];
   if (engine.phase === 'combat') {
     if (engine.paused) {
       overlayRoot.classList.add('active');

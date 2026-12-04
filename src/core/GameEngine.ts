@@ -3818,7 +3818,7 @@ export class GameEngine {
       const ny = dy / dist;
       if (Math.abs(dx) > 4) e.facingX = dx > 0 ? 1 : -1;
 
-      // 超导麻痹定身或 Boss 转场蓄力期间原地停顿
+      // 磁锁麻痹定身或 Boss 转场蓄力期间原地停顿
       if ((e.stunTimer && e.stunTimer > 0) || (e.phaseTransitionTimer && e.phaseTransitionTimer > 0)) {
         e.vx = 0;
         e.vy = 0;
@@ -4497,7 +4497,7 @@ export class GameEngine {
     allowThunderProc = true,
     element?: ElementType,
   ): void {
-    // 减伤与易伤：纸伞开伞 65% 减伤 / 重甲精英护盾 50% 减伤 / 零号猫神护盾塔 75% 减伤 / Boss 转场 85% 减伤 / 超导破甲 +25%
+    // 减伤与易伤：纸伞开伞 65% 减伤 / 重甲精英护盾 50% 减伤 / 零号猫神护盾塔 75% 减伤 / Boss 转场 85% 减伤 / 磁锁破甲 +25%
     let mult = 1;
     if (enemy.kind === 'parasol' && enemy.aiState === 'action') mult *= 0.35;
     if (enemy.shieldTimer && enemy.shieldTimer > 0) mult *= 0.5;
@@ -4541,7 +4541,7 @@ export class GameEngine {
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
 
-    // 轻量 3 元素附着与反应系统（灼烧/冰缓/感电 -> 超载/融化/超导）
+    // 轻量 3 属性刃相共鸣（灼烧/冰缓/磁暴 -> 电浆爆/淬裂/磁锁）
     if (element && allowThunderProc && enemy.hp > 0) {
       this.applyElementalStatus(enemy, element, finalDamage, source);
     }
@@ -4654,7 +4654,7 @@ export class GameEngine {
     }
   }
 
-  /** 轻量 3 元素附着与反应（单怪 0.55s 内置冷却 ICD，防多弹道无限连环核爆；超载 1.15× / 融化 1.45× / 超导破甲 +25%） */
+  /** 轻量 3 属性刃相共鸣（单怪 0.55s 内置冷却 ICD，防多弹道无限连环核爆；电浆爆 1.15×+电弧 / 淬裂 1.45×+3碎刃 / 磁锁定身+破甲+25%） */
   private applyElementalStatus(
     enemy: EnemyEntity,
     incoming: ElementType,
@@ -4666,7 +4666,7 @@ export class GameEngine {
     const hasIce = (enemy.slowTimer ?? 0) > 0;
     const hasThunder = (enemy.shockTimer ?? 0) > 0;
 
-    // 1. ⚡ 超载（火 + 雷）：115px 烈焰电浆爆破 + 强击退
+    // 1. ⚡ 电浆爆（火 + 雷）：118px 炽电爆破（温和顿挫不乱炸飞）+ 2 道高压电弧溅射
     if (canReact && ((incoming === 'fire' && hasThunder) || (incoming === 'thunder' && hasFire))) {
       enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
@@ -4690,7 +4690,7 @@ export class GameEngine {
           x: enemy.x,
           y: enemy.y - enemy.radius - 18,
           vy: -58,
-          text: '⚡超载!',
+          text: '⚡电浆爆!',
           color: '#fb923c',
           crit: true,
           life: 0.72,
@@ -4700,24 +4700,33 @@ export class GameEngine {
       for (const other of this.enemies) {
         if (other.hp <= 0) continue;
         if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 118 + other.radius) {
-          this.damageEnemy(other, boomDmg, false, enemy.x, enemy.y, 320, source, false);
+          this.damageEnemy(other, boomDmg, false, enemy.x, enemy.y, 145, source, false);
         }
       }
+      this.triggerChainLightning(
+        enemy,
+        Math.max(12, Math.round(baseDamage * 0.42)),
+        2,
+        source,
+        '#fde047',
+        2.2,
+      );
       return;
     }
 
-    // 2. 🔥 融化（火 + 冰）：瞬间引爆 1.45× 高额单体爆发伤害
+    // 2. 🔥 淬裂（火 + 冰）：炽刃骤冷淬火崩裂 —— 1.45× 单体爆发 + 迸射 3 枚霜火碎刃
     if (canReact && ((incoming === 'fire' && hasIce) || (incoming === 'ice' && hasFire))) {
       enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
       enemy.slowTimer = 0;
-      const meltDmg = Math.max(22, Math.round(baseDamage * 1.45));
+      const quenchDmg = Math.max(22, Math.round(baseDamage * 1.45));
+      const shardDmg = Math.max(10, Math.round(baseDamage * 0.42));
       if (this.frameVfxWaves < 4) {
         this.frameVfxWaves += 1;
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 72,
+          maxRadius: 76,
           color: '#f43f5e',
           accentColor: '#67e8f9',
           kind: 'flame_vortex',
@@ -4725,34 +4734,65 @@ export class GameEngine {
           maxLife: 0.28,
           rotation: 0,
         });
+        this.spawnBurstParticles(enemy.x, enemy.y, '#67e8f9', 6);
         this.pushFloatingText({
           x: enemy.x,
           y: enemy.y - enemy.radius - 18,
           vy: -64,
-          text: '🔥融化!',
+          text: '🔥淬裂!',
           color: '#fb7185',
           crit: true,
           life: 0.72,
           maxLife: 0.72,
         });
       }
-      this.damageEnemy(enemy, meltDmg, true, enemy.x, enemy.y, 120, source, false);
+      this.damageEnemy(enemy, quenchDmg, true, enemy.x, enemy.y, 110, source, false);
+      // 迸射 3 枚霜火碎刃（控制弹道池上限避免高怪海卡顿）
+      if (this.projectiles.length < 120) {
+        const baseAng = this.rng() * Math.PI * 2;
+        for (let i = 0; i < 3; i++) {
+          const ang = baseAng + (i * Math.PI * 2) / 3;
+          const speed = 440;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: false,
+            sourceWeaponUid: typeof source === 'number' ? source : undefined,
+            x: enemy.x,
+            y: enemy.y,
+            prevX: enemy.x,
+            prevY: enemy.y,
+            vx: Math.cos(ang) * speed,
+            vy: Math.sin(ang) * speed,
+            angle: ang,
+            damage: shardDmg,
+            radius: 6.5,
+            color: i % 2 === 0 ? '#67e8f9' : '#fb7185',
+            pierceLeft: 1,
+            hitIds: new Set<number>([enemy.id]),
+            lifeSec: 0.26,
+            knockback: 70,
+            critChance: 0.15,
+            shape: 'bolt',
+          });
+        }
+      }
       return;
     }
 
-    // 3. ❄️ 超导（冰 + 雷）：麻痹定身 + 3.5 秒破甲 (+25% 易伤)
+    // 3. ❄️ 磁锁（冰 + 雷）：电磁寒霜定身 + 3.5 秒碎甲易伤 (+25%) + 95px 脉冲震荡
     if (canReact && ((incoming === 'ice' && hasThunder) || (incoming === 'thunder' && hasIce))) {
       enemy.elementReactionCd = 0.55;
       enemy.slowTimer = 0;
       enemy.shockTimer = 0;
       enemy.stunTimer = Math.max(enemy.stunTimer ?? 0, enemy.isBoss ? 0.35 : 0.85);
       enemy.shatterTimer = Math.max(enemy.shatterTimer ?? 0, 3.5);
+      const pulseDmg = Math.max(10, Math.round(baseDamage * 0.4));
       if (this.frameVfxWaves < 4) {
         this.frameVfxWaves += 1;
         this.pushShockwave({
           x: enemy.x,
           y: enemy.y,
-          maxRadius: 88,
+          maxRadius: 95,
           color: '#67e8f9',
           accentColor: '#fde047',
           kind: 'frost_star',
@@ -4764,12 +4804,18 @@ export class GameEngine {
           x: enemy.x,
           y: enemy.y - enemy.radius - 18,
           vy: -56,
-          text: '❄️超导!',
+          text: '❄️磁锁!',
           color: '#67e8f9',
           crit: true,
           life: 0.72,
           maxLife: 0.72,
         });
+      }
+      for (const other of this.enemies) {
+        if (other.hp <= 0 || other.id === enemy.id) continue;
+        if (Math.hypot(other.x - enemy.x, other.y - enemy.y) <= 95 + other.radius) {
+          this.damageEnemy(other, pulseDmg, false, enemy.x, enemy.y, 45, source, false);
+        }
       }
       return;
     }

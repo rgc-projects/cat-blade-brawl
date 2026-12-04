@@ -33,7 +33,7 @@ export const ELEMENT_META: Record<
 > = {
   fire: { label: '灼烧', short: '火', color: '#fb923c', bg: 'rgba(251, 146, 60, 0.16)' },
   ice: { label: '冰缓', short: '冰', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.16)' },
-  thunder: { label: '感电', short: '雷', color: '#fde047', bg: 'rgba(250, 204, 21, 0.16)' },
+  thunder: { label: '磁暴', short: '雷', color: '#fde047', bg: 'rgba(250, 204, 21, 0.16)' },
 };
 
 export const TIER_META: Record<
@@ -156,7 +156,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     visualLength: 56,
     evolutionT3: '突刺命中召唤天雷',
     evolutionT4: '双道落雷贯穿雷爆',
-    description: '超远距离直线疾刺，附带感电穿透一条直线。',
+    description: '超远距离直线疾刺，附带磁暴穿透一条直线。',
   },
   dagger: {
     id: 'dagger',
@@ -216,7 +216,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     chainTargets: 2,
     evolutionT3: '电弧连锁扩至 4 目标',
     evolutionT4: '6 目标高压雷电天网',
-    description: '前刺放电并在命中时自动弹跳高压连锁感电弧！',
+    description: '前刺放电并在命中时自动弹跳高压连锁磁暴弧！',
   },
   crossbow: {
     id: 'crossbow',
@@ -264,7 +264,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileShape: 'orb',
     evolutionT3: '6发炽焰重散弹+击退',
     evolutionT4: '8发烈焰扇弹+炎爆浪',
-    description: '沉重后坐力扇形炽焰散弹，贴脸瞬间融化强敌。',
+    description: '沉重后坐力扇形炽焰散弹，贴脸瞬间焚穿强敌。',
   },
   smg: {
     id: 'smg',
@@ -286,9 +286,9 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileSpeed: 680,
     pierce: 1,
     projectileShape: 'bolt',
-    evolutionT3: '双发感电曳光连射',
-    evolutionT4: '高穿感电风暴弹幕',
-    description: '超高射速高频倾泻感电霓虹弹雨，压制力拉满。',
+    evolutionT3: '双发磁暴曳光连射',
+    evolutionT4: '高穿磁暴风暴弹幕',
+    description: '超高射速高频倾泻磁暴霓虹弹雨，压制力拉满。',
   },
   thunder_bomb: {
     id: 'thunder_bomb',
@@ -385,7 +385,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileShape: 'beam',
     evolutionT3: '双束持续棱镜激光',
     evolutionT4: '三束星穹扫射激光',
-    description: '发射持续 1.25 秒的追踪扫射感电激光，优先锁定首领与精英，三阶双束/神阶三束齐扫！',
+    description: '发射持续 1.25 秒的追踪扫射磁暴激光，优先锁定首领与精英，三阶双束/神阶三束齐扫！',
   },
 };
 
@@ -743,6 +743,129 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     color: '#6d28d9',
     accent: '#67e8f9',
     isBoss: true,
+  },
+};
+
+export interface EnemyCodexMeta {
+  role: string;
+  threat: 1 | 2 | 3 | 4 | 5;
+  habitats: string[];
+  lore: string;
+  tactic: string;
+}
+
+export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexMeta> = {
+  slime: {
+    role: '群聚杂兵',
+    threat: 1,
+    habitats: ['第 1 章 · 夜竹幽林', '无尽突围'],
+    lore: '吸饱夜竹灵露与荧光废液的弹跳胶质妖灵，常成群涌现。',
+    tactic: '移速较慢、血量偏低，用横扫刀刃或电浆爆可轻松成片收割攒金币。',
+  },
+  bat: {
+    role: '高速突袭',
+    threat: 1,
+    habitats: ['全章节', '无尽突围'],
+    lore: '残破折翼搭载微型磁悬浮核心的仿生蝠群，成批低空掠袭。',
+    tactic: '单体极脆但移速很快，注意拉扯走位避免被高速蝠群贴身围堵。',
+  },
+  samurai: {
+    role: '近战精锐',
+    threat: 2,
+    habitats: ['第 1 章 · 夜竹幽林', '第 2 章 · 霓虹神殿', '无尽突围'],
+    lore: '身披轻合金具足的旧时代巡林机甲武士，执行永不停歇的驱逐指令。',
+    tactic: '攻防均衡且紧追不舍，保持中距风筝或配合冰缓/磁锁限制其近身。',
+  },
+  wolf: {
+    role: '蓄力扑猎',
+    threat: 2,
+    habitats: ['全章节', '无尽突围'],
+    lore: '潜伏于霓虹暗影中的机械妖狼，锁定猎物后会沿红线高速猛扑。',
+    tactic: '看到地面红色预警线时立刻横向折返走位，趁其扑空硬直反手输出。',
+  },
+  mage: {
+    role: '远程秘术',
+    threat: 3,
+    habitats: ['全章节', '无尽突围'],
+    lore: '驾驭紫晶星环的赛博术士，会在外围不断发射法球封锁走位空间。',
+    tactic: '优先切入或用远程穿透武器点杀，避免场面上堆积过多紫色弹幕。',
+  },
+  golem: {
+    role: '重甲巨傀',
+    threat: 3,
+    habitats: ['全章节', '无尽突围'],
+    lore: '由高密度星岩与寒晶核心拼装的巨型傀儡，步履沉重却难以撼动。',
+    tactic: '血厚防高、压迫力强，利用「淬裂」爆发或「磁锁」+25% 破甲快速融甲。',
+  },
+  parasol: {
+    role: '护盾防反',
+    threat: 3,
+    habitats: ['第 2 章 · 霓虹神殿', '第 3 章 · 赛博虚空', '无尽突围'],
+    lore: '寄宿于绯红油纸伞中的古神殿妖灵，旋伞撑开时可偏转多数攻势。',
+    tactic: '开伞期享受 65% 高额减伤，建议趁其收伞推进或触发「磁锁」定身集中击破。',
+  },
+  lantern: {
+    role: '自爆威胁',
+    threat: 3,
+    habitats: ['第 2 章 · 霓虹神殿', '第 3 章 · 赛博虚空', '无尽突围'],
+    lore: '内核充斥不稳定幽冥磷火的浮空灯笼，逼近目标或濒死时会剧烈自爆。',
+    tactic: '切忌贴脸硬拼！用远程或长柄武器提前在安全距离外引爆清除。',
+  },
+  turret: {
+    role: '定点激光',
+    threat: 3,
+    habitats: ['第 3 章 · 赛博虚空', '无尽突围'],
+    lore: '虚空矩阵部署的三足脉冲炮台，架设后沿直线蓄力发射高能激光。',
+    tactic: '激光蓄力前有明显红色瞄准线，侧移错开射界后再顺势绕后拆毁。',
+  },
+  splitter: {
+    role: '分裂增殖',
+    threat: 3,
+    habitats: ['第 3 章 · 赛博虚空', '无尽突围'],
+    lore: '失控的自复制全息数据晶核，被击碎时会瞬间裂解出小型子体。',
+    tactic: '击破本体后留意第一时间清理裂出的高速子体，范围武器收益极高。',
+  },
+  assassin: {
+    role: '瞬移刺客',
+    threat: 4,
+    habitats: ['全章节', '无尽突围'],
+    lore: '穿梭于光学迷彩中的虚空影刃，蓄力后直接闪现至目标身侧发动斩击。',
+    tactic: '盯紧地面闪现红线与落点靶标，提前远离落点或交主动技无敌规避。',
+  },
+  frost_archer: {
+    role: '冰霜游侠',
+    threat: 3,
+    habitats: ['全章节', '无尽突围'],
+    lore: '游走于战场边缘的极寒射手，所射寒霜箭矢命中后会令英雄行动迟缓。',
+    tactic: '冰霜箭附带减速效果，被减速极易遭怪群合围，建议优先集火清除。',
+  },
+  boss: {
+    role: '经典首领',
+    threat: 5,
+    habitats: ['终焉试炼'],
+    lore: '双持星能巨刃的重装机皇，以高频交叉斩击与弹幕碾压入侵者。',
+    tactic: '观察阶段转场护盾与弹幕间隙，善用主动技爆发窗口逐阶段击破。',
+  },
+  boss_samurai: {
+    role: '第 1 章首领',
+    threat: 5,
+    habitats: ['第 1 章 · 夜竹幽林', '无尽突围'],
+    lore: '镇守夜竹幽林千年的霓虹影武者，双刃居合可瞬斩整片竹海。',
+    tactic: '70%/35% 血量触发狂暴转场；看到红色居合蓄力线时垂直闪避，避免吃满冲斩。',
+  },
+  boss_fox: {
+    role: '第 2 章首领',
+    threat: 5,
+    habitats: ['第 2 章 · 霓虹神殿', '无尽突围'],
+    lore: '盘踞绯红鸟居的九尾灵狐，操控炽烈妖火弹幕与召唤火灵压境。',
+    tactic: '保持外圈大弧线绕行躲避扇形狐火，优先清掉召唤副官并叠「淬裂/磁锁」压血线。',
+  },
+  boss_catgod: {
+    role: '第 3 章终极首领',
+    threat: 5,
+    habitats: ['第 3 章 · 赛博虚空', '无尽突围'],
+    lore: '深空矩阵的初代造物「零号机械猫神」，统御旋转光束与绝对护盾阵列。',
+    tactic: '护盾塔存续时猫神获得 75% 减伤，务必第一时间优先击毁护盾塔再全力集火本体！',
   },
 };
 

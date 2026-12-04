@@ -171,7 +171,7 @@ export interface WeaponDef {
   chainTargets?: number;
   /** 近战挥砍弧度（rad） */
   swingArc?: number;
-  /** 武器附带元素属性（火/冰/雷，用于触发超载/融化/超导反应） */
+  /** 武器附带属性（火/冰/雷，用于触发电浆爆/淬裂/磁锁共鸣） */
   element?: ElementType;
   /** 3 阶紫色质变词条说明 */
   evolutionT3?: string;
@@ -375,7 +375,7 @@ export interface EnemyEntity {
   blinkTargetY?: number;
   killedBySkill?: boolean;
   lastHitWeaponDefId?: string;
-  /** 单体元素反应内置冷却（ICD，0.55s 防高频多弹道无限连环融化/超载核爆） */
+  /** 单体属性共鸣内置冷却（ICD，0.55s 防高频多弹道无限连环淬裂/电浆爆） */
   elementReactionCd?: number;
 }
 
