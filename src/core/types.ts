@@ -8,7 +8,15 @@ export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
 export type ElementType = 'fire' | 'ice' | 'thunder';
 export type EliteAffix = 'berserk' | 'frost_nova' | 'inferno' | 'storm_caller' | 'vanguard';
-export type ProjectileShape = 'orb' | 'bolt' | 'chakram' | 'beam' | 'wave';
+export type ProjectileShape =
+  | 'orb'
+  | 'bolt'
+  | 'chakram'
+  | 'beam'
+  | 'wave'
+  | 'thunder_lance'
+  | 'flame_dagger'
+  | 'crimson_wave';
 
 export interface EliteAffixMeta {
   id: EliteAffix;
@@ -428,6 +436,8 @@ export interface ProjectileEntity {
   explosiveRadius?: number;
   shape?: ProjectileShape;
   homing?: boolean;
+  /** 雷霆枪芒剩余可召唤天降落雷的次数（防多穿透同帧无限爆雷） */
+  maxSkyStrikesLeft?: number;
 }
 
 export interface BeamEffectEntity {
@@ -450,7 +460,7 @@ export interface ShockwaveRingEntity {
   accentColor: string;
   life: number;
   maxLife: number;
-  kind: 'ring' | 'plasma' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'crimson_moon';
+  kind: 'ring' | 'plasma' | 'emp_blast' | 'frost_star' | 'flame_vortex' | 'arcane_hex' | 'crimson_moon';
   rotation: number;
 }
 
