@@ -231,6 +231,7 @@ let confirmResetPending = false;
 let confirmAbandonRunPending = false;
 let saveCodePanelMode: 'none' | 'export' | 'import' = 'none';
 let currentRunIsTrial = false;
+let resultDetailsOpen = false;
 let inspectedHeroId: HeroId = progressStore.getSelectedHeroId();
 let inspectedSkinId: string = progressStore.getSelectedSkinId(inspectedHeroId);
 let selectedChapterId: ChapterId = progressStore.getSelectedChapterId();
@@ -436,6 +437,7 @@ function resumeSavedRun(): boolean {
   currentRunIsTrial = saved.settlement.isTrial;
   lastRunUnlocks = { newHeroes: [], newSkins: [], stardustEarned: 0, masteryUps: [] };
   confirmAbandonRunPending = false;
+  resultDetailsOpen = false;
   loadoutPickerSlot = null;
   mobileDrawer = null;
   jukeboxPreview = null;
@@ -498,6 +500,7 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   }
   progressStore.clearRunCheckpoint();
   confirmAbandonRunPending = false;
+  resultDetailsOpen = false;
   currentRunIsTrial = isTrial;
   inspectedHeroId = finalHero;
   inspectedSkinId = finalSkin;
@@ -3647,7 +3650,7 @@ function renderOverlay(): void {
       : `<span class="result-syn-chip" style="color:#94a3b8;border-color:rgba(148,163,184,0.28);">未激活羁绊</span>`;
   const topDamageHtml = breakdown
     .filter((b) => b.damage > 0)
-    .slice(0, 4)
+    .slice(0, 6)
     .map(
       (b) => `
         <div class="result-dmg-row">
@@ -3671,101 +3674,182 @@ function renderOverlay(): void {
           : null
       : null;
 
-  overlayRoot.innerHTML = `
-    <div class="modal-card result-card" style="text-align:center;">
-      <div class="brand-title" style="font-size:30px;">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
-      <div style="font-size:13px;color:#94a3b8;">
-        ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波 · 击败 ${engine.totalKills} 只 · 最高连击 ${engine.maxCombo}
-      </div>
-      ${
-        mvp && mvp.damage > 0
-          ? `<div style="font-size:12.5px;color:#cbd5e1;">本局总伤害 <strong style="color:#f8fafc">${formatDamageNum(totalRunDamage)}</strong> · MVP：<strong style="color:${mvp.color}">${mvp.label}</strong>（${formatDamageNum(mvp.damage)} · ${Math.round(mvp.share * 100)}%）</div>`
-          : ''
-      }
-      <div class="stardust-reward-box">
-        ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
-      </div>
+  // 底部固定操作栏：1 枚通栏主按钮 + 严格 2 列等宽次级网格（按钮位置永远固定，零滚动即可操作）
+  let primaryBtnHtml = '';
+  const secondaryBtns: string[] = [];
+  if (isWin && nextChapter) {
+    primaryBtnHtml = `<button id="btn-next-chapter" class="btn btn-primary result-primary-btn">${ICONS.play(13)} 进入下一章：${nextChapter.name} ${ICONS.arrowRight(14)}</button>`;
+    if (!doubledStardustThisRun && earnedDust > 0) {
+      secondaryBtns.push(`<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`);
+    }
+    secondaryBtns.push(`<button id="btn-continue-endless" class="btn btn-cyan">${ICONS.play(12)} 携装续战 ∞ 无尽</button>`);
+  } else if (isWin && !engine.endlessMode && progressStore.isEndlessUnlocked()) {
+    primaryBtnHtml = `<button id="btn-continue-endless" class="btn btn-primary result-primary-btn">${ICONS.play(13)} 携当前装备续战 ∞ 无尽 ${ICONS.arrowRight(14)}</button>`;
+    if (!doubledStardustThisRun && earnedDust > 0) {
+      secondaryBtns.push(`<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`);
+    }
+    secondaryBtns.push(`<button id="btn-restart" class="btn btn-cyan">${ICONS.play(12)} 重玩本章</button>`);
+  } else {
+    primaryBtnHtml = `<button id="btn-restart" class="btn btn-primary result-primary-btn">${ICONS.play(13)} 再来一局</button>`;
+    if (!isWin && !engine.revivedThisRun) {
+      secondaryBtns.push(`<button id="btn-revive-ad" class="btn btn-ad">${ICONS.play(12)} 看广告满血复活 (1/1)</button>`);
+    }
+    if (!doubledStardustThisRun && earnedDust > 0) {
+      secondaryBtns.push(`<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`);
+    }
+  }
+  secondaryBtns.push(`<button id="btn-open-result-details" class="btn btn-ghost">📊 完整战报</button>`);
+  secondaryBtns.push(`<button id="btn-back-lobby" class="btn btn-ghost">${ICONS.home(13)} 回大厅</button>`);
+  const secondaryGridHtml = secondaryBtns
+    .map((html, idx) => {
+      const spanTwo = secondaryBtns.length % 2 === 1 && idx === secondaryBtns.length - 1;
+      return `<div class="result-sec-cell ${spanTwo ? 'span-2' : ''}">${html}</div>`;
+    })
+    .join('');
 
-      <div class="result-telemetry-box">
-        <div class="result-section-head">
-          <span>FINAL TELEMETRY // 终局面板属性</span>
-          <span>持有金币 ${engine.gold}${engine.stats.phaseShieldMax > 0 ? ` · 相位盾 ${engine.stats.phaseShieldMax}层` : ''}</span>
-        </div>
-        <div class="result-stats-grid">
-          <div class="result-stat-item"><span>最大生命</span><strong>${engine.stats.maxHp}</strong></div>
-          <div class="result-stat-item"><span>总伤倍率</span><strong style="color:#fb7185">×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
-          <div class="result-stat-item"><span>攻速倍率</span><strong style="color:#38bdf8">×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
-          <div class="result-stat-item"><span>暴击加成</span><strong style="color:#fde047">+${critBonusPct}%</strong></div>
-          <div class="result-stat-item"><span>护甲减伤</span><strong style="color:#a78bfa">${engine.stats.armor} (${armorRedPct}%)</strong></div>
-          <div class="result-stat-item"><span>闪避几率</span><strong style="color:#34d399">${dodgePct}%</strong></div>
-          <div class="result-stat-item"><span>暴击回血</span><strong style="color:#f472b6">+${engine.stats.lifesteal}</strong></div>
-          <div class="result-stat-item"><span>移动速度</span><strong>${effMoveSpd}</strong></div>
-          <div class="result-stat-item"><span>远程穿透</span><strong>+${engine.stats.bonusPierce}</strong></div>
-        </div>
-
-        <div class="result-section-head" style="margin-top:8px;">
-          <span>FINAL LOADOUT // 终局配装 (${engine.weapons.length}/${MAX_WEAPONS})</span>
-          <span class="result-syn-row">${finalSynergiesHtml}</span>
-        </div>
-        <div class="result-weapons-row">${finalWeaponsHtml}</div>
-
-        ${
-          topDamageHtml
-            ? `
-          <div class="result-section-head" style="margin-top:8px;">
-            <span>DAMAGE BREAKDOWN // 伤害构成 Top 4</span>
-            <span>累计 ${formatDamageNum(totalRunDamage)}</span>
+  const resultDetailsModalHtml = resultDetailsOpen
+    ? `
+      <div class="result-detail-backdrop" id="result-detail-backdrop">
+        <div class="modal-card result-detail-modal">
+          <div class="result-detail-head">
+            <div>
+              <div class="brand-title" style="font-size:20px;">本局完整战报</div>
+              <div class="brand-code">FINAL TELEMETRY // ${engine.getActiveHero().name} · 第 ${engine.waveIndex + 1} 波</div>
+            </div>
+            <button id="btn-close-result-details-top" class="btn btn-ghost" type="button" style="padding:5px 11px;font-size:12px;">✕ 关闭</button>
           </div>
-          <div class="result-dmg-list">${topDamageHtml}</div>
-        `
-            : ''
-        }
+          <div class="result-detail-scroll">
+            <div class="result-telemetry-box">
+              <div class="result-section-head">
+                <span>终局面板属性</span>
+                <span>持有金币 ${engine.gold}${engine.stats.phaseShieldMax > 0 ? ` · 相位盾 ${engine.stats.phaseShieldMax}层` : ''}</span>
+              </div>
+              <div class="result-stats-grid">
+                <div class="result-stat-item"><span>最大生命</span><strong>${engine.stats.maxHp}</strong></div>
+                <div class="result-stat-item"><span>总伤倍率</span><strong style="color:#fb7185">×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
+                <div class="result-stat-item"><span>攻速倍率</span><strong style="color:#38bdf8">×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
+                <div class="result-stat-item"><span>暴击加成</span><strong style="color:#fde047">+${critBonusPct}%</strong></div>
+                <div class="result-stat-item"><span>护甲减伤</span><strong style="color:#a78bfa">${engine.stats.armor} (${armorRedPct}%)</strong></div>
+                <div class="result-stat-item"><span>闪避几率</span><strong style="color:#34d399">${dodgePct}%</strong></div>
+                <div class="result-stat-item"><span>暴击回血</span><strong style="color:#f472b6">+${engine.stats.lifesteal}</strong></div>
+                <div class="result-stat-item"><span>移动速度</span><strong>${effMoveSpd}</strong></div>
+                <div class="result-stat-item"><span>远程穿透</span><strong>+${engine.stats.bonusPierce}</strong></div>
+              </div>
+
+              <div class="result-section-head" style="margin-top:8px;">
+                <span>终局配装 (${engine.weapons.length}/${MAX_WEAPONS})</span>
+                <span class="result-syn-row">${finalSynergiesHtml}</span>
+              </div>
+              <div class="result-weapons-row">${finalWeaponsHtml}</div>
+
+              ${
+                topDamageHtml
+                  ? `
+                <div class="result-section-head" style="margin-top:8px;">
+                  <span>伤害构成明细</span>
+                  <span>累计 ${formatDamageNum(totalRunDamage)}</span>
+                </div>
+                <div class="result-dmg-list">${topDamageHtml}</div>
+              `
+                  : ''
+              }
+            </div>
+          </div>
+          <div class="result-detail-foot">
+            <button id="btn-close-result-details" class="btn btn-primary result-primary-btn" type="button">返回结算</button>
+          </div>
+        </div>
       </div>
-      ${
-        isWin && nextChapter
-          ? `<div class="unlock-banner" style="border-color:rgba(251,191,36,0.55);background:rgba(251,191,36,0.12);color:#fef08a;">✦ 下一关已就绪：${nextChapter.code} ${nextChapter.name}（${nextChapter.difficultyLabel} ${nextChapter.difficultyStars}）</div>`
-          : isWin && !engine.endlessMode
-            ? `<div class="unlock-banner" style="border-color:rgba(192,132,252,0.55);background:rgba(192,132,252,0.14);color:#e9d5ff;">✦ 全部章节通关！已开启 ∞ 无尽突围冲榜模式</div>`
-            : ''
-      }
-      ${
-        masteryUpLabels.length > 0
-          ? `<div class="unlock-banner" style="border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.14);color:#bae6fd;">带出战利品 · 武器熟练度提升：${masteryUpLabels.join('、')}</div>`
-          : ''
-      }
-      ${
-        unlockedLabels.length > 0
-          ? `<div class="unlock-banner">进度达成 · 免费解锁：${unlockedLabels.join('、')}</div>`
-          : ''
-      }
-      <div class="btn-row" style="justify-content:center;margin-top:4px;flex-wrap:wrap;">
-        ${
-          !doubledStardustThisRun && earnedDust > 0
-            ? `<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`
-            : ''
-        }
-        ${
-          !isWin && !engine.revivedThisRun
-            ? `<button id="btn-revive-ad" class="btn btn-ad">${ICONS.play(12)} 看广告满血复活 (1/1)</button>`
-            : ''
-        }
-        <button id="btn-back-lobby" class="btn btn-ghost">${ICONS.home(14)} 回大厅</button>
+    `
+    : '';
+
+  overlayRoot.innerHTML = `
+    <div class="modal-card result-card result-card-compact" style="text-align:center;">
+      <div class="result-head">
+        <div class="brand-title result-title">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
+        <div class="result-sub">
+          ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波
+        </div>
+      </div>
+
+      <div class="result-body">
+        <div class="stardust-reward-box">
+          ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
+        </div>
+
+        <div class="result-kpi-grid">
+          <div class="result-kpi-card">
+            <span>击败敌数</span>
+            <strong>${engine.totalKills}</strong>
+          </div>
+          <div class="result-kpi-card">
+            <span>最高连击</span>
+            <strong style="color:#fde047">${engine.maxCombo}</strong>
+          </div>
+          <div class="result-kpi-card">
+            <span>本局总伤</span>
+            <strong style="color:#fb7185">${formatDamageNum(totalRunDamage)}</strong>
+          </div>
+          <div class="result-kpi-card">
+            <span>本局 MVP</span>
+            <strong style="color:${mvp?.color ?? '#38bdf8'}">${mvp && mvp.damage > 0 ? `${mvp.label.replace(/\(.*\)/, '')} ${Math.round(mvp.share * 100)}%` : '—'}</strong>
+          </div>
+        </div>
+
+        <div class="result-quick-strip">
+          <span>生命 <b>${engine.stats.maxHp}</b> · 总伤 <b>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</b> · 暴击 <b>+${critBonusPct}%</b> · 护甲 <b>${armorRedPct}%</b> · 闪避 <b>${dodgePct}%</b></span>
+        </div>
+
         ${
           isWin && nextChapter
-            ? `<button id="btn-continue-endless" class="btn btn-cyan">${ICONS.play(13)} 携装续战 ∞ 无尽</button>
-               <button id="btn-next-chapter" class="btn btn-primary">${ICONS.play(13)} 进入下一章：${nextChapter.name} ${ICONS.arrowRight(14)}</button>`
-            : isWin && !engine.endlessMode && progressStore.isEndlessUnlocked()
-              ? `<button id="btn-restart" class="btn btn-cyan">${ICONS.play(13)} 重玩本章</button>
-                 <button id="btn-continue-endless" class="btn btn-primary">${ICONS.play(13)} 携当前装备续战 ∞ 无尽 ${ICONS.arrowRight(14)}</button>`
-              : `<button id="btn-restart" class="btn btn-primary">${ICONS.play(13)} 再来一局</button>`
+            ? `<div class="unlock-banner result-compact-banner" style="border-color:rgba(251,191,36,0.55);background:rgba(251,191,36,0.12);color:#fef08a;">✦ 下一关已就绪：${nextChapter.code} ${nextChapter.name}（${nextChapter.difficultyLabel} ${nextChapter.difficultyStars}）</div>`
+            : isWin && !engine.endlessMode
+              ? `<div class="unlock-banner result-compact-banner" style="border-color:rgba(192,132,252,0.55);background:rgba(192,132,252,0.14);color:#e9d5ff;">✦ 全部章节通关！已开启 ∞ 无尽突围冲榜模式</div>`
+              : ''
+        }
+        ${
+          masteryUpLabels.length > 0
+            ? `<div class="unlock-banner result-compact-banner" style="border-color:rgba(56,189,248,0.55);background:rgba(56,189,248,0.14);color:#bae6fd;">熟练度提升：${masteryUpLabels.join('、')}</div>`
+            : ''
+        }
+        ${
+          unlockedLabels.length > 0
+            ? `<div class="unlock-banner result-compact-banner">免费解锁：${unlockedLabels.join('、')}</div>`
+            : ''
         }
       </div>
+
+      <div class="result-footer">
+        ${primaryBtnHtml}
+        <div class="result-secondary-grid">
+          ${secondaryGridHtml}
+        </div>
+      </div>
     </div>
+    ${resultDetailsModalHtml}
   `;
+
+  document.getElementById('btn-open-result-details')?.addEventListener('click', () => {
+    sound.playUiClick();
+    resultDetailsOpen = true;
+    renderOverlay();
+  });
+
+  const closeResultDetails = () => {
+    sound.playUiClick();
+    resultDetailsOpen = false;
+    renderOverlay();
+  };
+  document.getElementById('btn-close-result-details')?.addEventListener('click', closeResultDetails);
+  document.getElementById('btn-close-result-details-top')?.addEventListener('click', closeResultDetails);
+  document.getElementById('result-detail-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) closeResultDetails();
+  });
 
   document.getElementById('btn-next-chapter')?.addEventListener('click', () => {
     if (!nextChapter) return;
     sound.playUiClick();
+    resultDetailsOpen = false;
     progressStore.selectChapter(nextChapter.id);
     selectedChapterId = nextChapter.id;
     selectedEndless = false;
@@ -3774,6 +3858,7 @@ function renderOverlay(): void {
 
   document.getElementById('btn-continue-endless')?.addEventListener('click', () => {
     sound.play('merge');
+    resultDetailsOpen = false;
     selectedEndless = true;
     runRecorded = false;
     doubledStardustThisRun = false;
@@ -3800,6 +3885,7 @@ function renderOverlay(): void {
   document.getElementById('btn-revive-ad')?.addEventListener('click', async () => {
     const ok = await adManager.showRewardedVideo('revive');
     if (ok && engine.reviveWithAd()) {
+      resultDetailsOpen = false;
       runRecorded = false;
       doubledStardustThisRun = false;
       persistCurrentRunCheckpoint();
@@ -3811,6 +3897,7 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-back-lobby')?.addEventListener('click', () => {
+    resultDetailsOpen = false;
     engine.phase = 'menu';
     lastPhase = 'menu';
     joystick.reset();
@@ -3822,6 +3909,7 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-restart')?.addEventListener('click', () => {
+    resultDetailsOpen = false;
     launchRunWith(engine.activeHeroId, engine.activeSkinId);
   });
 }

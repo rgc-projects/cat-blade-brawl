@@ -5812,6 +5812,219 @@ body {
   }
 }
 
+/* ===== V1.25 精简结算屏（固定底部对称按钮栏 + 顶部胶囊避让 + 完整战报详情弹层） ===== */
+.result-card-compact {
+  width: min(560px, 94vw);
+  max-height: calc(100dvh - max(var(--safe-top) + 24px, var(--safe-capsule-bottom) + 14px) - var(--safe-bottom) - 20px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 18px 18px 16px;
+  gap: 10px;
+}
+
+html.has-capsule .result-card-compact {
+  margin-top: max(10px, calc(var(--safe-capsule-bottom) - var(--safe-top) + 8px));
+}
+
+.result-head {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.result-title {
+  font-size: 26px;
+  line-height: 1.15;
+}
+
+.result-sub {
+  font-size: 12.5px;
+  color: #94a3b8;
+}
+
+.result-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+  touch-action: pan-y;
+}
+
+.result-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.result-kpi-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.82);
+  border: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.result-kpi-card span {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.result-kpi-card strong {
+  font-size: 14px;
+  font-weight: 900;
+  color: #f8fafc;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.result-quick-strip {
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.45;
+}
+
+.result-quick-strip b {
+  color: #e2e8f0;
+  font-weight: 800;
+}
+
+.result-compact-banner {
+  padding: 7px 10px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  text-align: left;
+}
+
+.result-footer {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.result-primary-btn {
+  width: 100%;
+  justify-content: center;
+  padding: 11px 16px;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.result-secondary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.result-sec-cell {
+  display: flex;
+}
+
+.result-sec-cell.span-2 {
+  grid-column: span 2;
+}
+
+.result-sec-cell .btn {
+  width: 100%;
+  justify-content: center;
+  padding: 9px 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.result-detail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  background: rgba(2, 6, 23, 0.78);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(14px, var(--safe-capsule-bottom)) 12px max(14px, var(--safe-bottom));
+}
+
+.result-detail-modal {
+  width: min(620px, 95vw);
+  max-height: 86dvh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  overflow: hidden;
+}
+
+.result-detail-head {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.result-detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  touch-action: pan-y;
+}
+
+.result-detail-foot {
+  flex-shrink: 0;
+  padding-top: 4px;
+}
+
+@media (max-width: 720px), (orientation: portrait) {
+  .result-card-compact {
+    width: min(440px, 94vw);
+    padding: 14px 13px 13px;
+    gap: 8px;
+  }
+
+  .result-title {
+    font-size: 22px;
+  }
+
+  .result-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .result-kpi-card {
+    padding: 7px 6px;
+  }
+
+  .result-kpi-card strong {
+    font-size: 13px;
+  }
+
+  .result-primary-btn {
+    padding: 10px 12px;
+    font-size: 13.5px;
+  }
+
+  .result-sec-cell .btn {
+    padding: 8px 8px;
+    font-size: 12px;
+  }
+}
+
 /* ===== V1.25 局内断点续战提示条 & 设置内存档码面板 ===== */
 .resume-run-banner {
   display: flex;

@@ -144,12 +144,20 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
 
     const idleInput = { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
 
-    // 赤焰狐忍：开局双匕首 + 移速/暴击加成 + 焚天炎轮（持续 4s 护体炎轮 + 移速爆发）
+    // 赤焰狐忍：默认初始一近一远（疾风双刃 + 星环飞刃）+ 移速/暴击加成 + 焚天炎轮（玩家仍可在局外自由改双近战）
     const fox = new GameEngine(() => 0.5);
     fox.startNewRun('flame_fox', 'flame_fox_snow');
     expect(fox.weapons).toHaveLength(2);
     expect(fox.weapons[0].defId).toBe('dagger');
-    expect(fox.weapons[1].defId).toBe('dagger');
+    expect(fox.weapons[1].defId).toBe('chakram');
+
+    // 霜月剑猫：默认初始一近一远（绯月镰刀 + 紫晶法杖）；自定义双近战配置仍完全生效
+    const frostDefault = new GameEngine(() => 0.5);
+    frostDefault.startNewRun('frost_blade');
+    expect(frostDefault.weapons.map((w) => w.defId)).toEqual(['scythe', 'wand']);
+    const foxCustomMelee = new GameEngine(() => 0.5);
+    foxCustomMelee.startNewRun('flame_fox', undefined, {}, { customStarterWeaponIds: ['dagger', 'dagger'] });
+    expect(foxCustomMelee.weapons.map((w) => w.defId)).toEqual(['dagger', 'dagger']);
     expect(fox.stats.moveSpeed).toBeGreaterThan(260);
     expect(fox.triggerActiveSkill(idleInput)).toBe(true);
     expect(fox.ultZones.some((z) => z.kind === 'flame_vortex')).toBe(true);

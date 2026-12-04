@@ -39,14 +39,14 @@ export const HEROES: Record<HeroId, HeroDef> = {
     defaultSkinId: 'flame_fox_default',
     starterWeapons: [
       { defId: 'dagger', tier: 1 },
-      { defId: 'dagger', tier: 1 },
+      { defId: 'chakram', tier: 1 },
     ],
     statBonuses: {
       moveSpeedPct: 0.15,
       critPct: 0.12,
       attackSpeedPct: 0.08,
     },
-    statBadges: ['移速 +15%', '暴击 +12%', '双匕首'],
+    statBadges: ['移速 +15%', '暴击 +12%', '双刃+飞刃'],
     skill: {
       kind: 'flame_whirlwind',
       icon: '🔥',
@@ -124,19 +124,19 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'frost_blade',
     name: '霜月剑猫',
     title: '寒冰领域控场剑姬',
-    tagline: '镰刀太刀双切 · 4.5 秒极寒暴风雪领域与终焉碎冰爆',
+    tagline: '镰刀法杖双修 · 4.5 秒极寒暴风雪领域与终焉碎冰爆',
     rarity: '进阶',
     defaultSkinId: 'frost_blade_default',
     starterWeapons: [
       { defId: 'scythe', tier: 1 },
-      { defId: 'katana', tier: 1 },
+      { defId: 'wand', tier: 1 },
     ],
     statBonuses: {
       critPct: 0.1,
       armor: 2,
       dodgePct: 0.08,
     },
-    statBadges: ['暴击 +10%', '闪避 +8%', '镰刀+太刀'],
+    statBadges: ['暴击 +10%', '闪避 +8%', '镰刀+法杖'],
     skill: {
       kind: 'frost_nova',
       icon: '❄️',
