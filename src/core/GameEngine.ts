@@ -154,6 +154,8 @@ export class GameEngine {
   public playerOverdriveTimer = 0;
   public ecoMode = false;
   public showDamageNumbers = true;
+  /** 仅用于本地开发实机特效测试场：跳过刷怪/波次结算并防止主角死亡，正式玩法恒为 false */
+  public sandboxMode = false;
   public shopFreeRerollsUsed = 0;
   public readonly maxFreeRerollsPerWave = 1;
   public readonly maxAdRerollsPerWave = 1;
@@ -1900,8 +1902,10 @@ export class GameEngine {
     // 1. 玩家平滑惯性移动 + 椭圆脚步相位 + 脚步落地步尘
     this.updatePlayerMovement(dt, input);
 
-    // 2. 波次计时与刷怪
-    this.updateSpawner(dt);
+    // 2. 波次计时与刷怪（开发特效沙盒模式下关闭自动刷怪）
+    if (!this.sandboxMode) {
+      this.updateSpawner(dt);
+    }
 
     // 3. 更新 6 把可视化环身武器（独立瞄准 + 3 阶段挥砍/突刺/后坐力状态机）
     this.updateWeapons(dt, input);
@@ -1914,6 +1918,14 @@ export class GameEngine {
     this.updateEnemies(dt);
     this.updatePickups(dt);
     this.updateVisualLists(dt);
+
+    // 沙盒观察模式跳过波次倒计时与结算跳转，保留主角受击反馈但自动回满血
+    if (this.sandboxMode) {
+      if (this.playerHp < this.stats.maxHp) {
+        this.playerHp = this.stats.maxHp;
+      }
+      return;
+    }
 
     // 5. 波次结算判定：
     // - Boss 波次：击败 Boss 瞬间立刻清场结算通关；若倒计时归零 Boss 仍存活，则触发「超时死斗狂暴」逼出胜负！
@@ -5063,7 +5075,11 @@ export class GameEngine {
     this.onSound?.('hurt');
 
     if (this.playerHp <= 0) {
-      this.phase = 'defeat';
+      if (this.sandboxMode) {
+        this.playerHp = this.stats.maxHp;
+      } else {
+        this.phase = 'defeat';
+      }
     }
   }
 

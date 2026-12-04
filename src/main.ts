@@ -4703,6 +4703,24 @@ requestAnimationFrame(loop);
 })();
 
 if (import.meta.env.DEV) {
+  // 仅开发环境动态加载实机特效图书馆（F9 / 左下角入口），生产构建由 Vite/Rollup 编译期死代码消除彻底剔除（0 字节进正式包）
+  void import('./dev/DevVfxLab').then(({ mountDevVfxLab }) => {
+    let wasPausedBeforeLab = false;
+    mountDevVfxLab({
+      onOpen: () => {
+        if (engine.phase === 'combat') {
+          wasPausedBeforeLab = engine.paused;
+          engine.paused = true;
+        }
+      },
+      onClose: () => {
+        if (engine.phase === 'combat') {
+          engine.paused = wasPausedBeforeLab;
+        }
+      },
+    });
+  });
+
   const bakeTarget = new URLSearchParams(window.location.search).get('bakeBgm');
   if (bakeTarget) {
     void (async () => {
