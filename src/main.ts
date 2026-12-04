@@ -888,14 +888,101 @@ function renderPortraits(t: number): void {
   }
 }
 
+// ===== 全局覆盖层滚动位置保护（防止同页面/同弹窗重绘时列表跳回顶部或最左侧） =====
+interface ScrollPos {
+  top: number;
+  left: number;
+}
+
+const PAGE_SCROLL_SELECTORS = [
+  '.screen-shell',
+  '.lobby-body',
+  '.jukebox-grid',
+  '.codex-grid',
+  '.talent-grid',
+  '.quest-list',
+  '.roster-grid',
+  '.chapter-strip',
+  '.armory-layout',
+  '.armory-cards',
+  '.side-stats',
+  '.dps-list',
+  '.result-body',
+] as const;
+
+const MODAL_SCROLL_SELECTORS = [
+  '.modal-card',
+  '.loadout-grid',
+  '.mob-drawer-sheet',
+  '.mob-stats-sheet',
+  '.result-detail-scroll',
+  '.legal-body',
+] as const;
+
+let lastOverlayPageKey = '';
+let lastOverlayModalKey = '';
+
+function captureScrollPositions(selectors: readonly string[]): Map<string, ScrollPos> {
+  const map = new Map<string, ScrollPos>();
+  for (const sel of selectors) {
+    overlayRoot.querySelectorAll<HTMLElement>(sel).forEach((el, idx) => {
+      if (el.scrollTop > 0 || el.scrollLeft > 0) {
+        map.set(`${sel}#${idx}`, { top: el.scrollTop, left: el.scrollLeft });
+      }
+    });
+  }
+  return map;
+}
+
+function restoreScrollPositions(selectors: readonly string[], saved: Map<string, ScrollPos>): void {
+  if (saved.size === 0) return;
+  for (const sel of selectors) {
+    overlayRoot.querySelectorAll<HTMLElement>(sel).forEach((el, idx) => {
+      const pos = saved.get(`${sel}#${idx}`);
+      if (!pos) return;
+      el.scrollTop = pos.top;
+      el.scrollLeft = pos.left;
+    });
+  }
+}
+
+function beginOverlayRender(pageKey: string, modalKey = ''): () => void {
+  const pageSaved = pageKey === lastOverlayPageKey ? captureScrollPositions(PAGE_SCROLL_SELECTORS) : new Map<string, ScrollPos>();
+  const modalSaved =
+    modalKey !== '' && modalKey === lastOverlayModalKey
+      ? captureScrollPositions(MODAL_SCROLL_SELECTORS)
+      : new Map<string, ScrollPos>();
+  lastOverlayPageKey = pageKey;
+  lastOverlayModalKey = modalKey;
+  return () => {
+    restoreScrollPositions(PAGE_SCROLL_SELECTORS, pageSaved);
+    restoreScrollPositions(MODAL_SCROLL_SELECTORS, modalSaved);
+  };
+}
+
+function resetOverlayScrollKeys(): void {
+  lastOverlayPageKey = '';
+  lastOverlayModalKey = '';
+}
+
 // ===== 1. 全舞台英雄展示大厅 =====
 function renderLobbyOverlay(): void {
-  // 保留横向/纵向滚动条位置，避免点击右侧角色或章节后重绘弹回最左侧
-  const prevRosterEl = overlayRoot.querySelector<HTMLElement>('.roster-grid');
-  const prevChapterEl = overlayRoot.querySelector<HTMLElement>('.chapter-strip');
-  const prevRosterScrollLeft = prevRosterEl?.scrollLeft ?? 0;
-  const prevRosterScrollTop = prevRosterEl?.scrollTop ?? 0;
-  const prevChapterScrollLeft = prevChapterEl?.scrollLeft ?? 0;
+  const lobbyPageKey =
+    lobbyTab === 'codex'
+      ? `lobby:codex:${codexSubTab}`
+      : lobbyTab === 'quests'
+        ? `lobby:quests:${questSubTab}`
+        : `lobby:${lobbyTab}`;
+  const lobbyModalKey = legalModal
+    ? `legal:${legalModal}`
+    : settingsOpen
+      ? 'settings'
+      : loadoutPickerSlot !== null
+        ? `loadout:${loadoutPickerSlot}`
+        : mobileDrawer
+          ? `drawer:${mobileDrawer}`
+          : '';
+  const restoreScroll = beginOverlayRender(lobbyPageKey, lobbyModalKey);
 
   const snap = progressStore.getSnapshot();
   const activeHero = HEROES[inspectedHeroId];
@@ -1926,15 +2013,7 @@ function renderLobbyOverlay(): void {
     </div>
   `;
 
-  const nextRosterEl = overlayRoot.querySelector<HTMLElement>('.roster-grid');
-  if (nextRosterEl) {
-    nextRosterEl.scrollLeft = prevRosterScrollLeft;
-    nextRosterEl.scrollTop = prevRosterScrollTop;
-  }
-  const nextChapterEl = overlayRoot.querySelector<HTMLElement>('.chapter-strip');
-  if (nextChapterEl) {
-    nextChapterEl.scrollLeft = prevChapterScrollLeft;
-  }
+  restoreScroll();
 
   if (lobbyTab === 'heroes') {
     bindPortraitCanvases();
@@ -2555,6 +2634,10 @@ function renderLobbyOverlay(): void {
 
 // ===== 2. 全舞台《土豆兄弟》× 赛博军械库商店 =====
 function renderShopOverlay(): void {
+  const restoreScroll = beginOverlayRender(
+    `shop:w${engine.waveIndex}`,
+    shopStatsOpen ? 'shop-stats' : selectedSellUid !== null ? `sell:${selectedSellUid}` : '',
+  );
   const nextWaveNum = engine.waveIndex + 2;
 
   // 4 张切角稀有度商品卡（带武器实绘 Canvas + 前置绿红数值 + 右上角单图标锁定）
@@ -3020,6 +3103,7 @@ function renderShopOverlay(): void {
     </div>
   `;
 
+  restoreScroll();
   paintWeaponThumbs(overlayRoot);
 
   document.getElementById('btn-dismiss-shop-ftue')?.addEventListener('click', () => {
@@ -3154,6 +3238,7 @@ function renderShopOverlay(): void {
 
 // ===== 3. 精英宝箱三选一金色祝福弹窗 =====
 function renderBlessingOverlay(): void {
+  const restoreScroll = beginOverlayRender(`blessing:w${engine.waveIndex}`, 'blessing');
   const canExtraAd =
     engine.blessingExtraAdsUsed < 2 && engine.pendingBlessings.length > engine.blessingPicksRemaining;
   const cardsHtml = engine.pendingBlessings
@@ -3200,6 +3285,8 @@ function renderBlessingOverlay(): void {
     </div>
   `;
 
+  restoreScroll();
+
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-blessing]').forEach((btn) => {
     btn.addEventListener('click', () => {
       if (engine.chooseBlessing(btn.dataset.pickBlessing!)) {
@@ -3223,6 +3310,7 @@ function renderBlessingOverlay(): void {
 
 // ===== 4. 暂停面板（实时 DPS + 局内快捷设置 + 放弃返回大厅二次确认） =====
 function renderPauseOverlay(): void {
+  const restoreScroll = beginOverlayRender(`pause:${pauseView}`, `pause:${pauseView}`);
   const snap = progressStore.getSnapshot();
   const bgmPct = Math.round(sound.getBgmVolume() * 100);
   const sfxPct = Math.round(sound.getSfxVolume() * 100);
@@ -3389,6 +3477,8 @@ function renderPauseOverlay(): void {
       }
     </div>
   `;
+
+  restoreScroll();
 
   document.getElementById('btn-pause-tab-dps')?.addEventListener('click', () => {
     sound.playUiClick();
@@ -3580,6 +3670,7 @@ function renderOverlay(): void {
     }
     overlayRoot.classList.remove('active');
     overlayRoot.innerHTML = '';
+    resetOverlayScrollKeys();
     renderWeaponsDock();
     return;
   }
@@ -3801,6 +3892,10 @@ function renderOverlay(): void {
     `
     : '';
 
+  const restoreResultScroll = beginOverlayRender(
+    `result:${engine.phase}:w${engine.waveIndex}`,
+    resultDetailsOpen ? 'result-detail' : '',
+  );
   overlayRoot.innerHTML = `
     <div class="modal-card result-card result-card-compact" style="text-align:center;">
       <div class="result-head">
@@ -3866,6 +3961,8 @@ function renderOverlay(): void {
     </div>
     ${resultDetailsModalHtml}
   `;
+
+  restoreResultScroll();
 
   document.getElementById('btn-open-result-details')?.addEventListener('click', () => {
     sound.playUiClick();
