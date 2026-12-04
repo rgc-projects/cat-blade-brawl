@@ -122,7 +122,7 @@ export interface MilestoneProgressItem {
   claimed: boolean;
 }
 
-export const DAILY_HERO_TRIAL_LIMIT = 2;
+export const DAILY_HERO_TRIAL_LIMIT = 1;
 const STORAGE_KEY = 'cat_blade_brawl_progress_v1';
 const STORAGE_BACKUP_KEY = 'cat_blade_brawl_progress_v1_bak';
 const RUN_CHECKPOINT_KEY = 'cat_blade_brawl_run_v1';

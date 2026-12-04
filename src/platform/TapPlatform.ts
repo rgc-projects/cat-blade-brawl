@@ -122,7 +122,7 @@ export class TapPlatformAdapter {
       if (cap && winW > 0 && cap.width > 0) {
         capsuleRight = Math.max(right, Math.round(winW - cap.left + 8));
         capsuleTop = Math.max(top, Math.round(cap.top));
-        capsuleBottom = Math.max(top, Math.round(cap.bottom + 6));
+        capsuleBottom = Math.max(top + 44, Math.round(cap.bottom + 8));
       }
       return { top, right, bottom, left, capsuleRight, capsuleTop, capsuleBottom };
     } catch {

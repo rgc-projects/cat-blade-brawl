@@ -22,11 +22,13 @@
   --mini-safe-left: 0px;
   --mini-safe-right: 0px;
   --mini-capsule-right: 0px;
+  --mini-capsule-bottom: 0px;
   --safe-top: max(env(safe-area-inset-top, 0px), var(--mini-safe-top));
   --safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--mini-safe-bottom));
   --safe-left: max(env(safe-area-inset-left, 0px), var(--mini-safe-left));
   --safe-right: max(env(safe-area-inset-right, 0px), var(--mini-safe-right));
   --safe-capsule-right: max(env(safe-area-inset-right, 0px), var(--mini-capsule-right));
+  --safe-capsule-bottom: max(var(--safe-top), var(--mini-capsule-bottom));
 }
 
 * {
@@ -3103,15 +3105,27 @@ body {
 
   .hud-top-right {
     top: calc(var(--safe-top) + 8px);
-    right: calc(var(--safe-capsule-right) + 10px);
-    gap: 5px;
+    right: calc(var(--safe-right) + 10px);
+    gap: 6px;
+  }
+
+  /* TapTap/小游戏竖屏：右上系统胶囊占顶行右侧，把音乐/音效/暂停优雅移至胶囊正下方右侧，绝不挤撞血条 */
+  html.has-capsule .hud-top-right {
+    top: calc(max(var(--safe-top) + 46px, var(--safe-capsule-bottom)) + 4px);
+    right: calc(var(--safe-right) + 10px);
+    gap: 6px;
   }
 
   .hud-perf-pill {
-    top: calc(var(--safe-top) + 48px);
+    top: calc(var(--safe-top) + 50px);
     right: 10px;
     font-size: 9.5px;
     padding: 3px 7px;
+  }
+
+  html.has-capsule .hud-perf-pill {
+    top: calc(max(var(--safe-top) + 46px, var(--safe-capsule-bottom)) + 48px);
+    right: calc(var(--safe-right) + 10px);
   }
 
   #btn-aim-mode {
@@ -3120,8 +3134,8 @@ body {
 
   .hud-top-right .hud-btn {
     padding: 0;
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
     justify-content: center;
     font-size: 0;
     gap: 0;
@@ -3138,6 +3152,10 @@ body {
     padding: 4px 18px 5px;
   }
 
+  html.has-capsule .hud-top-center {
+    top: calc(max(var(--safe-top) + 102px, var(--safe-capsule-bottom) + 52px));
+  }
+
   .wave-title {
     font-size: 10px;
     letter-spacing: 0.8px;
@@ -3150,6 +3168,10 @@ body {
   .boss-hud-bar {
     top: calc(var(--safe-top) + 154px);
     width: min(320px, 88vw);
+  }
+
+  html.has-capsule .boss-hud-bar {
+    top: calc(max(var(--safe-top) + 156px, var(--safe-capsule-bottom) + 106px));
   }
 
   .boss-warn-banner {

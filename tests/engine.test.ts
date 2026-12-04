@@ -343,9 +343,8 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
     let day = '2026-12-01';
     const store = new ProgressStore(backend, () => day);
 
-    // 每日试玩额度 2 次
-    expect(store.getRemainingHeroTrials()).toBe(2);
-    expect(store.consumeHeroTrial()).toBe(true);
+    // 每日免费试玩额度 1 次（免广告直接试玩，次日自动重置）
+    expect(store.getRemainingHeroTrials()).toBe(1);
     expect(store.consumeHeroTrial()).toBe(true);
     expect(store.consumeHeroTrial()).toBe(false);
 
@@ -373,7 +372,7 @@ describe('Milestone 2: Star Talents, Daily Quests & Hero Trial Quota', () => {
 
     // 次日自动重置试玩次数、悬赏进度与全勤宝箱状态
     day = '2026-12-02';
-    expect(store.getRemainingHeroTrials()).toBe(2);
+    expect(store.getRemainingHeroTrials()).toBe(1);
     expect(store.getDailyQuestStates().every((q) => q.current === 0 && !q.claimed)).toBe(true);
     expect(store.getDailyBonusChestState().claimed).toBe(false);
   });

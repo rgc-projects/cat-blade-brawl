@@ -88,6 +88,11 @@ function applySafeAreaCssVars(): void {
   rootStyle.setProperty('--mini-safe-left', `${insets.left}px`);
   rootStyle.setProperty('--mini-safe-right', `${insets.right}px`);
   rootStyle.setProperty('--mini-capsule-right', `${insets.capsuleRight}px`);
+  rootStyle.setProperty('--mini-capsule-bottom', `${insets.capsuleBottom}px`);
+  document.documentElement.classList.toggle(
+    'has-capsule',
+    insets.capsuleRight > 0 || tapPlatform.isMiniGameEnv(),
+  );
 }
 
 function syncStageViewport(): void {
@@ -2486,9 +2491,10 @@ function renderLobbyOverlay(): void {
     launchRunWith(inspectedHeroId, inspectedSkinId);
   });
 
-  document.getElementById('btn-hero-trial')?.addEventListener('click', async () => {
-    const ok = await adManager.showRewardedVideo('hero_trial');
-    if (ok && progressStore.consumeHeroTrial()) {
+  document.getElementById('btn-hero-trial')?.addEventListener('click', () => {
+    sound.playUiClick();
+    if (progressStore.consumeHeroTrial()) {
+      showToast(`已开启今日免费试玩：体验强力英雄「${HEROES[inspectedHeroId].name}」！`);
       launchRunWith(inspectedHeroId, HEROES[inspectedHeroId].defaultSkinId, true);
     }
   });
