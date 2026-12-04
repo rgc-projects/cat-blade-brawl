@@ -14,7 +14,7 @@ import { ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
 import { getTalentUpgradeCost } from '@core/meta';
-import { AdManager } from '@platform/AdManager';
+import { AdManager, TAPTAP_AD_SPACE_PORTRAIT } from '@platform/AdManager';
 import { ProgressStore, StorageBackend } from '@platform/ProgressStore';
 import {
   AGE_RATING_CONTENT,
@@ -2243,22 +2243,92 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       expect(allCopy).not.toContain(banned);
     }
 
-    // 3. AdManager 占位符安全拦截：TapTap 真机容器若仍为 REPLACE_WITH_* 占位串，不调用非法 ID 且安全返回 false
+    // 3. AdManager 已接入 TapTap 正式激励视频位 (1065042)，支持单例复用 + show失败自动load重试 + isEnded校验 + 占位符安全拦截
     const ad = new AdManager();
-    expect(ad.isAdUnitConfigured('shop_refresh')).toBe(false);
-    const g = globalThis as unknown as { tap?: { createRewardedVideoAd?: (opts: { adUnitId: string }) => unknown } };
+    expect(ad.isAdUnitConfigured('shop_refresh')).toBe(true);
+    expect(ad.getAdUnitId('shop_refresh')).toBe(TAPTAP_AD_SPACE_PORTRAIT);
+    expect(ad.isAdUnitConfigured('shop_refresh', 'REPLACE_WITH_TEST')).toBe(false);
+
+    type MockCloseCb = (res?: { isEnded?: boolean }) => void;
+    type MockErrCb = (err: unknown) => void;
+    const g = globalThis as unknown as {
+      tap?: {
+        createRewardedVideoAd?: (opts: { adUnitId: string }) => {
+          load(): Promise<void>;
+          show(): Promise<void>;
+          onClose(cb: MockCloseCb): void;
+          offClose(cb: MockCloseCb): void;
+          onError(cb: MockErrCb): void;
+          offError(cb: MockErrCb): void;
+        };
+      };
+    };
     const prevTap = g.tap;
     let createCalls = 0;
+    let loadCalls = 0;
+    let showCalls = 0;
+    let createdWithId = '';
+    let closeCb: MockCloseCb | null = null;
+    let shouldFirstShowReject = true;
+    let nextIsEnded = true;
     try {
       g.tap = {
-        createRewardedVideoAd: () => {
+        createRewardedVideoAd: (opts) => {
           createCalls++;
-          throw new Error('should not be called for placeholder adUnitId');
+          createdWithId = opts.adUnitId;
+          return {
+            load: async () => {
+              loadCalls++;
+            },
+            show: async () => {
+              showCalls++;
+              if (shouldFirstShowReject) {
+                shouldFirstShowReject = false;
+                throw new Error('not loaded yet');
+              }
+              queueMicrotask(() => closeCb?.({ isEnded: nextIsEnded }));
+            },
+            onClose: (cb) => {
+              closeCb = cb;
+            },
+            offClose: (cb) => {
+              if (closeCb === cb) closeCb = null;
+            },
+            onError: () => {},
+            offError: () => {},
+          };
         },
       };
-      const ok = await ad.showRewardedVideo('shop_refresh');
-      expect(ok).toBe(false);
+
+      // (a) 占位符安全拦截：误传 REPLACE_WITH_* 时不调 SDK 且返回 false
+      expect(await ad.showRewardedVideo('shop_refresh', 'REPLACE_WITH_TEST')).toBe(false);
       expect(createCalls).toBe(0);
+
+      // (b) 正式广告位：首次 show() 抛错自动 load() -> show() 重试，且 isEnded=true 发放奖励
+      let beforeHooks = 0;
+      let afterHooks = 0;
+      ad.setHooks({
+        onBeforeShow: () => {
+          beforeHooks++;
+        },
+        onAfterClose: () => {
+          afterHooks++;
+        },
+      });
+      expect(await ad.showRewardedVideo('shop_refresh')).toBe(true);
+      expect(createdWithId).toBe(TAPTAP_AD_SPACE_PORTRAIT);
+      expect(createCalls).toBe(1);
+      expect(loadCalls).toBe(1);
+      expect(showCalls).toBe(2);
+      expect(beforeHooks).toBe(1);
+      expect(afterHooks).toBe(1);
+
+      // (c) 单例复用 + 中途关闭 (isEnded=false) 不发奖
+      nextIsEnded = false;
+      expect(await ad.showRewardedVideo('revive')).toBe(false);
+      expect(createCalls).toBe(1); // 同 adUnitId 严格复用单例
+      expect(beforeHooks).toBe(2);
+      expect(afterHooks).toBe(2);
     } finally {
       if (prevTap === undefined) delete g.tap;
       else g.tap = prevTap;

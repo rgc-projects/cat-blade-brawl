@@ -11,8 +11,12 @@
 
 ---
 
-## 二、正式激励视频广告位配置
-在 TapTap 开发者后台创建激励视频广告位后，打开 [`src/platform/AdManager.ts`](../src/platform/AdManager.ts)，替换 `AD_UNIT_MAP` 中的 8 个占位 ID（可共用 1~3 个广告位 ID，也可拆分归因）：
+## 二、正式激励视频广告位配置（已接入生效）
+[`src/platform/AdManager.ts`](../src/platform/AdManager.ts) 已接入《猫刃突围》（`app_id: 1118900`）TapTap 官方分配的正式激励视频广告位：
+- **竖屏激励视频位（主包方向 `screen_orientation=1`）**：`1065042`
+- **横屏激励视频位（宽屏容器自适应 `screen_orientation=0`）**：`1065044`
+
+采用 TapTap 官方推荐 **单例实例复用（`tap.createRewardedVideoAd({ adUnitId })`）+ `show()` 失败自动 `load() → show()` 重试 + `res.isEnded` 完整观看发奖校验**，8 大主动激励场景与频控策略如下：
 
 | 场景键 (`AdScene`) | 触发位置 | 频控与防骚扰策略 |
 | :--- | :--- | :--- |
