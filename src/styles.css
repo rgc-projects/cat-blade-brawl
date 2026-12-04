@@ -2462,8 +2462,8 @@ body {
 }
 
 .codex-card.undiscovered {
-  opacity: 0.42;
-  border-color: rgba(148, 163, 184, 0.18);
+  opacity: 0.64;
+  border-color: rgba(148, 163, 184, 0.24);
 }
 
 .codex-title {
