@@ -43,6 +43,7 @@ export interface DailyProgressState {
 
 export type QualityMode = 'high' | 'eco';
 export type TargetFps = 60 | 90 | 120;
+export type SkillHandMode = 'right' | 'left';
 
 export interface CodexDiscoveryState {
   weapons: string[];
@@ -85,6 +86,7 @@ export interface ProgressSnapshot {
   showDamageNumbers: boolean;
   showPerfOverlay: boolean;
   screenShakeEnabled: boolean;
+  skillHand: SkillHandMode;
   tutorialSeenCombat: boolean;
   tutorialSeenShop: boolean;
 }
@@ -301,6 +303,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     showDamageNumbers: true,
     showPerfOverlay: false,
     screenShakeEnabled: true,
+    skillHand: 'right',
     tutorialSeenCombat: false,
     tutorialSeenShop: false,
   };
@@ -500,6 +503,7 @@ export class ProgressStore {
         showDamageNumbers: parsed.showDamageNumbers !== false,
         showPerfOverlay: Boolean(parsed.showPerfOverlay),
         screenShakeEnabled: parsed.screenShakeEnabled !== false,
+        skillHand: parsed.skillHand === 'left' ? 'left' : 'right',
         tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
       };
@@ -829,6 +833,15 @@ export class ProgressStore {
 
   public setScreenShakeEnabled(flag: boolean): void {
     this.data.screenShakeEnabled = flag;
+    this.save();
+  }
+
+  public getSkillHand(): SkillHandMode {
+    return this.data.skillHand === 'left' ? 'left' : 'right';
+  }
+
+  public setSkillHand(hand: SkillHandMode): void {
+    this.data.skillHand = hand === 'left' ? 'left' : 'right';
     this.save();
   }
 

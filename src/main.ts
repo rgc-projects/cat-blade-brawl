@@ -112,7 +112,11 @@ function applyQualityMode(mode: QualityMode): void {
   engine.ecoMode = mode === 'eco';
   syncStageViewport();
 }
+function applySkillHand(): void {
+  document.documentElement.classList.toggle('skill-left', progressStore.getSkillHand() === 'left');
+}
 applyQualityMode(progressStore.getQualityMode());
+applySkillHand();
 engine.showDamageNumbers = progressStore.getShowDamageNumbers();
 engine.screenShakeEnabled = progressStore.getScreenShakeEnabled();
 window.addEventListener('resize', () => syncStageViewport());
@@ -1595,6 +1599,12 @@ function renderLobbyOverlay(): void {
             </button>
           </div>
           <div class="setting-row">
+            <span>大招按键热区（竖屏拇指自适应）</span>
+            <button id="btn-toggle-skill-hand" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;">
+              ${progressStore.getSkillHand() === 'left' ? '左手热区（左）' : '右手热区（右）'}
+            </button>
+          </div>
+          <div class="setting-row">
             <span>实时帧率与实体监控角标</span>
             <button id="btn-toggle-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
               ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
@@ -2233,6 +2243,15 @@ function renderLobbyOverlay(): void {
     renderLobbyOverlay();
   });
 
+  document.getElementById('btn-toggle-skill-hand')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = progressStore.getSkillHand() === 'left' ? 'right' : 'left';
+    progressStore.setSkillHand(next);
+    applySkillHand();
+    showToast(next === 'left' ? '大招按键已切换至左手舒适热区' : '大招按键已切换至右手舒适热区');
+    renderLobbyOverlay();
+  });
+
   document.getElementById('btn-toggle-perf')?.addEventListener('click', () => {
     sound.playUiClick();
     const next = !progressStore.getShowPerfOverlay();
@@ -2311,6 +2330,7 @@ function renderLobbyOverlay(): void {
       return;
     }
     applyQualityMode(progressStore.getQualityMode());
+    applySkillHand();
     targetFps = progressStore.getTargetFps();
     showPerfOverlay = progressStore.getShowPerfOverlay();
     engine.showDamageNumbers = progressStore.getShowDamageNumbers();
@@ -2336,6 +2356,7 @@ function renderLobbyOverlay(): void {
       return;
     }
     progressStore.resetAllProgress();
+    applySkillHand();
     sound.setVolumes(progressStore.getBgmVolume(), progressStore.getSfxVolume());
     inspectedHeroId = 'star_cat';
     inspectedSkinId = HEROES.star_cat.defaultSkinId;
@@ -3273,6 +3294,12 @@ function renderPauseOverlay(): void {
         </button>
       </div>
       <div class="setting-row">
+        <span>大招按键热区（竖屏拇指自适应）</span>
+        <button id="btn-pause-skill-hand" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
+          ${progressStore.getSkillHand() === 'left' ? '左手热区（左）' : '右手热区（右）'}
+        </button>
+      </div>
+      <div class="setting-row">
         <span>实时帧率与实体监控角标</span>
         <button id="btn-pause-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
           ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
@@ -3482,6 +3509,14 @@ function renderPauseOverlay(): void {
       engine.camKickX = 0;
       engine.camKickY = 0;
     }
+    renderPauseOverlay();
+  });
+
+  document.getElementById('btn-pause-skill-hand')?.addEventListener('click', () => {
+    sound.playUiClick();
+    const next = progressStore.getSkillHand() === 'left' ? 'right' : 'left';
+    progressStore.setSkillHand(next);
+    applySkillHand();
     renderPauseOverlay();
   });
 

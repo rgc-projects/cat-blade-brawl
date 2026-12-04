@@ -2458,7 +2458,7 @@ body {
 
   .hud-top-right {
     top: calc(var(--safe-top) + 8px);
-    right: calc(var(--safe-capsule-right) + 10px);
+    right: calc(var(--safe-right) + 10px);
   }
 
   /* 手机端战斗极简视野：隐藏底部厚重武器方块栏（武器已绕身实时可见，暂停/商店可看详情） */
@@ -3103,29 +3103,20 @@ body {
     font-size: 10px;
   }
 
-  .hud-top-right {
-    top: calc(var(--safe-top) + 8px);
-    right: calc(var(--safe-right) + 10px);
-    gap: 6px;
-  }
-
-  /* TapTap/小游戏竖屏：右上系统胶囊占顶行右侧，把音乐/音效/暂停优雅移至胶囊正下方右侧，绝不挤撞血条 */
+  /* 手机竖屏：音乐/音效/暂停始终右对齐放在右上胶囊正下方（不依赖 runtime 探测、绝不挤进中间撞血条！） */
+  .hud-top-right,
   html.has-capsule .hud-top-right {
-    top: calc(max(var(--safe-top) + 46px, var(--safe-capsule-bottom)) + 4px);
-    right: calc(var(--safe-right) + 10px);
+    top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px));
+    right: 10px;
     gap: 6px;
   }
 
-  .hud-perf-pill {
-    top: calc(var(--safe-top) + 50px);
+  .hud-perf-pill,
+  html.has-capsule .hud-perf-pill {
+    top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px) + 44px);
     right: 10px;
     font-size: 9.5px;
     padding: 3px 7px;
-  }
-
-  html.has-capsule .hud-perf-pill {
-    top: calc(max(var(--safe-top) + 46px, var(--safe-capsule-bottom)) + 48px);
-    right: calc(var(--safe-right) + 10px);
   }
 
   #btn-aim-mode {
@@ -3147,13 +3138,10 @@ body {
     vertical-align: 0;
   }
 
-  .hud-top-center {
-    top: calc(var(--safe-top) + 100px);
-    padding: 4px 18px 5px;
-  }
-
+  .hud-top-center,
   html.has-capsule .hud-top-center {
-    top: calc(max(var(--safe-top) + 102px, var(--safe-capsule-bottom) + 52px));
+    top: calc(max(var(--safe-top) + 106px, var(--safe-capsule-bottom) + 56px));
+    padding: 4px 18px 5px;
   }
 
   .wave-title {
@@ -3165,13 +3153,10 @@ body {
     font-size: 20px;
   }
 
-  .boss-hud-bar {
-    top: calc(var(--safe-top) + 154px);
-    width: min(320px, 88vw);
-  }
-
+  .boss-hud-bar,
   html.has-capsule .boss-hud-bar {
-    top: calc(max(var(--safe-top) + 156px, var(--safe-capsule-bottom) + 106px));
+    top: calc(max(var(--safe-top) + 160px, var(--safe-capsule-bottom) + 110px));
+    width: min(320px, 88vw);
   }
 
   .boss-warn-banner {
@@ -3184,35 +3169,86 @@ body {
   }
 
   .hud-synergies {
-    bottom: calc(var(--safe-bottom) + 38px);
-    left: 12px;
-    max-width: calc(100vw - 122px);
+    bottom: calc(var(--safe-bottom) + clamp(24px, 3.8dvh, 42px));
+    left: 14px;
+    max-width: calc(100vw - 124px);
     gap: 5px;
   }
 
-  /* 竖屏右手拇指黄金弧线定位，与左下羁绊栏共享底部水平视觉基线 */
+  /* 全面屏竖屏拇指舒适热区（自适应 16:9 ~ 21:9 全面屏，远离底部系统手势条，自然握持轻松触发） */
   .skill-orb-btn {
-    width: 74px;
-    height: 74px;
-    bottom: calc(var(--safe-bottom) + 30px);
-    right: 18px;
+    width: 78px;
+    height: 78px;
+    bottom: calc(var(--safe-bottom) + clamp(92px, 14dvh, 148px));
+    right: clamp(22px, 6.5vw, 34px);
+  }
+
+  html.skill-left .skill-orb-btn {
+    right: auto;
+    left: clamp(22px, 6.5vw, 34px);
+  }
+
+  html.skill-left .hud-synergies {
+    left: auto;
+    right: 14px;
+    justify-content: flex-end;
   }
 
   .skill-orb-core {
-    width: 64px;
-    height: 64px;
+    width: 68px;
+    height: 68px;
   }
 
   .skill-orb-icon {
-    font-size: 26px;
+    font-size: 27px;
   }
 
   .ftue-combat-tip {
     width: min(340px, 90vw);
-    bottom: calc(var(--safe-bottom) + 156px);
+    bottom: calc(var(--safe-bottom) + clamp(190px, 26dvh, 250px));
     font-size: 11px;
     padding: 7px 10px;
   }
+}
+
+/* 兼容宽屏竖置或高分屏 WebView 的 JS 竖屏类兜底 */
+html.is-portrait .hud-top-right {
+  top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px));
+  right: 10px;
+}
+
+html.is-portrait .hud-perf-pill {
+  top: calc(max(var(--safe-top) + 56px, var(--safe-capsule-bottom) + 6px) + 44px);
+  right: 10px;
+}
+
+html.is-portrait .hud-top-center {
+  top: calc(max(var(--safe-top) + 106px, var(--safe-capsule-bottom) + 56px));
+}
+
+html.is-portrait .boss-hud-bar {
+  top: calc(max(var(--safe-top) + 160px, var(--safe-capsule-bottom) + 110px));
+}
+
+html.is-portrait .skill-orb-btn {
+  bottom: calc(var(--safe-bottom) + clamp(92px, 14dvh, 148px));
+  right: clamp(22px, 6.5vw, 34px);
+}
+
+html.is-portrait.skill-left .skill-orb-btn {
+  right: auto;
+  left: clamp(22px, 6.5vw, 34px);
+}
+
+html.is-portrait .hud-synergies {
+  bottom: calc(var(--safe-bottom) + clamp(24px, 3.8dvh, 42px));
+  left: 14px;
+}
+
+html.is-portrait.skill-left .hud-synergies {
+  left: auto;
+  right: 14px;
+  justify-content: flex-end;
 }
 
 /* ----- 手机横屏模式（高度 <= 540px，如 844×390 / 915×412） ----- */
@@ -3532,6 +3568,11 @@ body {
   .hud-top-left {
     width: 174px;
     padding: 6px 9px;
+  }
+
+  .hud-top-right {
+    top: calc(var(--safe-top) + 8px);
+    right: calc(var(--safe-capsule-right) + 10px);
   }
 
   .hud-top-center {
@@ -5995,6 +6036,7 @@ html.has-capsule .result-card-compact {
     width: min(440px, 94vw);
     padding: 14px 13px 13px;
     gap: 8px;
+    margin-top: max(38px, calc(var(--safe-capsule-bottom) - var(--safe-top) + 10px));
   }
 
   .result-title {

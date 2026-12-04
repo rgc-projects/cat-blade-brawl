@@ -2451,8 +2451,17 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(newDeviceStore.getSnapshot().stardust).toBe(recovered.getSnapshot().stardust);
     expect(newDeviceStore.getSnapshot().totalKills).toBe(recovered.getSnapshot().totalKills);
 
-    // resetAllProgress 同步清理断点档
+    // 6. 竖屏左右手大招键热区偏好持久化、跨设备同步与重置恢复默认右置
+    expect(recovered.getSkillHand()).toBe('right');
+    recovered.setSkillHand('left');
+    expect(recovered.getSkillHand()).toBe('left');
+    const codeWithHand = recovered.exportSaveCode();
+    expect(newDeviceStore.importSaveCode(codeWithHand).ok).toBe(true);
+    expect(newDeviceStore.getSkillHand()).toBe('left');
+
+    // resetAllProgress 同步清理断点档并恢复右手默认布局
     recovered.resetAllProgress();
     expect(recovered.hasRunCheckpoint()).toBe(false);
+    expect(recovered.getSkillHand()).toBe('right');
   });
 });
