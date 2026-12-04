@@ -9,6 +9,12 @@ import {
   onHdWeaponSpriteReady,
   preloadHdWeaponSprites,
 } from './weaponSprites';
+import {
+  drawHdEnemySprite,
+  isHdEnemySpriteReady,
+  onHdEnemySpriteReady,
+  preloadHdEnemySprites,
+} from './enemySprites';
 import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
@@ -148,6 +154,7 @@ export class RigRenderer {
     this.initDigitAtlases();
     this.initVfxSprites();
     preloadHdWeaponSprites();
+    preloadHdEnemySprites();
     // 移动端 WebView GPU 上下文偶发回收恢复时，自动重设 DPR 矩阵并重建离屏精灵，根治“卡一下缩成左上角半屏”
     if (typeof canvas.addEventListener === 'function') {
       canvas.addEventListener('contextrestored', () => {
@@ -3043,7 +3050,7 @@ export class RigRenderer {
     if (e.isBoss || e.isElite || pct < 1) {
       const bw = e.isBoss ? 104 : e.isElite ? 62 : Math.max(26, r * 1.9);
       const bh = e.isBoss ? 7 : e.isElite ? 5 : 3.5;
-      const by = -r - (e.isBoss ? 24 : e.isElite ? 16 : 12);
+      const by = -r - (e.isBoss ? 36 : e.isElite ? 16 : 12);
       ctx.fillStyle = 'rgba(9, 13, 26, 0.88)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
       ctx.fillStyle = e.isBoss
@@ -3073,7 +3080,7 @@ export class RigRenderer {
     if (e.shockTimer && e.shockTimer > 0) badges.push({ kind: 'thunder', color: '#fde047' });
     if (e.shatterTimer && e.shatterTimer > 0) badges.push({ kind: 'shatter', color: '#c084fc' });
     if (badges.length > 0) {
-      const py = -r - (e.isBoss ? 32 : 20);
+      const py = -r - (e.isBoss ? 46 : 20);
       const spacing = isClassicVfx ? 7 : 9;
       const startX = -((badges.length - 1) * spacing) / 2;
       for (let idx = 0; idx < badges.length; idx++) {
@@ -3128,6 +3135,10 @@ export class RigRenderer {
     bodyCol: string,
     t: number,
   ): void {
+    // 路线 B：优先绘制全 16 种霓虹赛博高清妖灵/首领 PNG（单次 drawImage + 弹性程序化动态）；classic_v1 或未解码时回退原生矢量骨骼
+    if (getVisualProfile().weaponPack !== 'classic_v1' && drawHdEnemySprite(ctx, e, r, bodyCol, t)) {
+      return;
+    }
     switch (e.kind) {
       case 'slime':
         this.drawSlime(ctx, e, r, bodyCol);
@@ -3193,6 +3204,12 @@ export class RigRenderer {
     if (!def) return;
     const silhouette = Boolean(options?.silhouette);
     const detailStage = Boolean(options?.detailStage);
+    const useHdEnemy = getVisualProfile().weaponPack !== 'classic_v1';
+    if (useHdEnemy && !isHdEnemySpriteReady(kind)) {
+      onHdEnemySpriteReady(kind, () => {
+        this.renderEnemyPortrait(ctx, width, height, kind, t, options);
+      });
+    }
 
     // 针对 16 种妖灵的真实视觉包围盒做居中归一化缩放（避免大体型 Boss 或蝙蝠翅膀被裁切）
     const fitTable: Record<EnemyKind, { scale: number; offsetY: number }> = {
@@ -3248,7 +3265,7 @@ export class RigRenderer {
     ctx.save();
 
     const cx = width / 2;
-    const cy = height / 2 + fit.offsetY * unitScale;
+    const cy = height / 2 + (useHdEnemy ? 2 : fit.offsetY) * unitScale;
     const glowR = Math.min(width, height) * (detailStage ? 0.52 : 0.56);
     const glow = ctx.createRadialGradient(cx, height * 0.5, 2, cx, height * 0.5, glowR);
     if (silhouette) {
