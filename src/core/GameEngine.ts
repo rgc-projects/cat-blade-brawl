@@ -3834,13 +3834,16 @@ export class GameEngine {
               color: isThunderBomb ? '#38bdf8' : p.color,
               accentColor: '#fef08a',
               kind: isThunderBomb ? 'emp_blast' : 'plasma',
-              life: isThunderBomb ? 0.36 : 0.28,
-              maxLife: isThunderBomb ? 0.36 : 0.28,
+              life: isThunderBomb ? 0.3 : 0.28,
+              maxLife: isThunderBomb ? 0.3 : 0.28,
               rotation: this.rng() * Math.PI * 2,
             });
-            this.spawnBurstParticles(p.x, p.y, isThunderBomb ? '#38bdf8' : '#fb923c', isThunderBomb ? 10 : 12);
             if (isThunderBomb) {
-              this.spawnBurstParticles(p.x, p.y, '#fde047', 8);
+              const isPrimaryBomb = Boolean(p.splitsOnHit) || (p.tier ?? 1) >= 2;
+              this.spawnBurstParticles(p.x, p.y, '#38bdf8', isPrimaryBomb ? 6 : 3);
+              this.spawnBurstParticles(p.x, p.y, '#fde047', isPrimaryBomb ? 4 : 2);
+            } else {
+              this.spawnBurstParticles(p.x, p.y, '#fb923c', 10);
             }
             const splashDmg = Math.round(dmg * 0.72);
             for (const other of this.enemies) {

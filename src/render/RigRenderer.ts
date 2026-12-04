@@ -116,6 +116,8 @@ export class RigRenderer {
   /** 预烘焙神阶霰弹炽焰漩涡与炽焰弹丸精灵（路线 B 2K 硬边 + 现网 main 原版双轨预烘焙，支持零开销热切换） */
   private flameVortexSprite: HTMLCanvasElement | null = null;
   private shotgunPelletSprite: HTMLCanvasElement | null = null;
+  private empBlastCoreSprite: HTMLCanvasElement | null = null;
+  private empBlastRingSprite: HTMLCanvasElement | null = null;
   private classicFlameVortexSprite: HTMLCanvasElement | null = null;
   private classicShotgunPelletSprite: HTMLCanvasElement | null = null;
   /** 预烘焙单次贴图电浆激光束与端点辉光球（1 次 drawImage 替代 3 层 lineCap='round' 粗描边 + 多次 arc，彻底解决横屏双激光掉帧） */
@@ -267,6 +269,114 @@ export class RigRenderer {
       sctx.closePath();
       sctx.fill();
       this.shotgunPelletSprite = sp;
+    }
+
+    // 2A. 256×256 路线 B 雷鸣手雷无刺高压电浆爆裂核心 + 双层流光电离波贴图（运行时仅 2~3 次 drawImage，零尖刺、零掉帧）
+    const ec = document.createElement('canvas');
+    ec.width = 256;
+    ec.height = 256;
+    const ectx = ec.getContext('2d');
+    if (ectx) {
+      ectx.translate(128, 128);
+      // 柔和连贯的高压电浆火球穹顶（纯白核 → 炽金 → 电青 → 靛蓝外晕，完全无割裂圆点）
+      const dome = ectx.createRadialGradient(0, 0, 4, 0, 0, 118);
+      dome.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
+      dome.addColorStop(0.24, 'rgba(254, 240, 138, 0.86)');
+      dome.addColorStop(0.52, 'rgba(56, 189, 248, 0.52)');
+      dome.addColorStop(0.78, 'rgba(99, 102, 241, 0.18)');
+      dome.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ectx.fillStyle = dome;
+      ectx.beginPath();
+      ectx.arc(0, 0, 118, 0, Math.PI * 2);
+      ectx.fill();
+
+      // 内部 5 团柔和融合的体积热流云（径向渐变无缝过渡，增加能量涌动层次）
+      ectx.globalCompositeOperation = 'lighter';
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2 + 0.35;
+        const cx = Math.cos(a) * 32;
+        const cy = Math.sin(a) * 32;
+        const puff = ectx.createRadialGradient(cx, cy, 2, cx, cy, 44);
+        if (k % 2 === 0) {
+          puff.addColorStop(0, 'rgba(253, 224, 71, 0.42)');
+          puff.addColorStop(0.55, 'rgba(251, 146, 60, 0.16)');
+          puff.addColorStop(1, 'rgba(251, 146, 60, 0)');
+        } else {
+          puff.addColorStop(0, 'rgba(125, 211, 252, 0.42)');
+          puff.addColorStop(0.55, 'rgba(56, 189, 248, 0.16)');
+          puff.addColorStop(1, 'rgba(56, 189, 248, 0)');
+        }
+        ectx.fillStyle = puff;
+        ectx.beginPath();
+        ectx.arc(cx, cy, 44, 0, Math.PI * 2);
+        ectx.fill();
+      }
+      this.empBlastCoreSprite = ec;
+    }
+
+    const er = document.createElement('canvas');
+    er.width = 256;
+    er.height = 256;
+    const rctx = er.getContext('2d');
+    if (rctx) {
+      rctx.translate(128, 128);
+      // 1. 丝滑柔和的外环电青辉光带（无锯齿、无毛刺）
+      const halo = rctx.createRadialGradient(0, 0, 82, 0, 0, 122);
+      halo.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      halo.addColorStop(0.52, 'rgba(56, 189, 248, 0.42)');
+      halo.addColorStop(0.72, 'rgba(125, 211, 252, 0.28)');
+      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      rctx.fillStyle = halo;
+      rctx.beginPath();
+      rctx.arc(0, 0, 122, 0, Math.PI * 2);
+      rctx.fill();
+
+      // 2. 光滑高锐度外电离主环 + 纯白前缘高光环
+      rctx.strokeStyle = 'rgba(56, 189, 248, 0.92)';
+      rctx.lineWidth = 5.5;
+      rctx.beginPath();
+      rctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rctx.stroke();
+
+      rctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
+      rctx.lineWidth = 2.1;
+      rctx.beginPath();
+      rctx.arc(0, 0, 104, 0, Math.PI * 2);
+      rctx.stroke();
+
+      // 3. 内侧 3 道丝滑收尖的液态电浆流光弧（贴合圆弧优雅涌动，绝无折线刺！）
+      const arcSteps = 18;
+      for (let k = 0; k < 3; k++) {
+        const baseA = (k / 3) * Math.PI * 2;
+        const span = 1.28;
+        rctx.fillStyle = k === 0 ? 'rgba(253, 224, 71, 0.88)' : 'rgba(103, 232, 249, 0.82)';
+        rctx.beginPath();
+        for (let i = 0; i <= arcSteps; i++) {
+          const u = i / arcSteps;
+          const a = baseA + span * u;
+          const x = Math.cos(a) * 99;
+          const y = Math.sin(a) * 99;
+          if (i === 0) rctx.moveTo(x, y);
+          else rctx.lineTo(x, y);
+        }
+        for (let i = arcSteps; i >= 0; i--) {
+          const u = i / arcSteps;
+          const a = baseA + span * u;
+          const taper = Math.pow(Math.sin(Math.PI * u), 0.8);
+          const rr = 99 - 9.5 * taper;
+          rctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        rctx.closePath();
+        rctx.fill();
+      }
+
+      // 4. 内层谐波炽金副环
+      rctx.strokeStyle = 'rgba(253, 224, 71, 0.62)';
+      rctx.lineWidth = 2.4;
+      rctx.beginPath();
+      rctx.arc(0, 0, 78, 0, Math.PI * 2);
+      rctx.stroke();
+      this.empBlastRingSprite = er;
     }
 
     // 2B. 现网原版（main 分支）128×128 烈焰漩涡 + 36×16 炽焰霰弹贴图（供 VisualProfile 热切换 100% 真实对比）
@@ -3358,173 +3468,37 @@ export class RigRenderer {
           ctx.restore();
         }
       } else if (sw.kind === 'emp_blast' && !isClassicVfx) {
-        // 路线 B：雷鸣手雷专属 5 层番剧风高压 EMP 雷暴爆裂（暗底烟云 + 起爆白闪 + 翻涌电浆团 + 双层几何电离波 + 闭合跳弧与飞溅碎晶）
-        const blastR = r;
-        const jitterStep = Math.floor(p * 10);
-        const seed = sw.rotation * 7.3 + jitterStep * 1.9;
-
-        // 1. 深蓝紫高对比雷暴烟云底衬（7 瓣翻涌番剧爆云，让前景青金电光炸裂出层次）
-        if (p < 0.88) {
-          const cloudFade = Math.max(0, 1 - Math.max(0, (p - 0.35) / 0.53));
-          ctx.fillStyle = '#0f172a';
-          ctx.globalAlpha = cloudFade * 0.62;
-          for (let k = 0; k < 7; k++) {
-            const a = (k / 7) * Math.PI * 2 + p * 0.35;
-            const dist = blastR * (0.28 + p * 0.34);
-            const lobeR = blastR * (0.34 - p * 0.14);
-            if (lobeR > 3) {
-              ctx.beginPath();
-              ctx.arc(Math.cos(a) * dist, Math.sin(a) * dist, lobeR, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-          // 外缘暗紫靛青烟圈
-          ctx.strokeStyle = '#312e81';
-          ctx.lineWidth = Math.max(2, blastR * 0.12 * cloudFade);
-          ctx.globalAlpha = cloudFade * 0.5;
-          ctx.beginPath();
-          ctx.arc(0, 0, blastR * 0.72, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
+        // 路线 B：雷鸣手雷预烘焙双贴图无刺高压 EMP 爆裂（仅 2~3 次 drawImage 加法叠光，彻底无毛刺、满 6 槽齐炸 0 卡顿！）
         ctx.globalCompositeOperation = 'lighter';
 
-        // 2. 起爆前 30% 帧：高对比炽白-电青 8 芒瞬闪核（奠定“砰！”的瞬间炸裂视觉锚点）
-        if (p < 0.3) {
-          const flash = 1 - p / 0.3;
-          const starR = blastR * (0.85 + p * 0.9);
-          ctx.fillStyle = '#67e8f9';
-          ctx.globalAlpha = flash * 0.75;
-          ctx.beginPath();
-          ctx.arc(0, 0, blastR * 0.62 * (0.7 + p), 0, Math.PI * 2);
-          ctx.fill();
-
-          ctx.fillStyle = '#ffffff';
-          ctx.globalAlpha = flash * 0.96;
-          ctx.beginPath();
-          for (let k = 0; k < 8; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const outer = k % 2 === 0 ? starR : starR * 0.68;
-            const inner = starR * 0.19;
-            const px = Math.cos(a) * outer;
-            const py = Math.sin(a) * outer;
-            if (k === 0) ctx.moveTo(px, py);
-            else ctx.lineTo(px, py);
-            ctx.lineTo(Math.cos(a + Math.PI / 8) * inner, Math.sin(a + Math.PI / 8) * inner);
-          }
-          ctx.closePath();
-          ctx.fill();
+        // 1. 前 65% 帧：柔和连贯的高压电浆火球穹顶快速膨胀消散
+        if (p < 0.65 && this.empBlastCoreSprite) {
+          const u = p / 0.65;
+          const ease = 1 - Math.pow(1 - u, 2.2);
+          const coreAlpha = Math.pow(1 - u, 1.35);
+          const coreSize = r * (1.28 + ease * 0.92);
+          ctx.globalAlpha = coreAlpha * 0.94;
+          ctx.drawImage(this.empBlastCoreSprite, -coreSize * 0.5, -coreSize * 0.5, coreSize, coreSize);
         }
 
-        // 3. 翻涌电浆火球簇（炽橙外焰 → 亮金内浆 → 青白过载芯，随进度散开消融）
-        if (p < 0.78) {
-          const coreFade = Math.max(0, 1 - p / 0.78);
-          for (let k = 0; k < 6; k++) {
-            const a = (k / 6) * Math.PI * 2 + 0.4 - p * 0.3;
-            const dist = blastR * (0.14 + p * 0.42);
-            const puffR = blastR * (0.28 * coreFade + 0.05);
-            const cx = Math.cos(a) * dist;
-            const cy = Math.sin(a) * dist;
+        // 2. 主层丝滑双色电离冲击波（顺时针缓慢旋动，零锯齿、零尖刺）
+        if (this.empBlastRingSprite) {
+          const ringSize = r * 2.24;
+          ctx.save();
+          ctx.rotate(p * 0.85);
+          ctx.globalAlpha = Math.pow(alpha, 1.1) * 0.96;
+          ctx.drawImage(this.empBlastRingSprite, -ringSize * 0.5, -ringSize * 0.5, ringSize, ringSize);
+          ctx.restore();
 
-            ctx.fillStyle = k % 2 === 0 ? '#f97316' : '#38bdf8';
-            ctx.globalAlpha = coreFade * 0.56;
-            ctx.beginPath();
-            ctx.arc(cx, cy, puffR * 1.18, 0, Math.PI * 2);
-            ctx.fill();
-
-            ctx.fillStyle = '#fde047';
-            ctx.globalAlpha = coreFade * 0.78;
-            ctx.beginPath();
-            ctx.arc(cx * 0.82, cy * 0.82, puffR * 0.66, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-
-        // 4. 双层错峰几何电离冲击波环（外层 18 段微折赛博电青环 + 内层炽金压能环）
-        const polySegs = 18;
-        ctx.strokeStyle = '#38bdf8';
-        ctx.lineWidth = Math.max(1.8, 5.5 * (1 - p * 0.65));
-        ctx.globalAlpha = alpha * 0.94;
-        ctx.beginPath();
-        for (let i = 0; i <= polySegs; i++) {
-          const a = (i / polySegs) * Math.PI * 2;
-          const jag = 1 + Math.sin(a * 5 + seed) * 0.045 * (1 - p * 0.5);
-          const rr = blastR * jag;
-          const px = Math.cos(a) * rr;
-          const py = Math.sin(a) * rr;
-          if (i === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.stroke();
-
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = Math.max(1.0, 2.0 * (1 - p * 0.6));
-        ctx.globalAlpha = alpha * 0.86;
-        ctx.stroke();
-
-        // 内层金黄二次压缩冲击环
-        if (p < 0.85) {
-          const innerA = (1 - p / 0.85) * alpha;
-          ctx.strokeStyle = '#fde047';
-          ctx.lineWidth = Math.max(1.4, 3.2 * innerA);
-          ctx.globalAlpha = innerA * 0.9;
-          ctx.beginPath();
-          ctx.arc(0, 0, blastR * 0.74, 0, Math.PI * 2);
-          ctx.stroke();
-        }
-
-        // 5. 沿爆裂环面贴合跃动的 3 段闭合高压 EMP 电弧（两端丝滑贴合环壁，绝无毛刺！）+ 8 枚飞溅菱形电浆碎片
-        if (p > 0.06 && p < 0.94) {
-          const arcAlpha = Math.sin(Math.min(1, p / 0.94) * Math.PI) * 0.95;
-          for (let aIdx = 0; aIdx < 3; aIdx++) {
-            const startAng = (aIdx / 3) * Math.PI * 2 + seed * 0.7;
-            const span = 1.15;
-            const segs = 7;
-            ctx.beginPath();
-            for (let s = 0; s <= segs; s++) {
-              const u = s / segs;
-              const ang = startAng + span * u;
-              const env = Math.sin(u * Math.PI);
-              const radialJitter = Math.sin(s * 3.7 + seed + aIdx * 2.1) * blastR * 0.12 * env;
-              const rr = blastR * 0.88 + radialJitter;
-              const px = Math.cos(ang) * rr;
-              const py = Math.sin(ang) * rr;
-              if (s === 0) ctx.moveTo(px, py);
-              else ctx.lineTo(px, py);
-            }
-            ctx.strokeStyle = aIdx === 0 ? '#fde047' : '#38bdf8';
-            ctx.lineWidth = 3.2;
-            ctx.globalAlpha = arcAlpha * 0.72;
-            ctx.stroke();
-
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = 1.4;
-            ctx.globalAlpha = arcAlpha;
-            ctx.stroke();
-          }
-
-          // 8 枚径向外射锋利电浆碎片（金/青交替）
-          for (let k = 0; k < 8; k++) {
-            const a = (k / 8) * Math.PI * 2 + (k % 2 === 0 ? 0.18 : -0.12);
-            const travel = blastR * (0.48 + p * 0.72);
-            const len = Math.max(4, blastR * 0.16 * (1 - p * 0.6));
-            const hw = Math.max(1.3, len * 0.24);
-            const cosA = Math.cos(a);
-            const sinA = Math.sin(a);
-            const px = -sinA * hw;
-            const py = cosA * hw;
-            const cx = cosA * travel;
-            const cy = sinA * travel;
-            ctx.fillStyle = k % 2 === 0 ? '#fef08a' : '#67e8f9';
-            ctx.globalAlpha = arcAlpha * 0.92;
-            ctx.beginPath();
-            ctx.moveTo(cx + cosA * len, cy + sinA * len);
-            ctx.lineTo(cx + px, cy + py);
-            ctx.lineTo(cx - cosA * len * 0.7, cy - sinA * len * 0.7);
-            ctx.lineTo(cx - px, cy - py);
-            ctx.closePath();
-            ctx.fill();
+          // 3. 内层反向旋转谐波电浆副环（1 次 drawImage 造出丰富 3D 能量层次）
+          if (p < 0.82) {
+            const subAlpha = (1 - p / 0.82) * alpha * 0.55;
+            const subSize = r * 1.56;
+            ctx.save();
+            ctx.rotate(-sw.rotation * 1.4 - p * 1.6);
+            ctx.globalAlpha = subAlpha;
+            ctx.drawImage(this.empBlastRingSprite, -subSize * 0.5, -subSize * 0.5, subSize, subSize);
+            ctx.restore();
           }
         }
       } else {
