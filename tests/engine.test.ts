@@ -2859,4 +2859,161 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     }
     expect(sawEmpBlast).toBe(true);
   });
+
+  it('keeps WaveShaper saturation curve zero-centered (no DC offset) and quantizes Boss P1->P2->P3 transitions to musical beats', async () => {
+    const sfx = new SoundEngine();
+    const curve = sfx.getSaturationCurve();
+    expect(curve.length).toBe(257);
+    expect(curve[128]).toBe(0);
+    for (let k = 1; k <= 128; k++) {
+      expect(curve[128 + k]).toBeCloseTo(-curve[128 - k], 6);
+    }
+
+    const g = globalThis as unknown as {
+      AudioContext?: unknown;
+      window?: { location: { href: string } };
+      fetch?: (url: string) => Promise<{
+        ok: boolean;
+        headers: { get: (k: string) => string };
+        arrayBuffer: () => Promise<ArrayBuffer>;
+      }>;
+    };
+    const prevAudioCtx = g.AudioContext;
+    const prevWin = g.window;
+    const prevFetch = g.fetch;
+
+    const makeParam = () => ({
+      value: 1,
+      setValueAtTime: () => {},
+      linearRampToValueAtTime: () => {},
+      exponentialRampToValueAtTime: () => {},
+      setTargetAtTime: () => {},
+      cancelScheduledValues: () => {},
+    });
+    const makeNode = () => ({ connect: () => {}, disconnect: () => {} });
+    const makeBuffer = (ch: number, len: number, sr: number) => ({
+      numberOfChannels: ch,
+      length: len,
+      sampleRate: sr,
+      duration: len / sr,
+      getChannelData: () => new Float32Array(len),
+    });
+
+    const starts: Array<{ when: number; offset: number; loopStart: number; loopEnd: number }> = [];
+    const fetchedUrls: string[] = [];
+    let mockNow = 10.0;
+
+    class MockBossAudioCtx {
+      public state = 'running';
+      public sampleRate = 44100;
+      public destination = makeNode();
+      public get currentTime() {
+        return mockNow;
+      }
+      public resume() {
+        return Promise.resolve();
+      }
+      public createGain() {
+        return { ...makeNode(), gain: makeParam() };
+      }
+      public createDynamicsCompressor() {
+        return {
+          ...makeNode(),
+          threshold: makeParam(),
+          knee: makeParam(),
+          ratio: makeParam(),
+          attack: makeParam(),
+          release: makeParam(),
+        };
+      }
+      public createBuffer(ch: number, len: number, sr: number) {
+        return makeBuffer(ch, len, sr);
+      }
+      public decodeAudioData(_buf: ArrayBuffer, okCb?: (b: ReturnType<typeof makeBuffer>) => void) {
+        // 统一返回 9.0s 含首尾 0.25s 缓冲窗的解码音频（覆盖 endless_boss p1/p2/p3 全部时长）
+        const decoded = makeBuffer(2, Math.round(9.0 * 44100), 44100);
+        okCb?.(decoded);
+        return Promise.resolve(decoded);
+      }
+      public createBufferSource() {
+        const node = {
+          ...makeNode(),
+          buffer: null as ReturnType<typeof makeBuffer> | null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          onended: null as null | (() => void),
+          start: (when = 0, offset = 0) => {
+            if (node.loop) {
+              starts.push({ when, offset, loopStart: node.loopStart, loopEnd: node.loopEnd });
+            }
+          },
+          stop: () => {},
+        };
+        return node;
+      }
+    }
+
+    try {
+      g.AudioContext = MockBossAudioCtx;
+      g.window = { location: { href: 'https://cat-blade-brawl.gcrdev.top/' } };
+      g.fetch = async (url: string) => {
+        fetchedUrls.push(url);
+        return {
+          ok: true,
+          headers: { get: () => 'audio/mpeg' },
+          arrayBuffer: async () => new ArrayBuffer(4096),
+        };
+      };
+
+      const bossSfx = new SoundEngine();
+      bossSfx.unlockAudio();
+      // 原子化切入无尽 Boss P1：只拉取 endless_boss_p1，且自动同时预载 p2 & p3（绝不误拉 menu/combat）
+      bossSfx.setMusicState('endless', 'boss', 1);
+      await new Promise((r) => setTimeout(r, 25));
+
+      expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/endless_boss_p1.mp3'))).toBe(true);
+      expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/endless_boss_p2.mp3'))).toBe(true);
+      expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/endless_boss_p3.mp3'))).toBe(true);
+      expect(fetchedUrls.some((u) => u.endsWith('/audio/bgm/endless_menu_p1.mp3'))).toBe(false);
+      expect(starts).toHaveLength(1);
+      expect(starts[0].when).toBeCloseTo(10.0, 3);
+      expect(starts[0].offset).toBeCloseTo(BGM_MP3_PAD_SEC, 3);
+
+      // 模拟播放到第 2 小节中间（2.1s 后，约第 4.55 拍），Boss 转入 P2
+      const p1LoopDur = starts[0].loopEnd - starts[0].loopStart;
+      mockNow = 12.1;
+      bossSfx.setMusicState('endless', 'boss', 2);
+      expect(starts).toHaveLength(2);
+      // P2 应排程在下一拍（> mockNow，等待不超过 1 拍），且落点位于第 5 拍（5/16）而非跳回第 1 拍！
+      const p2 = starts[1];
+      const p2LoopDur = p2.loopEnd - p2.loopStart;
+      expect(p2.when).toBeGreaterThan(mockNow);
+      expect(p2.when - mockNow).toBeLessThanOrEqual(p1LoopDur / 16 + 0.05);
+      expect(p2.offset).toBeCloseTo(BGM_MP3_PAD_SEC + (5 / 16) * p2LoopDur, 3);
+
+      // 模拟玩家高爆发在下一拍到达前 0.02s 瞬间打进 P3：复用同一目标拍点无缝升级到 P3
+      mockNow = 12.12;
+      bossSfx.setMusicState('endless', 'boss', 3);
+      expect(starts).toHaveLength(3);
+      const p3 = starts[2];
+      const p3LoopDur = p3.loopEnd - p3.loopStart;
+      expect(p3.when).toBeCloseTo(p2.when, 4);
+      expect(p3.offset).toBeCloseTo(BGM_MP3_PAD_SEC + (5 / 16) * p3LoopDur, 3);
+
+      // 图鉴试听仍应立即从 Bar 1 Beat 1 起播
+      mockNow = 15.0;
+      bossSfx.previewTrack('endless', 'boss', 2);
+      expect(starts).toHaveLength(4);
+      expect(starts[3].when).toBeCloseTo(15.0, 3);
+      expect(starts[3].offset).toBeCloseTo(BGM_MP3_PAD_SEC, 3);
+    } finally {
+      if (prevAudioCtx === undefined) delete g.AudioContext;
+      else g.AudioContext = prevAudioCtx;
+      if (prevWin === undefined) delete g.window;
+      else g.window = prevWin;
+      if (prevFetch === undefined) delete g.fetch;
+      else g.fetch = prevFetch;
+    }
+  });
 });

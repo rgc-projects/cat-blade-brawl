@@ -13,7 +13,7 @@
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
 | **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（`npm run pack:h5` 一键生成；未获用户明确确认前绝不提交审核） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **58/58 全部通过**；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` **0 字节**；4 大首领新造型与 4 拍大招、入场/超新星击败及全部 5 位独立精英战将均经实机 1600×900 原生 2K 逐帧目视验收（`0.1–0.3ms` 渲染耗时，0 报错） |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **59/59 全部通过**；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` **0 字节**；全 20 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；4 大首领新造型与 4 拍大招、入场/超新星击败及全部 5 位独立精英战将均经实机 1600×900 原生 2K 逐帧目视验收（`0.1–0.3ms` 渲染耗时，0 报错） |
 
 ---
 
@@ -49,13 +49,15 @@ cat-blade-brawl/
 │   ├── ui/                      # 赛博矢量 SVG 图标与 14 枚立体六角祝福/圣遗物徽章组件
 │   ├── main.ts                  # 主循环(精确帧率锁)、全页面状态机(大厅/图鉴/原声试听间/军械库/暂停/结算)、触控摇杆
 │   └── styles.css               # 桌面横屏 + 手机竖屏/横屏完整响应式样式（含星金幻彩流光超限框）
-├── public/
-│   ├── weapons/                 # 12 张预烘焙霓虹晶钻透明底高清武器 PNG 精灵（去糊雾、统一饱满中明度）
-│   ├── enemies/                 # 12 张主角同源实心赛博矢量常规妖灵高清 PNG 精灵
-│   └── items/                   # 20 张星穹军械库高清模组图标 PNG
+│   ├── public/
+│   │   ├── audio/bgm/           # 20 首预烘焙 192kbps 严格周期无接缝静态 MP3 原声（4 地图 × [大厅/战斗/Boss P1/P2/P3]）
+│   │   ├── weapons/             # 12 张预烘焙霓虹晶钻透明底高清武器 PNG 精灵（去糊雾、统一饱满中明度）
+│   │   ├── enemies/             # 12 张主角同源实心赛博矢量常规妖灵高清 PNG 精灵
+│   │   └── items/               # 20 张星穹军械库高清模组图标 PNG
 ├── tests/
-│   └── engine.test.ts           # 58 项核心单测（IK、经济、三阶段Boss、无尽曲线、近战高阶升维、合规门禁、音乐引擎）
+│   └── engine.test.ts           # 59 项核心单测（IK、经济、三阶段Boss、无尽曲线、近战高阶升维、合规门禁、音乐直流零偏置与拍点对齐转阶段）
 ├── scripts/
+│   ├── bake-bgm-mp3.mjs         # Headless Chrome OfflineAudioContext + ffmpeg 192kbps 静态 MP3 批量烘焙脚本
 │   ├── check-prod-bundle.mjs    # 生产构建 0 字节 DevVfxLab/实验资产剥离强门禁
 │   └── pack-h5.mjs              # TapTap H5 标准目录结构 ZIP 打包脚本
 ├── releases/
@@ -178,6 +180,10 @@ cat-blade-brawl/
   - 彻底告别「放大版小兵 + 小黄冠」，将 5 种词缀重塑为 5 位独立造型、双招轮替、3 阶段专属动作与智能绕圈走位的小 Boss 战将：**绯刃狂将（`berserk`）**、**霜冠冰姬（`frost_nova`）**、**炎狱战巫（`inferno`）**、**雷穹电磁尊（`storm_caller`）**、**紫晶重装骑将（`vanguard`）**，统一 `25~31px` 战将体格并配专属登场/击败冲击波与头顶尊号。
 - **DevVfxLab 实机特效图书馆增强（`src/dev/DevVfxLab.ts`）**：
   - `👹 妖灵` 页签新增 Boss 三键演示条（**`🎬 入场` / `🌟 演示大招` / `💥 击败`**）与独立 **`⚡ 精英战将 (5)`** 实时肖像一键召唤区。
+- **全 20 首静态预烘焙原声与 Boss 转阶段拍点对齐无缝衔接重构（`SoundEngine.ts` / `main.ts` / `public/audio/bgm/*.mp3`）**：
+  - **根治全 18 首 MP3 直流偏置断层**：将 `WaveShaper` 饱和曲线改为 **257 点奇数精确对称曲线**（`curve[128] === 0`）、发声前显式置 `gain = 0`、离线母带加 `20Hz` 高通 DC-Blocker，并用「第 3 遍稳态段 + 20ms 升余弦周期融合 + 精确 `loopFrames` 延拓 0.25s 缓冲窗」重烘全部 20 首 192kbps MP3（DC 均值归零 `0.0000`，接缝跳变 `< 0.008`）。
+  - **Boss 战 P1→P2→P3 拍点对齐无缝衔接 & 全流程不断流**：`SoundEngine` 新增原子化 `setMusicState(theme, mode, phase)` 与音乐节拍相位追踪，实战中同主题 Boss 转阶段自动等待至下一四分音符拍点（`≤ 0.5s`）并精确落入新阶段同一小节同一拍位置交叉淡化（高爆发连跨 P2→P3 自动复用同一拍点）；进入 Boss P1 即同时预载 P2/P3，商店下一波为 Boss 波时提前预载 Boss P1/P2；战斗中途拾取精英宝箱弹窗保持战斗曲不断流。
+  - **CH.03 赛博虚空待机曲《深空矩阵》净化**：为大厅待机新增 `softMenu` 低共振清洁贝斯（`triangle + Q=1.4` 跳过硬削波饱和）与分级 `bgmAcidLead`（待机 `Q=2.6 / 460Hz`、战斗 `Q=4.6`），彻底消除 200–280Hz 低中频“bo bo”失真共振。
 
 #### V1.28 典型问题与解决方案复盘表
 | 遇到的问题 | 根因分析 | 最终解决方案 |
@@ -186,7 +192,10 @@ cat-blade-brawl/
 | **神阶 T4 金色光带包裹遮挡武器本体** | 双螺旋金带与光球绘制在武器前景层，近景盖住武器轮廓 | 遵循「轮廓优先」美学，移至武器后景层改为精致星象环 + 微羽翼 |
 | **Boss 贴到主角脚心原地卡住抖动** | `chase` 状态直线朝 `(playerX, playerY)` 推进无最小间距 | 为 Boss 与精英战将增加分级战术绕圈走位（远程 `145~245px` 绕圈，近战剑距游走、冲斩才穿刺） |
 | **猫神双炮臂大幅反相摆动与外撇削弱威严感** | 双臂用了反相 `Math.sin(t*6+PI)*3.2*S` 摆动与 `±0.14 rad` 蓄力旋转 | 升级为「静核动环」神格稳态：双臂全程 `0°` 笔直对称极微磁浮 + 磁锚光束，由六翼与胸核演绎动态 |
-| **精英击杀加 `0.04s hitstop` 导致无尽 W30 双副官单测失败** | 击杀 P2 双副官后的下一帧 `step(0.05)` 被 `hitstopTimer` 吞掉，推迟了 P3 转场 | 取消精英击杀全局顿帧（保留 155px 冲击波 + 碎晶 + 震屏），58/58 单测全绿通过 |
+| **精英击杀加 `0.04s hitstop` 导致无尽 W30 双副官单测失败** | 击杀 P2 双副官后的下一帧 `step(0.05)` 被 `hitstopTimer` 吞掉，推迟了 P3 转场 | 取消精英击杀全局顿帧（保留 155px 冲击波 + 碎晶 + 震屏），单测全绿通过 |
+| **18/20 首预烘焙 BGM 循环 7 秒处音量骤降/“噗通”断层** | `getSaturationCurve()` 用了**偶数长度 256**（`x=0` 落在 `curve[127..128]` 间输出 `-0.0086` 直流）；`OfflineAudioContext` 预排 128+ 音符时，未发声的 `GainNode` 默认 `gain=1.0`，叠加出 `-0.25~-0.49` 直流斜坡死压压限器并在循环点跳变 | 改为 **257 点奇数对称曲线**（`curve[128]===0`）+ 发声前 `gain.setValueAtTime(0, 0)` + `20Hz` 高通 DC-Blocker + 第 3 遍稳态 20ms 升余弦周期延拓；重烘 20 首实测 `DC = 0.0000`、`wrapJump < 0.008` |
+| **实战无尽 Boss 战转阶段（P1→P2→P3）抢拍硬切回第 1 拍** | `startBufferLoop` 未追踪节拍相位，转阶段直接 `0.14s` 截断并从 Bar 1 Beat 1 强行切入新 BPM；且 `syncMusicMode` 分步调用产生中间态误切、商店进 Boss 波未预载 | 新增原子化 `setMusicState`、音乐相位追踪与**下一拍点对齐 + 同小节同拍位置交叉淡化**（连跨 P2→P3 复用同一拍点）；进 P1 即双预载 P2/P3、商店下一波为 Boss 自动预载；战斗中途开精英宝箱保持战斗曲不断流 |
+| **消除直流压限后 CH.03 待机曲《深空矩阵》出现背景“bo bo”失真** | 旧版直流把压限器压死意外压住了共振尖峰；恢复真实动态后，待机 `bgmFmBassVoice`（`Q=3.4` 灌入 `WaveShaper` 硬削波）与 `bgmAcidLead`（`Q=7.2` 扫至 `340Hz`）在 `120–350Hz` 叠出 `pk=0.50` 共振尖峰 | `bgmFmBassVoice` 大厅模式改 `softMenu`（`triangle + Q=1.4` 跳过硬饱和，战斗 `Q` 收至 `2.4`），`bgmAcidLead` 大厅改 `Q=2.6 / 460Hz`、战斗 `Q=4.6`；实测 `120–350Hz` 峰值回落至平稳 `0.40` 且零失真 |
 
 ---
 
@@ -229,7 +238,7 @@ npm run build
 node scripts/check-prod-bundle.mjs
 npm run pack:h5
 ```
-- 确认 `58/58` 单测全绿、`DevVfxLab` 正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
+- 确认 `59/59` 单测全绿、`DevVfxLab` 正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
 
 ### 通过 WSL `gh` 推送 GitHub 与 Cloudflare Workers 自动部署
 ```powershell

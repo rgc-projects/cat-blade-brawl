@@ -15,7 +15,7 @@
 | `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
 | `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
 | `src/main.ts` & `src/styles.css` | UI 渲染、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环、弹窗与响应式适配 | 保持轻 DOM，战斗期高频更新必须走脏检查缓存 |
-| `tests/` | Vitest 单元测试（`tests/engine.test.ts`，58 项） | 任何核心机制、数值公式、渲染 DPR 逻辑与合规文案修改均需补充断言并全部通过 |
+| `tests/` | Vitest 单元测试（`tests/engine.test.ts`，59 项） | 任何核心机制、数值公式、渲染 DPR 逻辑、音频烘焙与合规文案修改均需补充断言并全部通过 |
 
 ---
 
@@ -38,8 +38,11 @@
 4. **UI 与 CSS 避坑**：
    - 战斗 HUD 禁止使用 `backdrop-filter: blur`。
    - 移动端 `position: fixed` 弹窗（如武器详情浮层）**绝不能**挂载在带有 `clip-path` 的祖先容器（如 `.rack-box`）内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层，否则会被裁切。
-5. **移动端音频唤醒**：
+5. **移动端音频唤醒、静态 MP3 烘焙与 Boss 转阶段无缝衔接铁律（血泪经验）**：
    - `SoundEngine.ts` 监听 `pointerdown / touchstart / touchend / click / keydown` 与 `WeixinJSBridgeReady`，确保微信与 iOS/Android 浏览器首次交互即自动恢复 `AudioContext`。
+   - **严禁在 `WaveShaperNode` 使用偶数长度饱和曲线**：偶数长度曲线在静音输入 `x = 0` 时会插值出非零直流偏置，在 `OfflineAudioContext` 预排上百音符且发声前 `GainNode.gain` 默认为 `1.0` 时会叠加出 `-0.25~-0.49` 直流斜坡，压死压限器并造成每轮循环接缝爆音断层。必须保持 **奇数长度对称曲线（`257` 点且 `curve[128] === 0`）+ 发声前显式 `gain.setValueAtTime(0, 0)` + 离线母带 `20Hz` 高通 DC-Blocker**。
+   - **静态 MP3 必须做数学严格周期延拓**：凡改动 `SoundEngine.ts` 编曲/音色，须运行 `node scripts/bake-bgm-mp3.mjs` 重新烘焙全部 20 首 192kbps MP3（第 3 遍稳态段 + 20ms 升余弦融合 + 按 `loopFrames` 精确延拓 0.25s 缓冲窗），并用 `ffmpeg` 核验 `DC ≈ 0.000`、`wrapJump < 0.01`。
+   - **原子化切曲与拍点对齐转阶段**：业务层统一调用 `sound.setMusicState(theme, mode, phase)`，严禁分步触发 `setMusicTheme / setBossPhase / setMusicMode` 造成中间态误切；同主题 Boss 转阶段走下一四分音符拍点对齐 + 同小节同拍位置交叉淡化；大厅待机音色禁止高 Q 滤波器直接灌入硬饱和削波（避免低中频“bo bo”失真）；战斗中途开精英宝箱保持当前战斗曲不断流。
 
 ---
 

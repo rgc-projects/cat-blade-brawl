@@ -311,9 +311,7 @@ syncTopHudButtons();
 
 function syncMusicMode(): void {
   if (engine.phase === 'menu' && jukeboxPreview !== null) {
-    sound.setMusicTheme(jukeboxPreview.theme);
-    if (jukeboxPreview.mode === 'boss') sound.setBossPhase(jukeboxPreview.bossPhase);
-    sound.setMusicMode(jukeboxPreview.mode);
+    sound.setMusicState(jukeboxPreview.theme, jukeboxPreview.mode, jukeboxPreview.bossPhase);
     return;
   }
 
@@ -325,25 +323,39 @@ function syncMusicMode(): void {
       : engine.endlessMode
         ? 'endless'
         : engine.chapterId;
-  sound.setMusicTheme(activeTheme);
 
   if (engine.phase === 'combat') {
     if (engine.paused) {
-      sound.setMusicMode('silent');
+      sound.setMusicState(activeTheme, 'silent');
     } else {
       const boss = engine.getActiveBoss();
       if (boss !== null) {
-        sound.setBossPhase(boss.bossPhase ?? 1);
-        sound.setMusicMode('boss');
+        sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
       } else {
-        sound.setMusicMode('combat');
+        sound.setMusicState(activeTheme, 'combat');
       }
     }
+  } else if (engine.phase === 'blessing' && engine.blessingReturnPhase === 'combat') {
+    // 战斗中途拾取精英宝箱三选一祝福：保持当前战斗/Boss 曲不断流，避免切回大厅曲 2 秒后再从头重播战斗曲
+    const boss = engine.getActiveBoss();
+    if (boss !== null) {
+      sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
+    } else {
+      sound.setMusicState(activeTheme, 'combat');
+    }
   } else {
-    sound.setMusicMode('menu');
+    sound.setMusicState(activeTheme, 'menu');
     // 预拉取当前地图的大厅与战斗静态 MP3 字节流，首触毫秒级出声、开战 0ms 秒切
     sound.warmUpStaticTrack(activeTheme, 'menu');
     sound.warmUpStaticTrack(activeTheme, 'combat');
+    // 若商店/祝福界面下一波就是首领战（如无尽第 5/10/15 层或主线关底），提前预载 Boss P1/P2 确保进场 0ms 无缝接轨
+    if (engine.phase === 'shop' || engine.phase === 'blessing') {
+      const nextSpec = engine.getNextWaveSpec();
+      if (nextSpec.bossKind) {
+        sound.warmUpStaticTrack(activeTheme, 'boss', 1);
+        sound.warmUpStaticTrack(activeTheme, 'boss', 2);
+      }
+    }
   }
 }
 
@@ -772,7 +784,10 @@ function syncHud(): void {
     bossBar.classList.toggle('hidden', !showBoss);
   }
   if (boss) {
-    sound.setBossPhase(boss.bossPhase ?? 1);
+    if (engine.phase === 'combat' && !engine.paused) {
+      const activeTheme = engine.endlessMode ? 'endless' : engine.chapterId;
+      sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
+    }
     const ltActive = engine.hasActiveBossLieutenant();
     const breakActive = Boolean(boss.bossBreakTimer && boss.bossBreakTimer > 0);
     const phaseTag =

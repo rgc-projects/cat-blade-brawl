@@ -59,7 +59,7 @@ export const MUSIC_CATALOG: MusicCatalogEntry[] = [
     menuTitle: '夜竹霓虹',
     combatTitle: '猫刃疾走',
     bossTitle: '影刃断月（影武者专属）',
-    bossDesc: '116→126 BPM 肃杀武士决斗：重型太鼓战鼓 + 木梆断喝 + 凄厉弓弦长音，P2/P3 刀光爆发',
+    bossDesc: '116→127 BPM 肃杀武士决斗：重型太鼓战鼓 + 木梆断喝 + 凄厉弓弦长音，P2/P3 刀光爆发',
   },
   {
     theme: 'shrine',
@@ -70,7 +70,7 @@ export const MUSIC_CATALOG: MusicCatalogEntry[] = [
     menuTitle: '绯红鸟居',
     combatTitle: '神殿狂祭',
     bossTitle: '九尾绯祭（炎灵狐专属）',
-    bossDesc: '124→134 BPM 魅惑狂乱妖狐舞曲：3-3-2 切分妖舞三味线 + 神殿青铜大钟 + 幽暗唱诗管风琴',
+    bossDesc: '124→135 BPM 魅惑狂乱妖狐舞曲：3-3-2 切分妖舞三味线 + 神殿青铜大钟 + 幽暗唱诗管风琴',
   },
   {
     theme: 'void',
@@ -81,7 +81,7 @@ export const MUSIC_CATALOG: MusicCatalogEntry[] = [
     menuTitle: '深空矩阵',
     combatTitle: '数据突入',
     bossTitle: '零号神谕（机械猫神专属）',
-    bossDesc: '104→118 BPM 巨神降临半拍史诗：毁灭级铜管 BWAAM + 宏大教堂管风琴 + 沉重机械踏步重锤',
+    bossDesc: '104→115 BPM 巨神降临半拍史诗：毁灭级铜管 BWAAM + 宏大教堂管风琴 + 沉重机械踏步重锤',
   },
   {
     theme: 'endless',
@@ -92,7 +92,7 @@ export const MUSIC_CATALOG: MusicCatalogEntry[] = [
     menuTitle: '星穹备战',
     combatTitle: '无尽狂潮',
     bossTitle: '星穹霸主（无尽首领）',
-    bossDesc: '130→140 BPM 英雄燃向试炼：明亮飙升合成铜管 + 史诗和声托举 + 极限冲榜律动',
+    bossDesc: '130→141 BPM 英雄燃向试炼：明亮飙升合成铜管 + 史诗和声托举 + 极限冲榜律动',
   },
 ];
 
@@ -575,7 +575,7 @@ interface CachedBgmEntry {
 }
 
 export const BGM_MP3_PAD_SEC = 0.25;
-const MAX_BAKED_BGM_CACHE = 6;
+const MAX_BAKED_BGM_CACHE = 8;
 
 export interface StaticBgmTrackMeta {
   key: string;
@@ -626,6 +626,13 @@ export class SoundEngine {
   private activeBgmSource: AudioBufferSourceNode | null = null;
   private activeBgmSourceGain: GainNode | null = null;
   private activeBgmKey: string | null = null;
+  private activeBgmTheme: BgmTheme | null = null;
+  private activeBgmMode: Exclude<BgmMode, 'silent'> | null = null;
+  private activeBgmStartedAt = 0;
+  private activeBgmStartOffset = 0;
+  private activeBgmLoopStart = 0;
+  private activeBgmLoopEnd = 0;
+  private outgoingBgm: { source: AudioBufferSourceNode; gain: GainNode } | null = null;
   private bgmRenderToken = 0;
   private bgmPlaybackEngine: 'idle' | 'static-mp3' | 'offline-baked' | 'realtime' = 'idle';
 
@@ -760,13 +767,36 @@ export class SoundEngine {
     this.syncBgmLoop();
   }
 
+  /**
+   * 原子化设置当前 BGM 主题 / 模式 / Boss 阶段（避免分步调用产生中间态误切与瞬时爆音）
+   * - 同主题 Boss 战中仅 bossPhase 演进时，自动启用拍点对齐 + 同小节同拍位置无缝衔接
+   */
+  public setMusicState(theme: BgmTheme, mode: BgmMode, bossPhase = 1): void {
+    const clamped: 1 | 2 | 3 = mode === 'boss' ? (bossPhase >= 3 ? 3 : bossPhase === 2 ? 2 : 1) : 1;
+    const sameTheme = this.bgmTheme === theme;
+    const sameMode = this.bgmMode === mode;
+    const samePhase = this.bossPhase === clamped;
+    if (sameTheme && sameMode && samePhase) return;
+
+    const isSameBossPhaseAdvance = sameTheme && sameMode && mode === 'boss' && !samePhase;
+    this.bgmTheme = theme;
+    this.bgmMode = mode;
+    this.bossPhase = clamped;
+    if (!isSameBossPhaseAdvance) {
+      this.bgmStep = 0;
+      if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
+    }
+    this.syncDelayTime();
+    this.syncBgmLoop(isSameBossPhaseAdvance);
+  }
+
   public setMusicTheme(theme: BgmTheme): void {
     if (this.bgmTheme === theme) return;
     this.bgmTheme = theme;
     this.bgmStep = 0;
     this.syncDelayTime();
     if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
-    this.syncBgmLoop();
+    this.syncBgmLoop(false);
   }
 
   public setMusicMode(mode: BgmMode): void {
@@ -776,7 +806,7 @@ export class SoundEngine {
     if (mode !== 'boss') this.bossPhase = 1;
     this.syncDelayTime();
     if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
-    this.syncBgmLoop();
+    this.syncBgmLoop(false);
   }
 
   public setBossPhase(phase: number): void {
@@ -784,10 +814,10 @@ export class SoundEngine {
     if (this.bossPhase === clamped) return;
     this.bossPhase = clamped;
     this.syncDelayTime();
-    this.syncBgmLoop();
+    this.syncBgmLoop(this.bgmMode === 'boss');
   }
 
-  /** 图鉴音乐点唱机一键试听入口 */
+  /** 图鉴音乐点唱机一键试听入口（强制立即从第 1 小节第 1 拍起播，便于逐阶对比试听） */
   public previewTrack(theme: BgmTheme, mode: Exclude<BgmMode, 'silent'>, bossPhase: 1 | 2 | 3 = 1): void {
     if (!this.bgmEnabled) this.bgmEnabled = true;
     if (this.muted) this.muted = false;
@@ -799,7 +829,7 @@ export class SoundEngine {
     this.syncDelayTime();
     if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.04;
     this.applyBusGains();
-    this.syncBgmLoop();
+    this.syncBgmLoop(false);
   }
 
   private getTrackSpec(theme: BgmTheme, mode: BgmMode): TrackSpec {
@@ -894,45 +924,157 @@ export class SoundEngine {
     }
   }
 
-  private stopBakedLoop(fadeSec = 0.06): void {
-    const prevSource = this.activeBgmSource;
-    const prevGain = this.activeBgmSourceGain;
-    this.activeBgmSource = null;
-    this.activeBgmSourceGain = null;
-    this.activeBgmKey = null;
-    if (this.bgmPlaybackEngine === 'static-mp3' || this.bgmPlaybackEngine === 'offline-baked') {
-      this.bgmPlaybackEngine = 'idle';
-    }
-    if (!prevSource || !prevGain || !this.ctx) return;
-    const now = this.ctx.currentTime;
+  private fadeOutAndStopNode(
+    source: AudioBufferSourceNode,
+    gain: GainNode,
+    ctx: AudioContext,
+    startFadeAt: number,
+    fadeSec: number,
+  ): void {
     try {
-      prevGain.gain.cancelScheduledValues(now);
-      prevGain.gain.setTargetAtTime(0.0001, now, Math.max(0.01, fadeSec * 0.35));
-      prevSource.stop(now + fadeSec + 0.06);
-      prevSource.onended = () => {
+      const now = ctx.currentTime;
+      const t0 = Math.max(now, startFadeAt);
+      gain.gain.cancelScheduledValues(t0);
+      if (t0 > now + 0.004) {
+        // 延迟到目标拍点再淡出：保持满音量直至拍点前夕，避免提前掉音量
+        gain.gain.setValueAtTime(1.0, Math.max(now, t0 - 0.01));
+      }
+      gain.gain.setTargetAtTime(0.0001, t0, Math.max(0.008, fadeSec * 0.35));
+      source.stop(t0 + fadeSec + 0.06);
+      source.onended = () => {
+        if (this.outgoingBgm?.source === source) {
+          this.outgoingBgm = null;
+        }
         try {
-          prevSource.disconnect();
-          prevGain.disconnect();
+          source.disconnect();
+          gain.disconnect();
         } catch {
           // ignore disconnect errors
         }
       };
     } catch {
+      if (this.outgoingBgm?.source === source) {
+        this.outgoingBgm = null;
+      }
       try {
-        prevSource.disconnect();
-        prevGain.disconnect();
+        source.disconnect();
+        gain.disconnect();
       } catch {
         // ignore
       }
     }
   }
 
-  private startBufferLoop(ctx: AudioContext, key: string, entry: CachedBgmEntry): void {
+  private stopBakedLoop(fadeSec = 0.06): void {
+    const prevSource = this.activeBgmSource;
+    const prevGain = this.activeBgmSourceGain;
+    const prevOutgoing = this.outgoingBgm;
+    this.activeBgmSource = null;
+    this.activeBgmSourceGain = null;
+    this.activeBgmKey = null;
+    this.activeBgmTheme = null;
+    this.activeBgmMode = null;
+    this.activeBgmStartedAt = 0;
+    this.activeBgmStartOffset = 0;
+    this.activeBgmLoopStart = 0;
+    this.activeBgmLoopEnd = 0;
+    this.outgoingBgm = null;
+    if (this.bgmPlaybackEngine === 'static-mp3' || this.bgmPlaybackEngine === 'offline-baked') {
+      this.bgmPlaybackEngine = 'idle';
+    }
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    if (prevOutgoing) {
+      this.fadeOutAndStopNode(prevOutgoing.source, prevOutgoing.gain, this.ctx, now, Math.min(fadeSec, 0.06));
+    }
+    if (prevSource && prevGain) {
+      this.fadeOutAndStopNode(prevSource, prevGain, this.ctx, now, fadeSec);
+    }
+  }
+
+  private startBufferLoop(
+    ctx: AudioContext,
+    key: string,
+    theme: BgmTheme,
+    mode: Exclude<BgmMode, 'silent'>,
+    entry: CachedBgmEntry,
+    quantizeBossPhase = false,
+  ): void {
     if (!this.bgmGain || !this.isBgmAudible()) return;
     if (this.activeBgmKey === key && this.activeBgmSource) return;
 
     this.stopRealtimeFallback();
-    this.stopBakedLoop(0.14);
+
+    const now = ctx.currentTime;
+    const prevLoopDur = this.activeBgmLoopEnd - this.activeBgmLoopStart;
+    const nextLoopDur = entry.loopEnd - entry.loopStart;
+    const canQuantizeBossPhase =
+      quantizeBossPhase &&
+      mode === 'boss' &&
+      this.activeBgmSource !== null &&
+      this.activeBgmSourceGain !== null &&
+      this.activeBgmTheme === theme &&
+      this.activeBgmMode === 'boss' &&
+      prevLoopDur > 0.5 &&
+      nextLoopDur > 0.5;
+
+    let startAt = now;
+    let startOffset = entry.loopStart;
+    let fadeInSec = 0.09;
+
+    if (canQuantizeBossPhase && this.activeBgmSource && this.activeBgmSourceGain) {
+      const prevSource = this.activeBgmSource;
+      const prevGain = this.activeBgmSourceGain;
+      this.activeBgmSource = null;
+      this.activeBgmSourceGain = null;
+
+      if (now < this.activeBgmStartedAt - 0.005) {
+        // 连续爆发跨阶段（如 P1→P2 尚在等下一拍时瞬间进入 P3）：静默取消未起播的中间阶段，沿用同一目标拍点
+        startAt = this.activeBgmStartedAt;
+        const normPos =
+          ((((this.activeBgmStartOffset - this.activeBgmLoopStart) % prevLoopDur) + prevLoopDur) % prevLoopDur) /
+          prevLoopDur;
+        startOffset = entry.loopStart + normPos * nextLoopDur;
+        fadeInSec = 0.04;
+        try {
+          prevGain.gain.cancelScheduledValues(now);
+          prevGain.gain.setValueAtTime(0.0001, now);
+          prevSource.stop(now + 0.01);
+          prevSource.onended = () => {
+            try {
+              prevSource.disconnect();
+              prevGain.disconnect();
+            } catch {
+              // ignore
+            }
+          };
+        } catch {
+          // ignore
+        }
+      } else {
+        // 正常 Boss 转阶段：等待至下一个四分音符拍点（≤0.5s），并精确落到新阶段同一小节同一拍，零抢拍零和声撞车！
+        const elapsed = Math.max(0, now - this.activeBgmStartedAt);
+        const posInPrevLoop =
+          (((this.activeBgmStartOffset - this.activeBgmLoopStart + elapsed) % prevLoopDur) + prevLoopDur) %
+          prevLoopDur;
+        const beatDurPrev = prevLoopDur / 16; // 4 bars × 4 beats
+        const currentBeatFloat = posInPrevLoop / beatDurPrev;
+        const nextBeatIdx = Math.ceil(currentBeatFloat + 0.04);
+        const waitSec = Math.max(0.015, (nextBeatIdx - currentBeatFloat) * beatDurPrev);
+        startAt = now + waitSec;
+        const targetBeatWrapped = ((nextBeatIdx % 16) + 16) % 16;
+        startOffset = entry.loopStart + (targetBeatWrapped / 16) * nextLoopDur;
+        fadeInSec = 0.04;
+
+        if (this.outgoingBgm) {
+          this.fadeOutAndStopNode(this.outgoingBgm.source, this.outgoingBgm.gain, ctx, now, 0.05);
+        }
+        this.outgoingBgm = { source: prevSource, gain: prevGain };
+        this.fadeOutAndStopNode(prevSource, prevGain, ctx, Math.max(now, startAt - 0.012), 0.055);
+      }
+    } else {
+      this.stopBakedLoop(0.18);
+    }
 
     const src = ctx.createBufferSource();
     src.buffer = entry.buffer;
@@ -941,17 +1083,25 @@ export class SoundEngine {
     src.loopEnd = entry.loopEnd;
 
     const fadeGain = ctx.createGain();
-    const now = ctx.currentTime;
     fadeGain.gain.setValueAtTime(0.0001, now);
-    fadeGain.gain.linearRampToValueAtTime(1.0, now + 0.06);
+    if (startAt > now + 0.002) {
+      fadeGain.gain.setValueAtTime(0.0001, Math.max(now, startAt - 0.002));
+    }
+    fadeGain.gain.linearRampToValueAtTime(1.0, startAt + fadeInSec);
 
     src.connect(fadeGain);
     fadeGain.connect(this.bgmGain);
-    src.start(now, entry.loopStart);
+    src.start(startAt, startOffset);
 
     this.activeBgmSource = src;
     this.activeBgmSourceGain = fadeGain;
     this.activeBgmKey = key;
+    this.activeBgmTheme = theme;
+    this.activeBgmMode = mode;
+    this.activeBgmStartedAt = startAt;
+    this.activeBgmStartOffset = startOffset;
+    this.activeBgmLoopStart = entry.loopStart;
+    this.activeBgmLoopEnd = entry.loopEnd;
     this.bgmPlaybackEngine = entry.engine;
   }
 
@@ -1105,7 +1255,9 @@ export class SoundEngine {
     } else if (mode === 'combat') {
       void this.loadStaticBgmMp3(ctx, `${theme}:boss:1`, theme, 'boss', 1);
     } else if (mode === 'boss' && bossPhase === 1) {
+      // 无尽模式高配构建可能几秒内连跨 P1→P2→P3，进入 Boss P1 即同时预载 P2 与 P3 保证 0ms 命中
       void this.loadStaticBgmMp3(ctx, `${theme}:boss:2`, theme, 'boss', 2);
+      void this.loadStaticBgmMp3(ctx, `${theme}:boss:3`, theme, 'boss', 3);
     } else if (mode === 'boss' && bossPhase === 2) {
       void this.loadStaticBgmMp3(ctx, `${theme}:boss:3`, theme, 'boss', 3);
     }
@@ -1131,13 +1283,24 @@ export class SoundEngine {
     const padSec = BGM_MP3_PAD_SEC;
     const loopFrames = Math.round(loopDur * sampleRate);
     const padFrames = Math.round(padSec * sampleRate);
-    // 渲染 2 遍完整循环 + 首尾过渡段，截取 [loopFrames - padFrames, loopFrames * 2 + padFrames)
-    const totalRenderFrames = loopFrames * 2 + padFrames + Math.round(sampleRate * 0.25);
+    // 渲染 3 遍完整循环 + 首尾过渡段，截取第 3 遍稳态窗口 [loopFrames * 2 - padFrames, loopFrames * 3 + padFrames)
+    // 确保 1.45s 厅堂混响与延迟尾音在起止两侧达到 100% 稳态周期一致
+    const totalRenderFrames = loopFrames * 3 + padFrames + Math.round(sampleRate * 0.35);
     const totalSteps = Math.ceil(totalRenderFrames / sampleRate / stepDur) + 2;
 
     const offlineCtx = new OfflineCtor(2, totalRenderFrames, sampleRate);
     const master = offlineCtx.createGain();
     master.gain.setValueAtTime(1.0, 0);
+    let postMaster: AudioNode = master;
+    if (typeof offlineCtx.createBiquadFilter === 'function') {
+      // 20Hz 高通直流阻断器（DC Blocker），杜绝任何非线性饱和残余直流进入压限器或循环接缝
+      const dcBlocker = offlineCtx.createBiquadFilter();
+      dcBlocker.type = 'highpass';
+      dcBlocker.frequency.setValueAtTime(20, 0);
+      dcBlocker.Q.setValueAtTime(0.707, 0);
+      master.connect(dcBlocker);
+      postMaster = dcBlocker;
+    }
     if (typeof offlineCtx.createDynamicsCompressor === 'function') {
       // 与原版电脑端实时引擎完全一致的母带压限参数（温和 6:1，保留动态冲击力）
       const comp = offlineCtx.createDynamicsCompressor();
@@ -1146,10 +1309,10 @@ export class SoundEngine {
       comp.ratio.setValueAtTime(6, 0);
       comp.attack.setValueAtTime(0.004, 0);
       comp.release.setValueAtTime(0.14, 0);
-      master.connect(comp);
+      postMaster.connect(comp);
       comp.connect(offlineCtx.destination);
     } else {
-      master.connect(offlineCtx.destination);
+      postMaster.connect(offlineCtx.destination);
     }
 
     const graph = this.createBgmSynthGraph(offlineCtx, master, stepDur, false, false);
@@ -1159,15 +1322,35 @@ export class SoundEngine {
 
     const rendered = await offlineCtx.startRendering();
     const outFrames = loopFrames + padFrames * 2;
-    const startOffset = loopFrames - padFrames;
     const chL = rendered.getChannelData(0);
     const chR = rendered.numberOfChannels > 1 ? rendered.getChannelData(1) : chL;
 
+    // 构造数学上 100% 严格周期的 4 小节循环基准：取第 3 遍稳态段，并在首部 20ms 用升余弦平滑融合第 4 遍延续尾音
+    // 随后按精确周期 loopFrames 延拓出首尾 0.25s 缓冲窗，确保 20 首音轨在任意浏览器/手机 MP3 解码偏移下均零相位跳变！
+    const baseL = new Float32Array(loopFrames);
+    const baseR = new Float32Array(loopFrames);
+    const pass3Start = loopFrames * 2;
+    const pass4Start = loopFrames * 3;
+    const xfadeFrames = Math.min(Math.round(sampleRate * 0.02), Math.floor(loopFrames * 0.02));
+    for (let i = 0; i < loopFrames; i++) {
+      let l = chL[pass3Start + i] ?? 0;
+      let r = chR[pass3Start + i] ?? 0;
+      if (i < xfadeFrames) {
+        const tailIdx = pass4Start + i;
+        if (tailIdx < chL.length) {
+          const alpha = 0.5 - 0.5 * Math.cos((Math.PI * i) / xfadeFrames);
+          l = l * alpha + (chL[tailIdx] ?? 0) * (1 - alpha);
+          r = r * alpha + (chR[tailIdx] ?? 0) * (1 - alpha);
+        }
+      }
+      baseL[i] = l;
+      baseR[i] = r;
+    }
+
     let maxAbs = 0;
-    for (let i = 0; i < outFrames; i++) {
-      const idx = startOffset + i;
-      const aL = Math.abs(chL[idx] ?? 0);
-      const aR = Math.abs(chR[idx] ?? 0);
+    for (let i = 0; i < loopFrames; i++) {
+      const aL = Math.abs(baseL[i]);
+      const aR = Math.abs(baseR[i]);
       if (aL > maxAbs) maxAbs = aL;
       if (aR > maxAbs) maxAbs = aR;
     }
@@ -1197,15 +1380,15 @@ export class SoundEngine {
 
     let pos = 44;
     for (let i = 0; i < outFrames; i++) {
-      const idx = startOffset + i;
-      const l = Math.max(-1, Math.min(1, (chL[idx] ?? 0) * normScale));
-      const r = Math.max(-1, Math.min(1, (chR[idx] ?? 0) * normScale));
+      const idx = (((i - padFrames) % loopFrames) + loopFrames) % loopFrames;
+      const l = Math.max(-1, Math.min(1, baseL[idx] * normScale));
+      const r = Math.max(-1, Math.min(1, baseR[idx] * normScale));
       view.setInt16(pos, Math.round(l * 32767), true);
       view.setInt16(pos + 2, Math.round(r * 32767), true);
       pos += 4;
     }
 
-    return { wav, loopDur, paddedDur: outFrames / sampleRate };
+    return { wav, loopDur: loopFrames / sampleRate, paddedDur: outFrames / sampleRate };
   }
 
   /**
@@ -1242,6 +1425,15 @@ export class SoundEngine {
         const offlineCtx = new OfflineCtor(2, totalFrames, sampleRate);
         const master = offlineCtx.createGain();
         master.gain.setValueAtTime(0.92, 0);
+        let postMaster: AudioNode = master;
+        if (typeof offlineCtx.createBiquadFilter === 'function') {
+          const dcBlocker = offlineCtx.createBiquadFilter();
+          dcBlocker.type = 'highpass';
+          dcBlocker.frequency.setValueAtTime(20, 0);
+          dcBlocker.Q.setValueAtTime(0.707, 0);
+          master.connect(dcBlocker);
+          postMaster = dcBlocker;
+        }
         if (typeof offlineCtx.createDynamicsCompressor === 'function') {
           const comp = offlineCtx.createDynamicsCompressor();
           comp.threshold.setValueAtTime(-12, 0);
@@ -1249,10 +1441,10 @@ export class SoundEngine {
           comp.ratio.setValueAtTime(8, 0);
           comp.attack.setValueAtTime(0.003, 0);
           comp.release.setValueAtTime(0.14, 0);
-          master.connect(comp);
+          postMaster.connect(comp);
           comp.connect(offlineCtx.destination);
         } else {
-          master.connect(offlineCtx.destination);
+          postMaster.connect(offlineCtx.destination);
         }
 
         const graph = this.createBgmSynthGraph(offlineCtx, master, stepDur, false, false);
@@ -1336,7 +1528,7 @@ export class SoundEngine {
     this.bgmTimer = globalThis.setInterval(() => this.schedulerTick(), intervalMs);
   }
 
-  private syncBgmLoop(): void {
+  private syncBgmLoop(quantizeBossPhase = false): void {
     if (!this.isBgmAudible()) {
       this.bgmRenderToken++;
       this.stopRealtimeFallback();
@@ -1352,11 +1544,11 @@ export class SoundEngine {
     const phase: 1 | 2 | 3 = mode === 'boss' ? this.bossPhase : 1;
     const key = `${theme}:${mode}:${phase}`;
 
-    // 命中内存缓存：0ms 瞬时切换！
+    // 命中内存缓存：0ms 瞬时切换（同 Boss 战阶段演进自动对齐拍点无缝衔接）
     const cached = this.bgmCache.get(key);
     if (cached) {
       this.bgmRenderToken++;
-      this.startBufferLoop(ctx, key, cached);
+      this.startBufferLoop(ctx, key, theme, mode, cached, quantizeBossPhase);
       this.scheduleAdjacentPreload(ctx, theme, mode, phase);
       return;
     }
@@ -1370,14 +1562,14 @@ export class SoundEngine {
       void this.loadStaticBgmMp3(ctx, key, theme, mode, phase).then(async (entry) => {
         if (token !== this.bgmRenderToken || !this.isBgmAudible() || !this.ctx) return;
         if (entry) {
-          this.startBufferLoop(this.ctx, key, entry);
+          this.startBufferLoop(this.ctx, key, theme, mode, entry, quantizeBossPhase);
           this.scheduleAdjacentPreload(this.ctx, theme, mode, phase);
           return;
         }
         // 静态 MP3 不可用时降级到离线烘焙或轻量实时合成
         const baked = await this.bakeTrackLoop(this.ctx, key, theme, mode, phase);
         if (token !== this.bgmRenderToken || !this.isBgmAudible() || !this.ctx) return;
-        if (baked) this.startBufferLoop(this.ctx, key, baked);
+        if (baked) this.startBufferLoop(this.ctx, key, theme, mode, baked, quantizeBossPhase);
         else this.startRealtimeFallback(this.ctx);
       });
       return;
@@ -1387,7 +1579,7 @@ export class SoundEngine {
     if (this.getOfflineAudioContextCtor() && typeof ctx.createBuffer === 'function') {
       void this.bakeTrackLoop(ctx, key, theme, mode, phase).then((entry) => {
         if (token !== this.bgmRenderToken || !this.isBgmAudible() || !this.ctx) return;
-        if (entry) this.startBufferLoop(this.ctx, key, entry);
+        if (entry) this.startBufferLoop(this.ctx, key, theme, mode, entry, quantizeBossPhase);
         else this.startRealtimeFallback(this.ctx);
       });
       return;
@@ -1511,8 +1703,8 @@ export class SoundEngine {
         this.bgmFmBassVoice(ctx, graph, scBus, bassFreq, time, bassDur, 0.19, grit);
       } else {
         const bassDur = isMenu ? stepDur * 2.2 : stepDur * 1.08;
-        const bassPeak = isMenu ? 0.12 : 0.16;
-        this.bgmFmBassVoice(ctx, graph, scBus, bassFreq, time, bassDur, bassPeak, track.bassGrit);
+        const bassPeak = isMenu ? 0.115 : 0.16;
+        this.bgmFmBassVoice(ctx, graph, scBus, bassFreq, time, bassDur, bassPeak, track.bassGrit, isMenu);
       }
     }
 
@@ -1582,7 +1774,9 @@ export class SoundEngine {
         this.bgmShamisenLead(ctx, graph, scBus, leadFreq, time, dur, 0.11, true);
       } else if (track.leadTimbre === 'acid') {
         const cutoff = isMenu ? 1900 : 3200;
-        this.bgmAcidLead(ctx, graph, scBus, leadFreq, time, dur, isMenu ? 0.075 : 0.095, cutoff, true);
+        const acidQ = isMenu ? 2.6 : 4.6;
+        const acidEndHz = isMenu ? 460 : 360;
+        this.bgmAcidLead(ctx, graph, scBus, leadFreq, time, dur, isMenu ? 0.075 : 0.095, cutoff, true, acidQ, acidEndHz);
       } else {
         const cutoff = isBoss ? 2600 + bossPhase * 550 : isMenu ? 2100 : 3400;
         this.bgmSupersawVoice(ctx, graph, scBus, leadFreq, time, dur, isBoss ? 0.092 : isMenu ? 0.068 : 0.085, cutoff, true);
@@ -1736,6 +1930,7 @@ export class SoundEngine {
     filter.frequency.exponentialRampToValueAtTime(1850, time + Math.min(0.28, dur * 0.35));
     filter.frequency.exponentialRampToValueAtTime(420, time + dur);
 
+    if (time > 0) gain.gain.setValueAtTime(0, 0);
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(peak, time + Math.min(0.14, dur * 0.2));
     gain.gain.setValueAtTime(peak * 0.85, time + dur * 0.68);
@@ -2205,6 +2400,7 @@ export class SoundEngine {
     dur: number,
     peak: number,
     modDepth: number,
+    softMenu = false,
   ): void {
     const carrier = ctx.createOscillator();
     const mod = ctx.createOscillator();
@@ -2212,21 +2408,23 @@ export class SoundEngine {
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
 
-    carrier.type = 'sawtooth';
+    carrier.type = softMenu ? 'triangle' : 'sawtooth';
     carrier.frequency.setValueAtTime(freq, time);
 
     mod.type = 'sine';
     mod.frequency.setValueAtTime(freq * 2, time);
-    modGain.gain.setValueAtTime(modDepth, time);
-    modGain.gain.exponentialRampToValueAtTime(12, time + dur);
+    modGain.gain.setValueAtTime(softMenu ? modDepth * 0.45 : modDepth, time);
+    modGain.gain.exponentialRampToValueAtTime(10, time + dur);
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(3.4, time);
-    filter.frequency.setValueAtTime(1200, time);
-    filter.frequency.exponentialRampToValueAtTime(150, time + dur);
+    // 大厅待机使用温和低 Q 且跳过硬饱和削波，彻底消除 CH.03《深空矩阵》低中频“bo bo”失真闷响；战斗保持扎实低频冲击力
+    filter.Q.setValueAtTime(softMenu ? 1.4 : 2.4, time);
+    filter.frequency.setValueAtTime(softMenu ? 880 : 1200, time);
+    filter.frequency.exponentialRampToValueAtTime(softMenu ? 160 : 150, time + dur);
 
+    if (time > 0) gain.gain.setValueAtTime(0, 0);
     gain.gain.setValueAtTime(0.0001, time);
-    gain.gain.linearRampToValueAtTime(peak, time + 0.006);
+    gain.gain.linearRampToValueAtTime(peak, time + (softMenu ? 0.012 : 0.006));
     gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
     gain.gain.linearRampToValueAtTime(0, time + dur + 0.012);
 
@@ -2234,7 +2432,7 @@ export class SoundEngine {
     modGain.connect(carrier.frequency);
     carrier.connect(filter);
 
-    if (!graph.lightweight && graph.saturationCurve && typeof ctx.createWaveShaper === 'function') {
+    if (!softMenu && !graph.lightweight && graph.saturationCurve && typeof ctx.createWaveShaper === 'function') {
       const shaper = ctx.createWaveShaper();
       shaper.curve = graph.saturationCurve;
       filter.connect(shaper);
@@ -2456,6 +2654,8 @@ export class SoundEngine {
     peak: number,
     cutoffPeak: number,
     sendEffects: boolean,
+    q = 4.6,
+    endCutoff = 360,
   ): void {
     const oscA = ctx.createOscillator();
     const oscB = ctx.createOscillator();
@@ -2469,10 +2669,11 @@ export class SoundEngine {
     oscB.detune.setValueAtTime(6, time);
 
     filter.type = 'lowpass';
-    filter.Q.setValueAtTime(7.2, time);
+    filter.Q.setValueAtTime(q, time);
     filter.frequency.setValueAtTime(cutoffPeak, time);
-    filter.frequency.exponentialRampToValueAtTime(340, time + dur);
+    filter.frequency.exponentialRampToValueAtTime(endCutoff, time + dur);
 
+    if (time > 0) gain.gain.setValueAtTime(0, 0);
     gain.gain.setValueAtTime(0.0001, time);
     gain.gain.linearRampToValueAtTime(peak, time + 0.006);
     gain.gain.exponentialRampToValueAtTime(0.0001, time + dur);
@@ -2923,12 +3124,13 @@ export class SoundEngine {
     return buf;
   }
 
-  private getSaturationCurve(): Float32Array<ArrayBuffer> {
+  public getSaturationCurve(): Float32Array<ArrayBuffer> {
     if (!this.saturationCurve) {
-      const curve = new Float32Array(256);
-      for (let i = 0; i < 256; i++) {
+      // 奇数长度（257 点）精确对称饱和曲线：中点 i=128 严格映射 x=0 -> 0.0，彻底消除偶数曲线在静音输入产生的直流偏置（DC Offset）
+      const curve = new Float32Array(257);
+      for (let i = 0; i < 257; i++) {
         const x = i / 128 - 1;
-        curve[i] = Math.tanh(x * 2.2);
+        curve[i] = i === 128 ? 0 : Math.tanh(x * 2.2);
       }
       this.saturationCurve = curve;
     }

@@ -31,7 +31,7 @@
 ```bash
 npm install
 npm run typecheck                  # TypeScript 严格类型校验
-npm test                           # Vitest 单元测试（当前 58/58 通过）
+npm test                           # Vitest 单元测试（当前 59/59 通过）
 npm run dev                        # 启动本地热更新预览 http://localhost:5175/（按 F9 开启实机特效图书馆）
 npm run build                      # 生产构建（输出到 dist/）
 node scripts/check-prod-bundle.mjs # 生产包零字节 DEV 代码剥离强校验
