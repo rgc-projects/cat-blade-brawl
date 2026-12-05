@@ -2357,7 +2357,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.26</span>
+          <span class="brand-code">CYBER BLADE // V1.28</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">

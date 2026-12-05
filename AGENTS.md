@@ -1,8 +1,8 @@
-# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.27）
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.28）
 
 ## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
-- **设计理念**：程序化骨骼 × 预烘焙高清武器 PNG（`public/weapons/*.png`）× 预烘焙 2K 满帧特效的 6 武器肉鸽动作割草游戏，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
+- **设计理念**：主角同源实时多关节悬浮骨骼（6 英雄 / 4 大关底首领 / 5 大独立精英战将）× 统一赛博矢量高清资产（武器/妖灵/模组 PNG）× 预烘焙 2K 满帧特效的 6 武器肉鸽动作割草游戏，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
 - **线上部署与 GitHub 操作**：
   - GitHub 主分支：`rgc-projects/cat-blade-brawl` (`main`) → Cloudflare Workers 自动部署至 `cat-blade-brawl.gcrdev.top`
   - **所有 `rgc-projects` 组织的 GitHub 操作（`git push` / `gh` 命令）默认通过 WSL 中的 `gh` 与 WSL `git` 执行**（见上一级 `E:\AI\google\AGENTS.md`）。
@@ -11,7 +11,7 @@
 | 目录 | 职责 | 边界红线 |
 | :--- | :--- | :--- |
 | `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
-| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离实时附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
+| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
 | `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
 | `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
 | `src/main.ts` & `src/styles.css` | UI 渲染、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环、弹窗与响应式适配 | 保持轻 DOM，战斗期高频更新必须走脏检查缓存 |
@@ -30,6 +30,11 @@
    - **禁止用低分辨率（如 `64×64`）光栅贴图替代细锐武器符文环**：近景 2× 缩放会发糊发厚，近景武器光环保持轻量锐利矢量，大范围爆炸/领域/元素反应使用 `256×256` / `320×320` 预烘焙贴图。
    - **禁止“带刺毛刺”造型**：闪电链必须使用**首尾闭合分流再汇聚的液态等离子子弧**，爆炸波环禁止使用低段数锯齿折线和外插菱形刺。
    - 闪电链必须按样式合批绘制；敌人渲染须先做视口裁剪（viewport culling），且怪物元素状态特效必须压在红色攻击预警线与血条下方。
+   - **V1.28 全画风统一与首领/精英骨骼铁律**：
+     - 全资产（妖灵、武器、道具、祝福、天赋、技能图标）严格统一为主角同源的「饱满中明度实体填充 + 锐利 `#0f172a` 细描边」，禁止中心发黑发空或厚重高斯糊雾外晕；
+     - 神阶 T4 / 超限武器附魔遵循「轮廓优先（Silhouette-First）」，星象环与羽翼严格置于武器后景，禁止前景光带遮挡武器本体；
+     - 4 大关底首领（`bossRig.ts`）与 5 大独立小 Boss 精英战将（`eliteRig.ts`）均走实时多关节悬浮骨骼与 3 阶段自然动作，最终 Boss 零号机械猫神坚持「静核动环」原则（躯干与双轨道炮臂笔直对称微浮，由六翼光翼/胸核/神环承载高能动态）；
+     - 首领与精英入场/击败动画必须**不阻塞**伤害、击杀结算或首帧技能触发，严禁精英死亡设置 `hitstopTimer` 冻结后续单步仿真。
 4. **UI 与 CSS 避坑**：
    - 战斗 HUD 禁止使用 `backdrop-filter: blur`。
    - 移动端 `position: fixed` 弹窗（如武器详情浮层）**绝不能**挂载在带有 `clip-path` 的祖先容器（如 `.rack-box`）内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层，否则会被裁切。
