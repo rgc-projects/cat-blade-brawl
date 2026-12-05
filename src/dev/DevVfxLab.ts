@@ -944,8 +944,12 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       infoEl.textContent = `${h.name} · 奥义「${h.skill.name}」 · ${vpTag}`;
     } else {
       const e = ENEMIES[state.enemyKind];
-      const aff = state.enemyAffix !== 'none' ? ` [${ELITE_AFFIX_META[state.enemyAffix].label}]` : '';
-      infoEl.textContent = `${e.isBoss ? '👑 首领 ' : '妖灵 '}${e.name}${aff} · ${vpTag}`;
+      if (!e.isBoss && state.enemyAffix !== 'none') {
+        const em = ELITE_AFFIX_META[state.enemyAffix];
+        infoEl.textContent = `⚡ 精英战将 ${em.championName} [${em.label}] · ${vpTag}`;
+      } else {
+        infoEl.textContent = `${e.isBoss ? '👑 首领 ' : '妖灵 '}${e.name} · ${vpTag}`;
+      }
     }
   }
 
@@ -1462,7 +1466,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     const buildEnemyCard = (def: (typeof allEnemies)[number]): HTMLButtonElement => {
       const b = document.createElement('button');
       b.type = 'button';
-      b.className = `dev-lab-icon-card${def.kind === state.enemyKind ? ' active' : ''}`;
+      b.className = `dev-lab-icon-card${def.kind === state.enemyKind && (def.isBoss || state.enemyAffix === 'none') ? ' active' : ''}`;
       const thumbWrap = document.createElement('div');
       thumbWrap.className = 'dev-lab-thumb-box';
       thumbWrap.style.width = '38px';
@@ -1482,6 +1486,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       b.appendChild(meta);
       b.onclick = () => {
         state.enemyKind = def.kind;
+        state.enemyAffix = 'none';
         if (labEngine) {
           clearWorldEntities(labEngine);
           spawnSelectedEnemy();
@@ -1539,6 +1544,50 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     gBossFx.append(bIntro, bDefeat);
     secBoss.appendChild(gBossFx);
     panelEl.appendChild(secBoss);
+
+    // 5 大独立小 Boss 级精英战将专属一键召唤区（带实时战将肖像！）
+    const secElites = document.createElement('div');
+    secElites.className = 'dev-lab-sec';
+    secElites.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">⚡ 精英战将 (${ELITE_AFFIX_LIST.length})</span><span style="font-size:10px;color:#fbbf24;">独立小 Boss</span></div>`;
+    const gElites = document.createElement('div');
+    gElites.className = 'dev-lab-grid-2';
+    for (const aff of ELITE_AFFIX_LIST) {
+      const meta = ELITE_AFFIX_META[aff];
+      const b = document.createElement('button');
+      b.type = 'button';
+      const isSelectedElite = !ENEMIES[state.enemyKind]?.isBoss && state.enemyAffix === aff;
+      b.className = `dev-lab-icon-card${isSelectedElite ? ' active' : ''}`;
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'dev-lab-thumb-box';
+      thumbWrap.style.width = '38px';
+      thumbWrap.style.height = '34px';
+      if (labRenderer) {
+        const rendererRef = labRenderer;
+        thumbWrap.appendChild(
+          createThumbCanvas(38, 34, (ctx, w, hPx) => {
+            rendererRef.renderElitePortrait(ctx, w, hPx, aff, 0);
+          }),
+        );
+      }
+      b.appendChild(thumbWrap);
+      const metaEl = document.createElement('div');
+      metaEl.className = 'dev-lab-card-meta';
+      metaEl.innerHTML = `<span class="dev-lab-card-name" style="color:${meta.color};">${meta.championName}</span><span class="dev-lab-card-sub">⚡ ${meta.label}战将</span>`;
+      b.appendChild(metaEl);
+      b.onclick = () => {
+        if (ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'samurai';
+        state.enemyAffix = aff;
+        state.enemyBatchCount = 1;
+        if (labEngine) {
+          clearWorldEntities(labEngine);
+          spawnSelectedEnemy();
+        }
+        renderPanel();
+      };
+      gElites.appendChild(b);
+    }
+    secElites.appendChild(gElites);
+    panelEl.appendChild(secElites);
 
     const secMob = document.createElement('div');
     secMob.className = 'dev-lab-sec';

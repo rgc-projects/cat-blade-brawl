@@ -21,7 +21,10 @@ export type ProjectileShape =
 export interface EliteAffixMeta {
   id: EliteAffix;
   label: string;
+  /** 小 Boss 级独立精英战将名号 */
+  championName: string;
   color: string;
+  accentColor: string;
   desc: string;
 }
 
@@ -366,6 +369,8 @@ export interface EnemyEntity {
   eliteAffix?: EliteAffix;
   eliteSkillTimer?: number;
   eliteDashChainLeft?: number;
+  /** 独立精英小 Boss 当前蓄力招式标记（驱动精准地面预警与双技能轮替） */
+  eliteChargeSkill?: 'primary' | 'secondary';
   shieldTimer?: number;
   isSummonedMinion?: boolean;
   slowTimer?: number;

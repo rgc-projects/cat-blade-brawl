@@ -12,11 +12,46 @@ import {
 } from './types';
 
 export const ELITE_AFFIX_META: Record<EliteAffix, EliteAffixMeta> = {
-  berserk: { id: 'berserk', label: '狂暴', color: '#f43f5e', desc: '周期发动二连残影突袭' },
-  frost_nova: { id: 'frost_nova', label: '极寒', color: '#38bdf8', desc: '释放十向寒冰减速弹环' },
-  inferno: { id: 'inferno', label: '烈焰', color: '#fb923c', desc: '在玩家周围召唤三道业火柱' },
-  storm_caller: { id: 'storm_caller', label: '雷域', color: '#fde047', desc: '释放双臂旋转电弧激光' },
-  vanguard: { id: 'vanguard', label: '重甲', color: '#c084fc', desc: '周期开启50%减伤护盾并加速周围妖灵' },
+  berserk: {
+    id: 'berserk',
+    label: '狂暴',
+    championName: '绯刃狂将',
+    color: '#f43f5e',
+    accentColor: '#fde047',
+    desc: '双招轮替：狂刃二连穿斩 + 绯月旋风大劈斩',
+  },
+  frost_nova: {
+    id: 'frost_nova',
+    label: '极寒',
+    championName: '霜冠冰姬',
+    color: '#38bdf8',
+    accentColor: '#e0f2fe',
+    desc: '双招轮替：极寒十向星爆 + 寒晶冰棱齐射与冰环封锁',
+  },
+  inferno: {
+    id: 'inferno',
+    label: '烈焰',
+    championName: '炎狱战巫',
+    color: '#fb923c',
+    accentColor: '#fde047',
+    desc: '双招轮替：业火三连炎柱 + 炽炎火轮横扫弹幕',
+  },
+  storm_caller: {
+    id: 'storm_caller',
+    label: '雷域',
+    championName: '雷穹电磁尊',
+    color: '#fde047',
+    accentColor: '#38bdf8',
+    desc: '双招轮替：双臂雷域旋光 + 双炮高压雷枪齐射',
+  },
+  vanguard: {
+    id: 'vanguard',
+    label: '重甲',
+    championName: '紫晶重装骑将',
+    color: '#c084fc',
+    accentColor: '#fde047',
+    desc: '双招轮替：紫晶护盾战意脉冲 + 重锤碎地三连震击',
+  },
 };
 
 export const ELITE_AFFIX_LIST: EliteAffix[] = [

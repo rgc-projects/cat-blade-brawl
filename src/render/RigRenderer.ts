@@ -2,7 +2,7 @@ import { ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
 import { resolveHeroSkin } from '@core/heroes';
 import { ARENA_H, ARENA_W, clipRayToArena, GameEngine } from '@core/GameEngine';
 import { solveTwoBoneIK } from '@core/ik';
-import { ChapterId, EnemyEntity, EnemyKind, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
+import { ChapterId, EliteAffix, EnemyEntity, EnemyKind, EquippedWeapon, HeroId, HeroSkinDef, SkinAccessory, WeaponTier } from '@core/types';
 import {
   drawHdWeaponInHand,
   drawHdWeaponInThumb,
@@ -16,6 +16,7 @@ import {
   preloadHdEnemySprites,
 } from './enemySprites';
 import { drawLiveBossRig } from './bossRig';
+import { drawLiveEliteRig } from './eliteRig';
 import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
@@ -2862,6 +2863,99 @@ export class RigRenderer {
         ctx.stroke();
       });
       ctx.restore();
+    } else if (e.isElite && !e.isBoss && e.aiState === 'charge' && e.eliteAffix) {
+      // 5 大独立小 Boss 级精英战将专属蓄力地面预警（走廊 / 扇形劈斩 / 双炮锁线 / 法阵环！）
+      const chargeProg = e.bossAnimMax
+        ? Math.max(0, Math.min(1, 1 - (e.bossAnimTimer ?? 0) / Math.max(0.08, e.bossAnimMax)))
+        : 0.5;
+      if (e.eliteAffix === 'berserk' && e.eliteChargeSkill !== 'secondary') {
+        const laneLen = 235;
+        const halfW = r * 0.8;
+        ctx.save();
+        ctx.rotate(e.aimAngle);
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.16)';
+        ctx.fillRect(0, -halfW, laneLen, halfW * 2);
+        ctx.strokeStyle = '#f43f5e';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -halfW);
+        ctx.lineTo(laneLen, -halfW);
+        ctx.moveTo(0, halfW);
+        ctx.lineTo(laneLen, halfW);
+        ctx.stroke();
+        ctx.strokeStyle = '#fef08a';
+        ctx.lineWidth = 2;
+        const flow = (t * 200) % 64;
+        for (let k = 0; k < 3; k++) {
+          const ax = 26 + k * 64 + flow * 0.4;
+          if (ax > laneLen - 14) continue;
+          ctx.beginPath();
+          ctx.moveTo(ax - 10, -halfW * 0.45);
+          ctx.lineTo(ax + 4, 0);
+          ctx.lineTo(ax - 10, halfW * 0.45);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else if (
+        (e.eliteAffix === 'berserk' && e.eliteChargeSkill === 'secondary') ||
+        (e.eliteAffix === 'vanguard' && e.eliteChargeSkill === 'secondary')
+      ) {
+        const arcR = e.eliteAffix === 'vanguard' ? 140 : 136;
+        const halfSpan = 1.18;
+        const col = e.eliteAffix === 'vanguard' ? '#c084fc' : '#f43f5e';
+        const fillRgba = e.eliteAffix === 'vanguard' ? 'rgba(192, 132, 252, 0.16)' : 'rgba(244, 63, 94, 0.16)';
+        ctx.save();
+        ctx.rotate(e.aimAngle);
+        ctx.fillStyle = fillRgba;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, arcR, -halfSpan, halfSpan);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.24 + chargeProg * 0.24;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, Math.max(16, arcR * chargeProg), -halfSpan, halfSpan);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, arcR, -halfSpan, halfSpan);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      } else if (e.eliteAffix === 'storm_caller' && e.eliteChargeSkill === 'secondary') {
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (const side of [-1, 1]) {
+          const ox = side * 32;
+          const oy = 4;
+          ctx.strokeStyle = side > 0 ? '#fde047' : '#38bdf8';
+          ctx.lineWidth = 1.6 + chargeProg * 1.4;
+          ctx.globalAlpha = 0.45 + chargeProg * 0.48;
+          ctx.beginPath();
+          ctx.moveTo(ox, oy);
+          ctx.lineTo(ox + Math.cos(e.aimAngle) * 220, oy + Math.sin(e.aimAngle) * 220);
+          ctx.stroke();
+        }
+        ctx.restore();
+      } else {
+        const ringCol =
+          e.eliteAffix === 'frost_nova' ? '#38bdf8' : e.eliteAffix === 'inferno' ? '#fb923c' : '#fde047';
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = ringCol;
+        ctx.lineWidth = 2.4;
+        ctx.globalAlpha = 0.5 + chargeProg * 0.45;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * (1.25 + chargeProg * 0.85), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
     } else if ((e.kind === 'wolf' || e.kind === 'turret') && e.aiState === 'charge') {
       ctx.save();
       ctx.strokeStyle = 'rgba(244, 63, 94, 0.8)';
@@ -2876,8 +2970,8 @@ export class RigRenderer {
       ctx.restore();
     }
 
-    // 金冠精英专属金色地面光环
-    if (e.isElite) {
+    // 现网原版保留精英脚下金色椭圆环（路线 B 已由独立战将专属主题悬浮星阵替代）
+    if (e.isElite && getVisualProfile().weaponPack === 'classic_v1') {
       ctx.save();
       ctx.strokeStyle = 'rgba(251, 191, 36, 0.78)';
       ctx.lineWidth = 2.2;
@@ -3104,20 +3198,6 @@ export class RigRenderer {
       ctx.restore();
     }
 
-    // 狂暴词缀精英冲锋红线预警
-    if (e.isElite && e.eliteAffix === 'berserk' && e.aiState === 'charge') {
-      ctx.save();
-      ctx.strokeStyle = 'rgba(244, 63, 94, 0.85)';
-      ctx.lineWidth = 3;
-      ctx.setLineDash([8, 6]);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(Math.cos(e.aimAngle) * 210, Math.sin(e.aimAngle) * 210);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.restore();
-    }
-
     // Boss 二/三阶段狂暴光环 & 转场护盾
     if (e.isBoss && (e.bossPhase === 2 || e.bossPhase === 3)) {
       ctx.save();
@@ -3144,16 +3224,18 @@ export class RigRenderer {
       ctx.restore();
     }
 
-    // 多词缀金冠精英：脚下词缀光环 + 重甲护盾球/加速领域 + 头顶金冠与词缀标签
+    // 5 大独立小 Boss 级精英战将：加速领域 + 紫晶护盾球 + 头顶金冠与战将尊号（净空避开高耸冠角！）
     if (e.isElite) {
       const affixMeta = e.eliteAffix ? ELITE_AFFIX_META[e.eliteAffix] : null;
       const auraCol = affixMeta ? affixMeta.color : '#fbbf24';
       ctx.save();
-      ctx.strokeStyle = `${auraCol}99`;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.arc(0, 0, r + 7 + Math.sin(t * 7) * 2, 0, Math.PI * 2);
-      ctx.stroke();
+      if (getVisualProfile().weaponPack === 'classic_v1') {
+        ctx.strokeStyle = `${auraCol}99`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 7 + Math.sin(t * 7) * 2, 0, Math.PI * 2);
+        ctx.stroke();
+      }
 
       if (e.eliteAffix === 'vanguard') {
         ctx.strokeStyle = 'rgba(192, 132, 252, 0.22)';
@@ -3165,74 +3247,74 @@ export class RigRenderer {
         ctx.setLineDash([]);
       }
       if (e.shieldTimer && e.shieldTimer > 0) {
-        ctx.fillStyle = 'rgba(192, 132, 252, 0.18)';
+        ctx.fillStyle = 'rgba(192, 132, 252, 0.16)';
         ctx.strokeStyle = '#e9d5ff';
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.arc(0, 0, r + 13, 0, Math.PI * 2);
+        ctx.arc(0, 0, r + 17, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
       ctx.restore();
 
-      const cy = -r - 24 + Math.sin(t * 6) * 2;
+      const cy = -r - 54 + Math.sin(t * 5.2) * 1.6;
       if (e.isBossLieutenant) {
-        // 首领职能副官：品红菱形勋章 + 「副官·词缀」标识（与常规金冠精英清晰区分）
         ctx.fillStyle = '#e879f9';
         ctx.strokeStyle = '#fdf4ff';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(0, cy - 7);
-        ctx.lineTo(8, cy + 1);
-        ctx.lineTo(0, cy + 7);
-        ctx.lineTo(-8, cy + 1);
+        ctx.moveTo(0, cy - 6);
+        ctx.lineTo(7, cy + 1);
+        ctx.lineTo(0, cy + 6);
+        ctx.lineTo(-7, cy + 1);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
 
-        const ltLabel = affixMeta ? `副官·${affixMeta.label}` : '护卫副官';
+        const ltLabel = affixMeta ? `副官·${affixMeta.championName}` : '护卫副官';
         ctx.save();
         ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillStyle = '#090d1a';
-        ctx.fillText(ltLabel, 1, cy - 10);
+        ctx.fillText(ltLabel, 1, cy - 9);
         ctx.fillStyle = '#f0abfc';
-        ctx.fillText(ltLabel, 0, cy - 11);
+        ctx.fillText(ltLabel, 0, cy - 10);
         ctx.restore();
       } else {
         ctx.fillStyle = '#fbbf24';
         ctx.beginPath();
-        ctx.moveTo(-8, cy + 5);
-        ctx.lineTo(-10, cy - 3);
-        ctx.lineTo(-4, cy + 1);
-        ctx.lineTo(0, cy - 6);
-        ctx.lineTo(4, cy + 1);
-        ctx.lineTo(10, cy - 3);
-        ctx.lineTo(8, cy + 5);
+        ctx.moveTo(-7, cy + 4);
+        ctx.lineTo(-9, cy - 3);
+        ctx.lineTo(-3.5, cy + 0.5);
+        ctx.lineTo(0, cy - 5.5);
+        ctx.lineTo(3.5, cy + 0.5);
+        ctx.lineTo(9, cy - 3);
+        ctx.lineTo(7, cy + 4);
         ctx.closePath();
         ctx.fill();
 
         if (affixMeta) {
           ctx.save();
-          ctx.font = 'bold 10.5px "Microsoft YaHei", sans-serif';
+          ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
           ctx.textAlign = 'center';
           ctx.fillStyle = '#090d1a';
-          ctx.fillText(affixMeta.label, 1, cy - 9);
+          ctx.fillText(affixMeta.championName, 1, cy - 8);
           ctx.fillStyle = auraCol;
-          ctx.fillText(affixMeta.label, 0, cy - 10);
+          ctx.fillText(affixMeta.championName, 0, cy - 9);
           ctx.restore();
         }
       }
     }
 
-    // 血条（受伤、精英或 Boss 始终显示；九尾与机械猫神高大冠翼上移净空绝不遮挡剪影！）
+    // 血条（受伤、精英或 Boss 始终显示；九尾/机械猫神与独立精英战将均留足冠角净空绝不遮挡剪影！）
     const pct = Math.max(0, e.hp / e.maxHp);
     if (e.isBoss || e.isElite || pct < 1) {
-      const bw = e.isBoss ? 108 : e.isElite ? 62 : Math.max(26, r * 1.9);
-      const bh = e.isBoss ? 7 : e.isElite ? 5 : 3.5;
+      const bw = e.isBoss ? 108 : e.isElite ? 74 : Math.max(26, r * 1.9);
+      const bh = e.isBoss ? 7 : e.isElite ? 5.5 : 3.5;
       const bossHpOffset =
         e.kind === 'boss_fox' ? 98 : e.kind === 'boss_catgod' ? 90 : 58;
-      const by = -r - (e.isBoss ? bossHpOffset : e.isElite ? 16 : 12);
+      const by = -r - (e.isBoss ? bossHpOffset : e.isElite ? 42 : 12);
+      const eliteBarCol = e.eliteAffix ? ELITE_AFFIX_META[e.eliteAffix].color : '#fbbf24';
       ctx.fillStyle = 'rgba(9, 13, 26, 0.88)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
       ctx.fillStyle = e.isBoss
@@ -3242,7 +3324,7 @@ export class RigRenderer {
             ? '#fb923c'
             : '#f43f5e'
         : e.isElite
-          ? '#fbbf24'
+          ? eliteBarCol
           : pct > 0.5
             ? '#34d399'
             : '#fbbf24';
@@ -3264,7 +3346,7 @@ export class RigRenderer {
     if (badges.length > 0) {
       const bossBadgeOffset =
         e.kind === 'boss_fox' ? 108 : e.kind === 'boss_catgod' ? 100 : 68;
-      const py = -r - (e.isBoss ? bossBadgeOffset : 20);
+      const py = -r - (e.isBoss ? bossBadgeOffset : e.isElite ? 32 : 20);
       const spacing = isClassicVfx ? 7 : 9;
       const startX = -((badges.length - 1) * spacing) / 2;
       for (let idx = 0; idx < badges.length; idx++) {
@@ -3325,6 +3407,9 @@ export class RigRenderer {
     // - classic_v1 时完整回退原生旧矢量骨骼供特效图书馆 A/B 对比
     if (getVisualProfile().weaponPack !== 'classic_v1') {
       if (e.isBoss && drawLiveBossRig(ctx, e, r, bodyCol, t)) {
+        return;
+      }
+      if (e.isElite && !e.isBoss && e.eliteAffix && drawLiveEliteRig(ctx, e, r, bodyCol, t)) {
         return;
       }
       if (!e.isBoss && drawHdEnemySprite(ctx, e, r, bodyCol, t)) {
@@ -3549,6 +3634,70 @@ export class RigRenderer {
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+
+  /**
+   * 供开发特效图书馆 / 预览卡片复用的 5 大独立小 Boss 级精英战将实时肖像渲染器
+   */
+  public renderElitePortrait(
+    ctx: CanvasRenderingContext2D,
+    width: number,
+    height: number,
+    affix: EliteAffix,
+    t: number,
+  ): void {
+    const meta = ELITE_AFFIX_META[affix];
+    const r = 28;
+    const scale = Math.min(width / 82, height / 72);
+    const preview: EnemyEntity = {
+      id: 99,
+      kind: 'samurai',
+      x: 0,
+      y: 0,
+      vx: 0,
+      vy: 0,
+      knockVx: 0,
+      knockVy: 0,
+      radius: r,
+      hp: 1000,
+      maxHp: 1000,
+      speed: 80,
+      damage: 20,
+      goldDrop: 10,
+      facingX: 1,
+      walkPhase: t * 3.5,
+      hitSquash: 0,
+      flashTimer: 0,
+      attackSwing: 0,
+      aiState: 'chase',
+      aiTimer: 1,
+      aimAngle: 0,
+      isBoss: false,
+      isElite: true,
+      eliteAffix: affix,
+      bossAnim: 'idle',
+      bossAnimTimer: 0,
+      bossAnimMax: 0.1,
+    };
+
+    ctx.clearRect(0, 0, width, height);
+    ctx.save();
+    const cx = width / 2;
+    const cy = height * 0.57;
+    const glowR = Math.min(width, height) * 0.56;
+    const glow = ctx.createRadialGradient(cx, height * 0.5, 2, cx, height * 0.5, glowR);
+    glow.addColorStop(0, `${meta.color}48`);
+    glow.addColorStop(0.65, `${meta.accentColor}16`);
+    glow.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(cx, height * 0.5, glowR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    drawLiveEliteRig(ctx, preview, r, meta.color, t);
     ctx.restore();
   }
 

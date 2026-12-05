@@ -2579,7 +2579,9 @@ export class GameEngine {
       maxHp,
       speed: def.speed * Math.min(2.1, 1 + this.waveIndex * 0.026) * (isElite ? 1.12 : 1) * nightmareSpeedBoost,
       damage: Math.round(def.damage * dmgScale),
-      radius: Math.round(def.radius * (isElite ? (options?.isBossLieutenant ? 1.28 : 1.38) : 1)),
+      radius: isElite && !def.isBoss
+        ? Math.max(25, Math.min(31, Math.round(def.radius * (options?.isBossLieutenant ? 1.28 : 1.38))))
+        : Math.round(def.radius * (isElite ? (options?.isBossLieutenant ? 1.28 : 1.38) : 1)),
       goldDrop: Math.round(def.goldDrop * (isElite ? 3.5 : 1)),
       facingX: x >= this.playerX ? -1 : 1,
       walkPhase: this.rng() * Math.PI * 2,
@@ -2594,23 +2596,55 @@ export class GameEngine {
       isBoss: Boolean(def.isBoss),
       isElite,
       eliteAffix,
-      eliteSkillTimer: eliteAffix ? 1.8 : undefined,
+      eliteSkillTimer: eliteAffix ? 1.45 : undefined,
       bossPhase: def.isBoss ? 1 : undefined,
       isBossLieutenant: options?.isBossLieutenant ? true : undefined,
       isSummonedMinion: options?.isBossLieutenant ? true : undefined,
       cloakAlpha: kind === 'assassin' ? 1 : undefined,
       bossIntroTimer: def.isBoss ? 1.25 : undefined,
       bossIntroMax: def.isBoss ? 1.25 : undefined,
-      bossAnim: def.isBoss ? 'idle' : undefined,
-      bossAnimTimer: def.isBoss ? 0 : undefined,
-      bossAnimMax: def.isBoss ? 0.1 : undefined,
-      bossSlashDir: def.isBoss ? 1 : undefined,
-      bossSkillIdx: def.isBoss ? 0 : undefined,
+      bossAnim: def.isBoss || isElite ? 'idle' : undefined,
+      bossAnimTimer: def.isBoss || isElite ? 0 : undefined,
+      bossAnimMax: def.isBoss || isElite ? 0.1 : undefined,
+      bossSlashDir: def.isBoss || isElite ? 1 : undefined,
+      bossSkillIdx: def.isBoss || isElite ? 0 : undefined,
     };
     this.enemies.push(enemy);
     this.onDiscover?.('enemy', kind);
     if (def.isBoss) {
       this.emitBossEntranceBanner(enemy);
+    } else if (isElite && eliteAffix) {
+      // 小 Boss 级独立精英战将非阻塞登场闪光与战将横幅（不阻塞单测即时触发技能）
+      const em = ELITE_AFFIX_META[eliteAffix];
+      this.pushShockwave({
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 125,
+        color: em.color,
+        accentColor: em.accentColor,
+        kind:
+          eliteAffix === 'frost_nova'
+            ? 'frost_star'
+            : eliteAffix === 'inferno'
+              ? 'flame_vortex'
+              : eliteAffix === 'storm_caller'
+                ? 'emp_blast'
+                : 'plasma',
+        life: 0.38,
+        maxLife: 0.38,
+        rotation: 0,
+      });
+      this.spawnBurstParticles(enemy.x, enemy.y, em.color, 12);
+      this.pushFloatingText({
+        x: enemy.x,
+        y: enemy.y - enemy.radius - 32,
+        vy: -24,
+        text: options?.isBossLieutenant ? `⚡ 副官·${em.championName}` : `⚡ ${em.championName} · 登场!`,
+        color: em.color,
+        crit: true,
+        life: 1.5,
+        maxLife: 1.5,
+      });
     }
     return enemy;
   }
@@ -4064,8 +4098,8 @@ export class GameEngine {
       if (e.bossBreakTimer && e.bossBreakTimer > 0) {
         e.bossBreakTimer = Math.max(0, e.bossBreakTimer - dt);
       }
-      // 首领 3 阶段动作计时推进（挥砍/甩尾/炮击/施法 结束后平滑进入 0.32s 收招回位 recover -> idle）
-      if (e.isBoss && e.bossAnimTimer && e.bossAnimTimer > 0) {
+      // 首领与独立精英战将 3 阶段动作计时推进（挥砍/甩尾/炮击/施法 结束后平滑进入 0.32s 收招回位 recover -> idle）
+      if ((e.isBoss || e.isElite) && e.bossAnimTimer && e.bossAnimTimer > 0) {
         e.bossAnimTimer = Math.max(0, e.bossAnimTimer - dt);
         if (e.bossAnimTimer <= 0) {
           if (
@@ -4437,10 +4471,10 @@ export class GameEngine {
           : 1;
       let moveSpeed = e.speed * slowFactor * phaseSpd * vanguardBuff;
 
-      // 多词缀金冠精英专属主动技能（旧 Boss 级压迫感：狂暴二连冲锋 / 极寒冰弹环 / 烈焰火柱 / 雷域旋光 / 重甲护盾）
+      // 5 大独立小 Boss 级精英战将专属 AI（独立双招轮替 + 3阶段动作 + 智能绕圈走位，彻底脱离底层小兵模板！）
       let eliteHandledMovement = false;
       if (e.isElite && !e.isBoss && e.eliteAffix) {
-        eliteHandledMovement = this.updateEliteAffixSkill(e, dt, dx, dy, dist);
+        eliteHandledMovement = this.updateEliteAffixSkill(e, dt, dx, dy, dist, nx, ny, moveSpeed);
       }
       if (eliteHandledMovement) {
         e.x = Math.max(24, Math.min(ARENA_W - 24, e.x + (e.vx + e.knockVx) * dt));
@@ -5647,131 +5681,614 @@ export class GameEngine {
   }
 
   /**
-   * 5 大多词缀精英主动技能（将原 Boss 级技能下放并丰富精英机制）
-   * 返回 true 表示当前帧由精英冲锋接管位移
+   * 5 大独立小 Boss 级精英战将完整 AI（双招轮替 + 3 阶段专属动作 + 智能绕圈拉扯走位，绝不贴脸重叠卡死！）
+   * 返回 true 表示当前帧已由独立战将 AI 全权接管（跳过底层小兵行为模板）
    */
-  private updateEliteAffixSkill(e: EnemyEntity, dt: number, dx: number, dy: number, dist: number): boolean {
+  private updateEliteAffixSkill(
+    e: EnemyEntity,
+    dt: number,
+    dx: number,
+    dy: number,
+    dist: number,
+    nx: number,
+    ny: number,
+    moveSpeed: number,
+  ): boolean {
     const affix = e.eliteAffix;
     if (!affix) return false;
 
+    const applyEliteOrbitMove = (isRanged: boolean) => {
+      const orbitDir = Math.floor(this.elapsedSec * 0.42 + e.id) % 2 === 0 ? 1 : -1;
+      const perpX = -ny * orbitDir;
+      const perpY = nx * orbitDir;
+      const minBand = isRanged ? 145 : e.radius + 26;
+      const idealBand = isRanged ? 225 : e.radius + 60;
+      if (dist < minBand) {
+        e.vx = (-nx * 0.45 + perpX * 0.88) * moveSpeed;
+        e.vy = (-ny * 0.45 + perpY * 0.88) * moveSpeed;
+      } else if (dist < idealBand) {
+        e.vx = (nx * 0.18 + perpX * 0.94) * moveSpeed;
+        e.vy = (ny * 0.18 + perpY * 0.94) * moveSpeed;
+      } else {
+        e.vx = (nx * 0.92 + perpX * 0.25) * moveSpeed;
+        e.vy = (ny * 0.92 + perpY * 0.25) * moveSpeed;
+      }
+    };
+
+    // ---------------- 1. berserk：绯刃狂将（狂刃二连穿斩 / 绯月旋风大劈斩） ----------------
     if (affix === 'berserk') {
-      // 狂暴词缀：二连蓄力高速突袭（继承原鬼武者核心连斩）
-      if (e.eliteDashChainLeft && e.eliteDashChainLeft > 0) {
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
         e.aiTimer -= dt;
-        if (e.aiState === 'charge') {
-          e.vx = 0;
-          e.vy = 0;
-          e.aimAngle = Math.atan2(dy, dx);
-          if (e.aiTimer <= 0) {
+        e.aimAngle = Math.atan2(dy, dx);
+        e.bossAnimAngle = e.aimAngle;
+        if (e.aiTimer <= 0) {
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：绯月旋风大劈斩（136px 绯金大弧斩 + 绯月冲击波 + 5 向剑气扇）
+            this.setBossAnim(e, 'slash', 0.34, e.aimAngle);
+            this.pushSlashBurst({
+              x: e.x + Math.cos(e.aimAngle) * 16,
+              y: e.y + Math.sin(e.aimAngle) * 16,
+              angle: e.aimAngle,
+              radius: 136,
+              spread: 2.85,
+              color: '#f43f5e',
+              life: 0.34,
+              maxLife: 0.34,
+            });
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 145,
+              color: '#f43f5e',
+              accentColor: '#fde047',
+              kind: 'crimson_moon',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: e.aimAngle,
+            });
+            for (let k = -2; k <= 2; k++) {
+              const a = e.aimAngle + k * 0.24;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 280,
+                vy: Math.sin(a) * 280,
+                angle: a,
+                damage: Math.round(e.damage * 0.78),
+                radius: 7.2,
+                color: k % 2 === 0 ? '#f43f5e' : '#fde047',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.3,
+                knockback: 0,
+                critChance: 0,
+                shape: 'wave',
+              });
+            }
+            const angToP = Math.atan2(dy, dx);
+            const diff = Math.abs(Math.atan2(Math.sin(angToP - e.aimAngle), Math.cos(angToP - e.aimAngle)));
+            if (dist <= 134 && diff <= 1.2) {
+              this.damagePlayer(Math.round(e.damage * 1.05));
+            }
+            this.triggerShake(0.16, 4.5);
+            this.onSound?.('slash');
+            e.aiState = 'chase';
+            e.eliteSkillTimer = 3.2;
+          } else {
+            // Skill A：狂刃二连穿斩冲刺！
             e.aiState = 'action';
             e.aiTimer = 0.34;
+            this.setBossAnim(e, 'slash', 0.34, e.aimAngle);
+            this.pushSlashBurst({
+              x: e.x + Math.cos(e.aimAngle) * 18,
+              y: e.y + Math.sin(e.aimAngle) * 18,
+              angle: e.aimAngle,
+              radius: 122,
+              spread: 2.1,
+              color: '#f43f5e',
+              life: 0.28,
+              maxLife: 0.28,
+            });
+            this.onSound?.('slash');
           }
-          return true;
         }
-        if (e.aiState === 'action') {
-          e.vx = Math.cos(e.aimAngle) * e.speed * 3.85;
-          e.vy = Math.sin(e.aimAngle) * e.speed * 3.85;
-          if (e.aiTimer <= 0) {
-            this.emitRing(e.x, e.y, '#f43f5e', 66);
-            e.eliteDashChainLeft -= 1;
-            if (e.eliteDashChainLeft > 0) {
-              e.aiState = 'charge';
-              e.aiTimer = 0.38;
-              e.aimAngle = Math.atan2(dy, dx);
-            } else {
-              e.aiState = 'chase';
-              e.eliteSkillTimer = 3.9;
-            }
-          }
-          return true;
-        }
-      }
-      e.eliteSkillTimer = (e.eliteSkillTimer ?? 2.2) - dt;
-      if (e.eliteSkillTimer <= 0 && dist < 420) {
-        e.eliteDashChainLeft = 2;
-        e.aiState = 'charge';
-        e.aiTimer = 0.52;
-        e.aimAngle = Math.atan2(dy, dx);
         return true;
       }
-      return false;
+      if (e.aiState === 'action') {
+        e.aiTimer -= dt;
+        e.vx = Math.cos(e.aimAngle) * e.speed * 3.9;
+        e.vy = Math.sin(e.aimAngle) * e.speed * 3.9;
+        if (e.aiTimer <= 0) {
+          this.emitRing(e.x, e.y, '#f43f5e', 78);
+          for (const side of [-1, 1]) {
+            const pa = e.aimAngle + side * (Math.PI * 0.5);
+            this.pushProjectile({
+              id: this.nextId++,
+              fromEnemy: true,
+              x: e.x,
+              y: e.y,
+              prevX: e.x,
+              prevY: e.y,
+              vx: Math.cos(pa) * 245,
+              vy: Math.sin(pa) * 245,
+              angle: pa,
+              damage: Math.round(e.damage * 0.68),
+              radius: 6.8,
+              color: '#fb7185',
+              pierceLeft: 1,
+              hitIds: new Set(),
+              lifeSec: 1.9,
+              knockback: 0,
+              critChance: 0,
+              shape: 'wave',
+            });
+          }
+          e.eliteDashChainLeft = (e.eliteDashChainLeft ?? 1) - 1;
+          if (e.eliteDashChainLeft > 0) {
+            e.aiState = 'charge';
+            e.eliteChargeSkill = 'primary';
+            e.aiTimer = 0.42;
+            e.aimAngle = Math.atan2(dy, dx);
+            this.setBossAnim(e, 'windup', 0.42, e.aimAngle);
+          } else {
+            e.aiState = 'chase';
+            e.eliteSkillTimer = 3.5;
+          }
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.8) - dt;
+      if (e.eliteSkillTimer <= 0 && dist < 440) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aimAngle = Math.atan2(dy, dx);
+        e.aiState = 'charge';
+        if (slot === 0) {
+          e.eliteChargeSkill = 'primary';
+          e.eliteDashChainLeft = 2;
+          e.aiTimer = 0.48;
+          this.setBossAnim(e, 'windup', 0.48, e.aimAngle);
+        } else {
+          e.eliteChargeSkill = 'secondary';
+          e.eliteDashChainLeft = 0;
+          e.aiTimer = 0.44;
+          this.setBossAnim(e, 'windup', 0.44, e.aimAngle);
+        }
+        return true;
+      }
+      applyEliteOrbitMove(false);
+      return true;
     }
 
-    e.eliteSkillTimer = (e.eliteSkillTimer ?? 2.2) - dt;
-    if (e.eliteSkillTimer > 0) return false;
-
+    // ---------------- 2. frost_nova：霜冠冰姬（极寒十向星爆 / 寒晶冰棱齐射+冰环封锁） ----------------
     if (affix === 'frost_nova') {
-      e.eliteSkillTimer = 4.1;
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2 + this.elapsedSec;
-        this.pushProjectile({
-          id: this.nextId++,
-          fromEnemy: true,
-          chillsPlayer: true,
-          x: e.x,
-          y: e.y,
-          prevX: e.x,
-          prevY: e.y,
-          vx: Math.cos(a) * 235,
-          vy: Math.sin(a) * 235,
-          angle: a,
-          damage: Math.round(e.damage * 0.72),
-          radius: 6.5,
-          color: '#38bdf8',
-          pierceLeft: 1,
-          hitIds: new Set(),
-          lifeSec: 2.7,
-          knockback: 0,
-          critChance: 0,
-          shape: 'bolt',
-        });
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          this.setBossAnim(e, 'cast', 0.4, e.aimAngle);
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：5 道极寒冰棱扇射 + 玩家两侧 2 座寒晶冰环陷阱！
+            for (let k = -2; k <= 2; k++) {
+              const a = e.aimAngle + k * 0.2;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                chillsPlayer: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 285,
+                vy: Math.sin(a) * 285,
+                angle: a,
+                damage: Math.round(e.damage * 0.74),
+                radius: 7.2,
+                color: '#67e8f9',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.6,
+                knockback: 0,
+                critChance: 0,
+                shape: 'bolt',
+              });
+            }
+            for (const side of [-1, 1]) {
+              const fa = e.aimAngle + side * 1.1;
+              this.spawnHazard(
+                this.playerX + Math.cos(fa) * 84,
+                this.playerY + Math.sin(fa) * 84,
+                64,
+                0.92,
+                Math.round(e.damage * 0.82),
+                '#38bdf8',
+              );
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 130,
+              color: '#67e8f9',
+              accentColor: '#ffffff',
+              kind: 'frost_star',
+              life: 0.38,
+              maxLife: 0.38,
+              rotation: e.aimAngle,
+            });
+            e.eliteSkillTimer = 3.5;
+          } else {
+            // Skill A：极寒十向星爆！
+            for (let k = 0; k < 10; k++) {
+              const a = (k / 10) * Math.PI * 2 + this.elapsedSec;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                chillsPlayer: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 240,
+                vy: Math.sin(a) * 240,
+                angle: a,
+                damage: Math.round(e.damage * 0.72),
+                radius: 6.8,
+                color: k % 2 === 0 ? '#38bdf8' : '#e0f2fe',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.7,
+                knockback: 0,
+                critChance: 0,
+                shape: 'bolt',
+              });
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 148,
+              color: '#38bdf8',
+              accentColor: '#e0f2fe',
+              kind: 'frost_star',
+              life: 0.42,
+              maxLife: 0.42,
+              rotation: 0,
+            });
+            e.eliteSkillTimer = 3.8;
+          }
+          e.aiState = 'chase';
+        }
+        return true;
       }
-      this.pushShockwave({
-        x: e.x,
-        y: e.y,
-        maxRadius: 115,
-        color: '#38bdf8',
-        accentColor: '#e0f2fe',
-        kind: 'frost_star',
-        life: 0.35,
-        maxLife: 0.35,
-        rotation: 0,
-      });
-    } else if (affix === 'inferno') {
-      e.eliteSkillTimer = 4.3;
-      for (let k = 0; k < 3; k++) {
-        const ang = (k / 3) * Math.PI * 2 + this.rng();
-        const off = k === 0 ? 0 : 92;
-        this.spawnHazard(
-          this.playerX + Math.cos(ang) * off,
-          this.playerY + Math.sin(ang) * off,
-          68,
-          0.95,
-          Math.round(e.damage * 0.88),
-          '#fb923c',
-        );
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.8) - dt;
+      if (e.eliteSkillTimer <= 0) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aimAngle = Math.atan2(dy, dx);
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.42;
+        this.setBossAnim(e, 'windup', 0.42, e.aimAngle);
+        return true;
       }
-    } else if (affix === 'storm_caller') {
-      e.eliteSkillTimer = 5.0;
-      if (!this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)) {
-        this.spawnRotatingLaser(e, 2, 285, 0.75, 2.3, 0.82, Math.round(e.damage * 0.78), '#fde047');
-      }
-      this.emitRing(e.x, e.y, '#fde047', 90);
-    } else if (affix === 'vanguard') {
-      e.eliteSkillTimer = 5.4;
-      e.shieldTimer = 3.2;
-      this.pushShockwave({
-        x: e.x,
-        y: e.y,
-        maxRadius: 185,
-        color: '#c084fc',
-        accentColor: '#fde047',
-        kind: 'plasma',
-        life: 0.4,
-        maxLife: 0.4,
-        rotation: 0,
-      });
+      applyEliteOrbitMove(true);
+      return true;
     }
+
+    // ---------------- 3. inferno：炎狱战巫（业火三连炎柱 / 炽炎火轮横扫弹幕） ----------------
+    if (affix === 'inferno') {
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          this.setBossAnim(e, 'cast', 0.42, e.aimAngle);
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：炽炎火轮横扫 + 8 枚双速炽金火球！
+            this.pushSlashBurst({
+              x: e.x + Math.cos(e.aimAngle) * 16,
+              y: e.y + Math.sin(e.aimAngle) * 16,
+              angle: e.aimAngle,
+              radius: 128,
+              spread: 2.55,
+              color: '#fb923c',
+              life: 0.34,
+              maxLife: 0.34,
+            });
+            for (let k = 0; k < 8; k++) {
+              const a = (k / 8) * Math.PI * 2 + e.aimAngle;
+              const spd = k % 2 === 0 ? 265 : 205;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * spd,
+                vy: Math.sin(a) * spd,
+                angle: a,
+                damage: Math.round(e.damage * 0.74),
+                radius: 7.4,
+                color: k % 2 === 0 ? '#fde047' : '#fb923c',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.6,
+                knockback: 0,
+                critChance: 0,
+              });
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 150,
+              color: '#fb923c',
+              accentColor: '#fde047',
+              kind: 'flame_vortex',
+              life: 0.42,
+              maxLife: 0.42,
+              rotation: e.aimAngle,
+            });
+            e.eliteSkillTimer = 3.6;
+          } else {
+            // Skill A：业火三连炎柱！
+            for (let k = 0; k < 3; k++) {
+              const ang = (k / 3) * Math.PI * 2 + this.rng();
+              const off = k === 0 ? 0 : 94;
+              this.spawnHazard(
+                this.playerX + Math.cos(ang) * off,
+                this.playerY + Math.sin(ang) * off,
+                68,
+                0.95,
+                Math.round(e.damage * 0.88),
+                '#fb923c',
+              );
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 145,
+              color: '#fb923c',
+              accentColor: '#fde047',
+              kind: 'flame_vortex',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: 0,
+            });
+            e.eliteSkillTimer = 4.0;
+          }
+          e.aiState = 'chase';
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.8) - dt;
+      if (e.eliteSkillTimer <= 0) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aimAngle = Math.atan2(dy, dx);
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.42;
+        this.setBossAnim(e, 'windup', 0.42, e.aimAngle);
+        return true;
+      }
+      applyEliteOrbitMove(true);
+      return true;
+    }
+
+    // ---------------- 4. storm_caller：雷穹电磁尊（双臂雷域旋光 / 双炮高压雷枪齐射） ----------------
+    if (affix === 'storm_caller') {
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：双浮游电炮无人机高压雷枪齐射！
+            this.setBossAnim(e, 'cannon', 0.36, e.aimAngle);
+            for (const side of [-1, 1]) {
+              const gx = e.x + side * 32;
+              const gy = e.y + 4;
+              const ga = Math.atan2(this.playerY - gy, this.playerX - gx);
+              this.pushBeam({
+                x1: gx,
+                y1: gy,
+                x2: gx + Math.cos(ga) * 120,
+                y2: gy + Math.sin(ga) * 120,
+                color: '#38bdf8',
+                coreColor: '#fef08a',
+                width: 5.5,
+                life: 0.2,
+                maxLife: 0.2,
+              });
+              for (let j = -1; j <= 1; j++) {
+                const a = ga + j * 0.16;
+                this.pushProjectile({
+                  id: this.nextId++,
+                  fromEnemy: true,
+                  x: gx,
+                  y: gy,
+                  prevX: gx,
+                  prevY: gy,
+                  vx: Math.cos(a) * 320,
+                  vy: Math.sin(a) * 320,
+                  angle: a,
+                  damage: Math.round(e.damage * 0.74),
+                  radius: 7,
+                  color: j === 0 ? '#fde047' : '#38bdf8',
+                  pierceLeft: 1,
+                  hitIds: new Set(),
+                  lifeSec: 2.6,
+                  knockback: 0,
+                  critChance: 0,
+                  shape: 'beam',
+                });
+              }
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 145,
+              color: '#fde047',
+              accentColor: '#38bdf8',
+              kind: 'emp_blast',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: e.aimAngle,
+            });
+            e.eliteSkillTimer = 3.8;
+          } else {
+            // Skill A：双臂雷域旋光！
+            this.setBossAnim(e, 'cast', 0.44, e.aimAngle);
+            if (!this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)) {
+              this.spawnRotatingLaser(e, 2, 300, 0.78, 2.4, 0.82, Math.round(e.damage * 0.78), '#fde047');
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 138,
+              color: '#fde047',
+              accentColor: '#67e8f9',
+              kind: 'emp_blast',
+              life: 0.38,
+              maxLife: 0.38,
+              rotation: 0,
+            });
+            e.eliteSkillTimer = 4.6;
+          }
+          e.aiState = 'chase';
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.8) - dt;
+      if (e.eliteSkillTimer <= 0) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aimAngle = Math.atan2(dy, dx);
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.42;
+        this.setBossAnim(e, 'windup', 0.42, e.aimAngle);
+        return true;
+      }
+      applyEliteOrbitMove(true);
+      return true;
+    }
+
+    // ---------------- 5. vanguard：紫晶重装骑将（紫晶护盾战意脉冲 / 重锤碎地三连震击） ----------------
+    if (affix === 'vanguard') {
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          // Skill B：重锤碎地三连震击（140px 紫金重砸弧 + 直线 3 道碎地震波印！）
+          this.setBossAnim(e, 'slash', 0.36, e.aimAngle);
+          this.pushSlashBurst({
+            x: e.x + Math.cos(e.aimAngle) * 18,
+            y: e.y + Math.sin(e.aimAngle) * 18,
+            angle: e.aimAngle,
+            radius: 140,
+            spread: 2.5,
+            color: '#c084fc',
+            life: 0.34,
+            maxLife: 0.34,
+          });
+          this.pushShockwave({
+            x: e.x,
+            y: e.y,
+            maxRadius: 158,
+            color: '#c084fc',
+            accentColor: '#fde047',
+            kind: 'emp_blast',
+            life: 0.42,
+            maxLife: 0.42,
+            rotation: e.aimAngle,
+          });
+          for (let step = 1; step <= 3; step++) {
+            const hx = Math.max(80, Math.min(ARENA_W - 80, e.x + Math.cos(e.aimAngle) * (step * 78)));
+            const hy = Math.max(80, Math.min(ARENA_H - 80, e.y + Math.sin(e.aimAngle) * (step * 78)));
+            this.spawnHazard(hx, hy, 58, 0.72 + step * 0.14, Math.round(e.damage * 0.86), '#c084fc');
+          }
+          const angToP = Math.atan2(dy, dx);
+          const diff = Math.abs(Math.atan2(Math.sin(angToP - e.aimAngle), Math.cos(angToP - e.aimAngle)));
+          if (dist <= 136 && diff <= 1.15) {
+            this.damagePlayer(Math.round(e.damage * 1.05));
+          }
+          this.triggerShake(0.2, 5.4);
+          this.onSound?.('slash');
+          e.aiState = 'chase';
+          e.eliteSkillTimer = 4.2;
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.8) - dt;
+      if (e.eliteSkillTimer <= 0) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (slot === 0) {
+          // Skill A：即时展开 50% 减伤紫晶壁垒护盾 + 190px 战意脉冲 + 6 向护卫光刃（100% 兼容单测即时开盾！）
+          e.eliteSkillTimer = 4.5;
+          e.shieldTimer = 3.2;
+          this.setBossAnim(e, 'cast', 0.42, e.aimAngle);
+          this.pushShockwave({
+            x: e.x,
+            y: e.y,
+            maxRadius: 190,
+            color: '#c084fc',
+            accentColor: '#fde047',
+            kind: 'plasma',
+            life: 0.44,
+            maxLife: 0.44,
+            rotation: 0,
+          });
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + this.elapsedSec;
+            this.pushProjectile({
+              id: this.nextId++,
+              fromEnemy: true,
+              x: e.x,
+              y: e.y,
+              prevX: e.x,
+              prevY: e.y,
+              vx: Math.cos(a) * 235,
+              vy: Math.sin(a) * 235,
+              angle: a,
+              damage: Math.round(e.damage * 0.72),
+              radius: 7,
+              color: k % 2 === 0 ? '#c084fc' : '#fde047',
+              pierceLeft: 1,
+              hitIds: new Set(),
+              lifeSec: 2.3,
+              knockback: 0,
+              critChance: 0,
+              shape: 'wave',
+            });
+          }
+        } else {
+          // Skill B：重锤碎地蓄力前摇！
+          e.aiState = 'charge';
+          e.eliteChargeSkill = 'secondary';
+          e.aiTimer = 0.48;
+          this.setBossAnim(e, 'windup', 0.48, e.aimAngle);
+        }
+        return true;
+      }
+      applyEliteOrbitMove(false);
+      return true;
+    }
+
     return false;
   }
 
@@ -6227,7 +6744,27 @@ export class GameEngine {
       this.triggerShake(0.55, 11);
       this.onSound?.('ult');
     } else if (e.isElite) {
-      this.triggerShake(0.2, 6.4);
+      const em = e.eliteAffix ? ELITE_AFFIX_META[e.eliteAffix] : null;
+      this.pushShockwave({
+        x: e.x,
+        y: e.y,
+        maxRadius: 155,
+        color: em?.color ?? '#fbbf24',
+        accentColor: em?.accentColor ?? '#ffffff',
+        kind:
+          e.eliteAffix === 'frost_nova'
+            ? 'frost_star'
+            : e.eliteAffix === 'inferno'
+              ? 'flame_vortex'
+              : e.eliteAffix === 'storm_caller'
+                ? 'emp_blast'
+                : 'plasma',
+        life: 0.44,
+        maxLife: 0.44,
+        rotation: 0,
+      });
+      this.spawnBurstParticles(e.x, e.y, em?.accentColor ?? '#fde047', 16);
+      this.triggerShake(0.24, 7.2);
     }
     this.onSound?.('kill');
 
