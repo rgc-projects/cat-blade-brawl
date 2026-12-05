@@ -203,10 +203,11 @@ function ensureEnemySpriteEntry(kind: EnemyKind): LoadedEnemySpriteEntry | null 
   return entry;
 }
 
-/** 预热全部 16 种高清妖灵与首领 PNG 贴图（仅在浏览器端执行） */
+/** 预热全部 12 种常规妖灵高清 PNG 贴图（4 大首领走 bossRig.ts 实时骨骼渲染，零多余图片请求） */
 export function preloadHdEnemySprites(): void {
   if (typeof Image === 'undefined') return;
   for (const kind of Object.keys(HD_ENEMY_SPRITE_SPECS) as EnemyKind[]) {
+    if (kind.startsWith('boss')) continue;
     ensureEnemySpriteEntry(kind);
   }
 }

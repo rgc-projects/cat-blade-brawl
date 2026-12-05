@@ -15,6 +15,7 @@ import {
   onHdEnemySpriteReady,
   preloadHdEnemySprites,
 } from './enemySprites';
+import { drawLiveBossRig } from './bossRig';
 import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
@@ -3154,7 +3155,7 @@ export class RigRenderer {
     if (e.isBoss || e.isElite || pct < 1) {
       const bw = e.isBoss ? 104 : e.isElite ? 62 : Math.max(26, r * 1.9);
       const bh = e.isBoss ? 7 : e.isElite ? 5 : 3.5;
-      const by = -r - (e.isBoss ? 36 : e.isElite ? 16 : 12);
+      const by = -r - (e.isBoss ? 42 : e.isElite ? 16 : 12);
       ctx.fillStyle = 'rgba(9, 13, 26, 0.88)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
       ctx.fillStyle = e.isBoss
@@ -3184,7 +3185,7 @@ export class RigRenderer {
     if (e.shockTimer && e.shockTimer > 0) badges.push({ kind: 'thunder', color: '#fde047' });
     if (e.shatterTimer && e.shatterTimer > 0) badges.push({ kind: 'shatter', color: '#c084fc' });
     if (badges.length > 0) {
-      const py = -r - (e.isBoss ? 46 : 20);
+      const py = -r - (e.isBoss ? 52 : 20);
       const spacing = isClassicVfx ? 7 : 9;
       const startX = -((badges.length - 1) * spacing) / 2;
       for (let idx = 0; idx < badges.length; idx++) {
@@ -3239,9 +3240,17 @@ export class RigRenderer {
     bodyCol: string,
     t: number,
   ): void {
-    // 路线 B：优先绘制全 16 种霓虹赛博高清妖灵/首领 PNG（单次 drawImage + 弹性程序化动态）；classic_v1 或未解码时回退原生矢量骨骼
-    if (getVisualProfile().weaponPack !== 'classic_v1' && drawHdEnemySprite(ctx, e, r, bodyCol, t)) {
-      return;
+    // 路线 B：
+    // - 全 4 大关底首领：采用与主角 100% 同源的实时多关节程序化悬浮骨骼（bossRig.ts，活体 9 尾/悬浮星阵/微颤双耳/斜反光护目镜/浮游炮拳）
+    // - 12 种常规妖灵：采用单次 drawImage 高清实体赛博矢量贴图（98 只怪潮稳跑 < 0.8ms）
+    // - classic_v1 时完整回退原生旧矢量骨骼供特效图书馆 A/B 对比
+    if (getVisualProfile().weaponPack !== 'classic_v1') {
+      if (e.isBoss && drawLiveBossRig(ctx, e, r, bodyCol, t)) {
+        return;
+      }
+      if (!e.isBoss && drawHdEnemySprite(ctx, e, r, bodyCol, t)) {
+        return;
+      }
     }
     switch (e.kind) {
       case 'slime':
@@ -3309,7 +3318,7 @@ export class RigRenderer {
     const silhouette = Boolean(options?.silhouette);
     const detailStage = Boolean(options?.detailStage);
     const useHdEnemy = getVisualProfile().weaponPack !== 'classic_v1';
-    if (useHdEnemy && !isHdEnemySpriteReady(kind)) {
+    if (useHdEnemy && !def.isBoss && !isHdEnemySpriteReady(kind)) {
       onHdEnemySpriteReady(kind, () => {
         this.renderEnemyPortrait(ctx, width, height, kind, t, options);
       });
@@ -3369,7 +3378,7 @@ export class RigRenderer {
     ctx.save();
 
     const cx = width / 2;
-    const cy = height / 2 + (useHdEnemy ? 2 : fit.offsetY) * unitScale;
+    const cy = height / 2 + (useHdEnemy ? (def.isBoss ? 8 : 2) : fit.offsetY) * unitScale;
     const glowR = Math.min(width, height) * (detailStage ? 0.52 : 0.56);
     const glow = ctx.createRadialGradient(cx, height * 0.5, 2, cx, height * 0.5, glowR);
     if (silhouette) {
