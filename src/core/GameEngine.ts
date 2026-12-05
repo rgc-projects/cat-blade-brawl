@@ -4624,7 +4624,8 @@ export class GameEngine {
 
       if (e.flashTimer > 0) e.flashTimer = Math.max(0, e.flashTimer - dt);
       if (e.hitSquash > 0) e.hitSquash = Math.max(0, e.hitSquash - dt * 6.5);
-      if (e.attackSwing > 0) e.attackSwing = Math.max(0, e.attackSwing - dt * 4.5);
+      // 约 0.42s 完整 3 阶段动画窗（高举蓄力 -> 极速劈斩/后坐 -> 平滑收招），彻底告别过快抖动
+      if (e.attackSwing > 0) e.attackSwing = Math.max(0, e.attackSwing - dt * 2.4);
       if (e.slowTimer && e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
       if (e.shockTimer && e.shockTimer > 0) e.shockTimer = Math.max(0, e.shockTimer - dt);
       if (e.stunTimer && e.stunTimer > 0) e.stunTimer = Math.max(0, e.stunTimer - dt);
@@ -5092,6 +5093,7 @@ export class GameEngine {
             });
             e.aiState = 'chase';
             e.aiTimer = 2.3 + this.rng() * 0.8;
+            e.attackSwing = 1.0; // 施法瞬间法杖后坐回弹
           }
         }
       } else if (e.kind === 'parasol') {
@@ -5162,6 +5164,7 @@ export class GameEngine {
             }
             e.aiState = 'chase';
             e.aiTimer = 2.6;
+            e.attackSwing = 1.0; // 三连激光炮管弹性后坐
           }
         }
       } else if (e.kind === 'assassin') {
@@ -5244,13 +5247,24 @@ export class GameEngine {
             }
             e.aiState = 'chase';
             e.aiTimer = 2.2 + this.rng() * 0.6;
+            e.attackSwing = 1.0; // 放箭瞬间弓弦震颤回弹
           }
         } else if (e.aiState === 'action') {
           e.aiState = 'chase';
         }
+      } else if (e.kind === 'golem') {
+        e.aiTimer -= dt;
+        if (dist < e.radius + 54 && e.attackSwing <= 0 && e.aiTimer <= 0) {
+          e.attackSwing = 1.0; // 巨傀近身双臂重砸动作
+          e.aiTimer = 1.1;
+        }
       } else if (e.kind === 'samurai' || e.isBoss) {
-        if (!e.isBoss && dist < e.radius + 48 && e.attackSwing <= 0) {
-          e.attackSwing = 1.0; // 仅常规武士近身挥砍；首领统一走 3 阶段自然挥砍/甩尾/炮击状态机，彻底告别僵硬快抖！
+        if (!e.isBoss) {
+          e.aiTimer -= dt;
+          if (dist < e.radius + 56 && e.attackSwing <= 0 && e.aiTimer <= 0) {
+            e.attackSwing = 1.0; // 常规机甲武士 3 阶段自然挥砍（配 0.58s 节拍间隔，彻底告别高频快抖）
+            e.aiTimer = 0.58;
+          }
         }
         if (e.isBoss) {
           const pCd = e.bossPhase === 3 ? 0.58 : e.bossPhase === 2 ? 0.74 : 0.92;

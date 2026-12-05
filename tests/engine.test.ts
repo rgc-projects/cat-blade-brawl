@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
+import { ENEMIES, ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
 import {
   BLESSINGS,
   CHAPTER_LIST,
@@ -31,6 +31,7 @@ import {
   HIGH_QUALITY_MAX_PIXELS,
   RigRenderer,
 } from '@render/RigRenderer';
+import { drawLiveMobRig } from '@render/mobRig';
 import { BGM_MP3_PAD_SEC, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
@@ -3015,5 +3016,120 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       if (prevFetch === undefined) delete g.fetch;
       else g.fetch = prevFetch;
     }
+  });
+
+  it('renders all 12 regular mobs via zero-shadowBlur procedural mobRig across states & LOD and triggers attackSwing recoil', () => {
+    const regularKinds = Object.values(ENEMIES)
+      .filter((d) => !d.isBoss)
+      .map((d) => d.kind);
+    expect(regularKinds).toHaveLength(12);
+
+    let shadowBlurTouched = false;
+    let gradientCreated = false;
+    let drawCalls = 0;
+    const mockCtx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 1,
+      lineCap: 'butt',
+      lineJoin: 'miter',
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      set shadowBlur(_v: number) {
+        shadowBlurTouched = true;
+      },
+      createLinearGradient() {
+        gradientCreated = true;
+        return { addColorStop: () => {} };
+      },
+      createRadialGradient() {
+        gradientCreated = true;
+        return { addColorStop: () => {} };
+      },
+      save() {},
+      restore() {},
+      translate() {},
+      rotate() {},
+      scale() {},
+      beginPath() {},
+      closePath() {},
+      moveTo() {},
+      lineTo() {},
+      quadraticCurveTo() {},
+      arc() {},
+      ellipse() {},
+      roundRect() {},
+      fillRect() {
+        drawCalls++;
+      },
+      strokeRect() {
+        drawCalls++;
+      },
+      fill() {
+        drawCalls++;
+      },
+      stroke() {
+        drawCalls++;
+      },
+    } as unknown as CanvasRenderingContext2D;
+
+    const states: Array<{ aiState: 'chase' | 'charge' | 'action'; attackSwing: number; col: string; compact: boolean }> = [
+      { aiState: 'chase', attackSwing: 0, col: '#10b981', compact: false },
+      { aiState: 'charge', attackSwing: 0, col: '#10b981', compact: false },
+      { aiState: 'action', attackSwing: 0.62, col: '#ffffff', compact: false },
+      { aiState: 'action', attackSwing: 0.35, col: '#7dd3fc', compact: true },
+      { aiState: 'chase', attackSwing: 0, col: '#334155', compact: false },
+    ];
+
+    for (const kind of regularKinds) {
+      const def = ENEMIES[kind];
+      for (const st of states) {
+        const mob = {
+          id: 7,
+          kind,
+          x: 0,
+          y: 0,
+          vx: 40,
+          vy: 0,
+          knockVx: 0,
+          knockVy: 0,
+          radius: def.radius,
+          hp: Math.round(def.baseHp * 0.4),
+          maxHp: def.baseHp,
+          speed: def.speed,
+          damage: def.damage,
+          goldDrop: def.goldDrop,
+          facingX: 1 as const,
+          walkPhase: 2.3,
+          hitSquash: 0,
+          flashTimer: st.col === '#ffffff' ? 0.08 : 0,
+          attackSwing: st.attackSwing,
+          aiState: st.aiState,
+          aiTimer: 0.25,
+          aimAngle: 0,
+          cloakAlpha: st.aiState === 'charge' ? 0.24 : 1,
+          isBoss: false,
+        };
+        const handled = drawLiveMobRig(mockCtx, mob, def.radius, st.col, 1.8, st.compact);
+        expect(handled).toBe(true);
+      }
+    }
+    expect(drawCalls).toBeGreaterThan(200);
+    // 严格遵守 120 FPS 性能铁律：98 怪海下零 shadowBlur、零每怪 Gradient GC 分配
+    expect(shadowBlurTouched).toBe(false);
+    expect(gradientCreated).toBe(false);
+
+    // 验证 samurai 近身挥刀与 golem 近身重砸在 GameEngine 中能正常触发 3 阶段 attackSwing
+    const eng = new GameEngine(() => 0.5);
+    eng.startNewRun('star_cat');
+    eng.weapons = [];
+    eng.enemies = [];
+    const sam = eng.spawnEnemyAt('samurai', eng.playerX + 38, eng.playerY);
+    sam.aiTimer = 0;
+    const gol = eng.spawnEnemyAt('golem', eng.playerX - 42, eng.playerY);
+    gol.aiTimer = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(sam.attackSwing).toBeGreaterThan(0.8);
+    expect(gol.attackSwing).toBeGreaterThan(0.8);
   });
 });

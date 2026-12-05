@@ -9,14 +9,9 @@ import {
   onHdWeaponSpriteReady,
   preloadHdWeaponSprites,
 } from './weaponSprites';
-import {
-  drawHdEnemySprite,
-  isHdEnemySpriteReady,
-  onHdEnemySpriteReady,
-  preloadHdEnemySprites,
-} from './enemySprites';
 import { drawLiveBossRig } from './bossRig';
 import { drawLiveEliteRig } from './eliteRig';
+import { drawLiveMobRig } from './mobRig';
 import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
@@ -147,6 +142,8 @@ export class RigRenderer {
   private plasmaRingSprites = new Map<string, HTMLCanvasElement>();
   /** 妖灵图鉴未解锁剪影复用离屏画布 */
   private enemySilhouetteCanvas: HTMLCanvasElement | null = null;
+  /** 怪海自动 LOD 标志（同屏 > 48 只或省电模式自动省去次要装饰，100% 保留剪影与灵动动作） */
+  private compactMobLod = false;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const c = canvas.getContext('2d');
@@ -156,7 +153,6 @@ export class RigRenderer {
     this.initDigitAtlases();
     this.initVfxSprites();
     preloadHdWeaponSprites();
-    preloadHdEnemySprites();
     // 移动端 WebView GPU 上下文偶发回收恢复时，自动重设 DPR 矩阵并重建离屏精灵，根治“卡一下缩成左上角半屏”
     if (typeof canvas.addEventListener === 'function') {
       canvas.addEventListener('contextrestored', () => {
@@ -1385,6 +1381,7 @@ export class RigRenderer {
         if (!e.isBoss && (e.x < eMinX || e.x > eMaxX || e.y < eMinY || e.y > eMaxY)) continue;
         drawList.push({ y: e.y, draw: () => this.drawEnemy(ctx, e, engine.elapsedSec) });
       }
+      this.compactMobLod = engine.ecoMode || drawList.length > 48;
       drawList.push({ y: engine.playerY, draw: () => this.drawPlayerWithWeapons(ctx, engine) });
       drawList.sort((a, b) => a.y - b.y);
       for (const item of drawList) item.draw();
@@ -3401,10 +3398,12 @@ export class RigRenderer {
     r: number,
     bodyCol: string,
     t: number,
+    forceFullDetail = false,
   ): void {
     // 路线 B：
-    // - 全 4 大关底首领：采用与主角 100% 同源的实时多关节程序化悬浮骨骼（bossRig.ts，活体 9 尾/悬浮星阵/微颤双耳/斜反光护目镜/浮游炮拳）
-    // - 12 种常规妖灵：采用单次 drawImage 高清实体赛博矢量贴图（98 只怪潮稳跑 < 0.8ms）
+    // - 全 4 大关底首领：主角同源实时多关节程序化悬浮骨骼（bossRig.ts）
+    // - 全 5 大独立小 Boss 精英战将：主角同源实时多关节悬浮骨骼（eliteRig.ts）
+    // - 全 12 种常规妖灵：主角同源实时多关节灵动骨骼（mobRig.ts，扇翅/IK迈步挥刀/四足奔跑/开伞/拉弓/蓄力膨胀 + 怪海自动 LOD）
     // - classic_v1 时完整回退原生旧矢量骨骼供特效图书馆 A/B 对比
     if (getVisualProfile().weaponPack !== 'classic_v1') {
       if (e.isBoss && drawLiveBossRig(ctx, e, r, bodyCol, t)) {
@@ -3413,7 +3412,7 @@ export class RigRenderer {
       if (e.isElite && !e.isBoss && e.eliteAffix && drawLiveEliteRig(ctx, e, r, bodyCol, t)) {
         return;
       }
-      if (!e.isBoss && drawHdEnemySprite(ctx, e, r, bodyCol, t)) {
+      if (!e.isBoss && drawLiveMobRig(ctx, e, r, bodyCol, t, !forceFullDetail && this.compactMobLod)) {
         return;
       }
     }
@@ -3483,11 +3482,6 @@ export class RigRenderer {
     const silhouette = Boolean(options?.silhouette);
     const detailStage = Boolean(options?.detailStage);
     const useHdEnemy = getVisualProfile().weaponPack !== 'classic_v1';
-    if (useHdEnemy && !def.isBoss && !isHdEnemySpriteReady(kind)) {
-      onHdEnemySpriteReady(kind, () => {
-        this.renderEnemyPortrait(ctx, width, height, kind, t, options);
-      });
-    }
 
     // 针对 16 种妖灵的真实视觉包围盒做居中归一化缩放（避免大体型 Boss 或蝙蝠翅膀被裁切）
     const fitTable: Record<EnemyKind, { scale: number; offsetY: number }> = {
@@ -3543,7 +3537,7 @@ export class RigRenderer {
     ctx.save();
 
     const cx = width / 2;
-    const cy = height / 2 + (useHdEnemy ? (def.isBoss ? 8 : 2) : fit.offsetY) * unitScale;
+    const cy = height / 2 + (useHdEnemy && def.isBoss ? 8 : fit.offsetY) * unitScale;
     const glowR = Math.min(width, height) * (detailStage ? 0.52 : 0.56);
     const glow = ctx.createRadialGradient(cx, height * 0.5, 2, cx, height * 0.5, glowR);
     if (silhouette) {
@@ -3599,7 +3593,7 @@ export class RigRenderer {
         sctx.scale(sDpr, sDpr);
         sctx.translate(cx, cy);
         sctx.scale(finalScale, finalScale);
-        this.drawEnemyModel(sctx, previewEnemy, def.radius, '#334155', t);
+        this.drawEnemyModel(sctx, previewEnemy, def.radius, '#334155', t, true);
         sctx.restore();
 
         sctx.save();
@@ -3631,7 +3625,7 @@ export class RigRenderer {
       ctx.save();
       ctx.translate(cx, cy);
       ctx.scale(finalScale, finalScale);
-      this.drawEnemyModel(ctx, previewEnemy, def.radius, def.color, t);
+      this.drawEnemyModel(ctx, previewEnemy, def.radius, def.color, t, true);
       ctx.restore();
     }
 
