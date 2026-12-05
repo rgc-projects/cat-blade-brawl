@@ -1392,6 +1392,7 @@ export class RigRenderer {
       this.drawShockwaves(ctx, engine);
       this.drawBossShieldTethers(ctx, engine);
       this.drawSlashBursts(ctx, engine);
+      this.drawBossLines(ctx, engine);
       this.drawBossDeathEffects(ctx, engine);
       this.drawBeams(ctx, engine);
       this.drawContinuousWeaponLasers(ctx, engine);
@@ -5443,6 +5444,140 @@ export class RigRenderer {
         ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 渲染首领终极大招专属全屏级线状演出：
+   * - dimensional_cut：竹林影武者「千竹次元斩」/ 机皇 X 裂隙（延迟斩痕蓄力线 -> 同步白金爆裂斩！）
+   * - orbital_grid：零号机械猫神「天基歼星网格与扫射主炮」（双轨收束预警 -> 贯屏青金天基光柱！）
+   * - phantom_sword：终焉双刃机皇「万刃星陨」（悬浮实体巨型绯金幻影星剑瞄准 -> 穿刺光痕！）
+   */
+  private drawBossLines(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    if (engine.bossLines.length === 0) return;
+
+    for (const l of engine.bossLines) {
+      const dx = l.x2 - l.x1;
+      const dy = l.y2 - l.y1;
+      const len = Math.hypot(dx, dy);
+      if (len < 4) continue;
+      const ang = Math.atan2(dy, dx);
+
+      ctx.save();
+      ctx.translate(l.x1, l.y1);
+      ctx.rotate(ang);
+
+      if (!l.detonated) {
+        const prog = Math.max(0, Math.min(1, 1 - l.warmupSec / Math.max(0.08, l.maxWarmupSec)));
+        const hw = l.halfWidth;
+
+        // 1. 半透危险区域带（清晰可读、绝不糊屏！）
+        ctx.fillStyle = l.color;
+        ctx.globalAlpha = 0.1 + prog * 0.14;
+        ctx.fillRect(0, -hw, len, hw * 2);
+
+        // 2. 随蓄力进度向中心收束的充能双轨（到中心瞬间引爆！）
+        const inset = hw * (1 - prog * 0.88);
+        ctx.strokeStyle = l.color;
+        ctx.lineWidth = 2.0;
+        ctx.globalAlpha = 0.65 + prog * 0.3;
+        ctx.beginPath();
+        ctx.moveTo(0, -hw);
+        ctx.lineTo(len, -hw);
+        ctx.moveTo(0, hw);
+        ctx.lineTo(len, hw);
+        ctx.stroke();
+
+        ctx.strokeStyle = l.accentColor;
+        ctx.lineWidth = 1.8 + prog * 1.6;
+        ctx.globalAlpha = 0.55 + prog * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(0, -inset);
+        ctx.lineTo(len, -inset);
+        ctx.moveTo(0, inset);
+        ctx.lineTo(len, inset);
+        ctx.stroke();
+
+        // 中央细白锁定斩线
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.2 + prog * 1.4;
+        ctx.globalAlpha = 0.45 + prog * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(len, 0);
+        ctx.stroke();
+
+        // 3. 终焉双刃机皇专属：起点悬浮实体巨型绯金幻影星剑（蓄力微后拉准备穿刺！）
+        if (l.style === 'phantom_sword') {
+          const pullBack = -14 * prog;
+          ctx.save();
+          ctx.translate(pullBack, 0);
+          ctx.globalAlpha = 0.96;
+          ctx.fillStyle = l.color;
+          ctx.beginPath();
+          ctx.moveTo(-18, -4);
+          ctx.lineTo(28, -7);
+          ctx.lineTo(46, 0);
+          ctx.lineTo(28, 7);
+          ctx.lineTo(-18, 4);
+          ctx.closePath();
+          ctx.fill();
+          ctx.strokeStyle = '#fef08a';
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(-10, -1.6);
+          ctx.lineTo(28, -2.5);
+          ctx.lineTo(40, 0);
+          ctx.lineTo(28, 2.5);
+          ctx.lineTo(-10, 1.6);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.fillStyle = '#fbbf24';
+          ctx.fillRect(-16, -12, 5, 24);
+          ctx.restore();
+        }
+      } else {
+        // 爆裂瞬间：贯屏白炽刀芒 / 天基光柱 + 沿线四芒星闪！
+        const fade = Math.max(0, l.detonateLife / Math.max(0.08, l.maxDetonateLife));
+        const hw = l.halfWidth * (0.55 + fade * 0.75);
+        ctx.globalCompositeOperation = 'lighter';
+
+        ctx.fillStyle = l.color;
+        ctx.globalAlpha = fade * 0.78;
+        ctx.fillRect(0, -hw, len, hw * 2);
+
+        ctx.fillStyle = l.accentColor;
+        ctx.globalAlpha = fade * 0.88;
+        ctx.fillRect(0, -hw * 0.52, len, hw * 1.04);
+
+        ctx.fillStyle = '#ffffff';
+        ctx.globalAlpha = fade;
+        ctx.fillRect(0, -hw * 0.24, len, hw * 0.48);
+
+        // 沿线 3 枚炫彩四芒星斩光
+        for (let k = 1; k <= 3; k++) {
+          const sx = len * (k / 4);
+          const st = (16 + hw * 0.55) * fade;
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.moveTo(sx, -st);
+          ctx.lineTo(sx + st * 0.2, -st * 0.2);
+          ctx.lineTo(sx + st * 1.3, 0);
+          ctx.lineTo(sx + st * 0.2, st * 0.2);
+          ctx.lineTo(sx, st);
+          ctx.lineTo(sx - st * 0.2, st * 0.2);
+          ctx.lineTo(sx - st * 1.3, 0);
+          ctx.lineTo(sx - st * 0.2, -st * 0.2);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
       ctx.restore();
     }
   }

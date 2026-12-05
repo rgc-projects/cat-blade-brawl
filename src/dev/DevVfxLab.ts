@@ -808,6 +808,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     eng.hazards.length = 0;
     eng.ultZones.length = 0;
     eng.bossDeathEffects.length = 0;
+    eng.bossLines.length = 0;
     for (const w of eng.weapons) {
       w.arcActive = false;
       w.arcChainPoints = undefined;
@@ -1504,14 +1505,14 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     for (const bDef of bosses) gBoss.appendChild(buildEnemyCard(bDef));
     secBoss.appendChild(gBoss);
 
-    // 首领专属入场降临 & 超新星击败一键演示控制条
+    // 首领专属入场降临 / 终极大招 / 超新星击败一键演示控制条
     const gBossFx = document.createElement('div');
-    gBossFx.className = 'dev-lab-grid-2';
+    gBossFx.className = 'dev-lab-grid-3';
     gBossFx.style.marginTop = '6px';
     const bIntro = document.createElement('button');
     bIntro.type = 'button';
-    bIntro.className = 'dev-lab-btn accent';
-    bIntro.textContent = '🎬 重播入场';
+    bIntro.className = 'dev-lab-btn';
+    bIntro.textContent = '🎬 入场';
     bIntro.onclick = () => {
       if (!labEngine) return;
       let boss = labEngine.enemies.find((e) => e.isBoss);
@@ -1524,10 +1525,27 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         labEngine.replayBossIntro(boss);
       }
     };
+    const bUlt = document.createElement('button');
+    bUlt.type = 'button';
+    bUlt.className = 'dev-lab-btn accent';
+    bUlt.textContent = '🌟 演示大招';
+    bUlt.onclick = () => {
+      if (!labEngine) return;
+      let boss = labEngine.enemies.find((e) => e.isBoss);
+      if (!boss) {
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_catgod';
+        clearWorldEntities(labEngine);
+        spawnSelectedEnemy();
+        boss = labEngine.enemies.find((e) => e.isBoss);
+      }
+      if (boss) {
+        labEngine.triggerBossUltimate(boss);
+      }
+    };
     const bDefeat = document.createElement('button');
     bDefeat.type = 'button';
     bDefeat.className = 'dev-lab-btn danger';
-    bDefeat.textContent = '💥 演示击败';
+    bDefeat.textContent = '💥 击败';
     bDefeat.onclick = () => {
       if (!labEngine) return;
       let boss = labEngine.enemies.find((e) => e.isBoss);
@@ -1541,7 +1559,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         labEngine.triggerBossDeathDemo(boss);
       }
     };
-    gBossFx.append(bIntro, bDefeat);
+    gBossFx.append(bIntro, bUlt, bDefeat);
     secBoss.appendChild(gBossFx);
     panelEl.appendChild(secBoss);
 

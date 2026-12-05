@@ -67,6 +67,12 @@ function evalBossAnim(e: EnemyEntity, t: number): BossAnimPose {
       bodyY = -3.2 * Math.exp(-p * 5.2);
     } else if (state === 'cast') {
       bodyY = -8.5 * Math.sin(p * Math.PI);
+    } else if (state === 'ult_charge') {
+      bodyY = -12 * easeOutCubic(p);
+    } else if (state === 'ult_active') {
+      bodyY = -12 + Math.sin(t * 4) * 1.5;
+    } else if (state === 'exhaust') {
+      bodyY = 4.5 * Math.sin(p * Math.PI);
     } else if (state === 'recover') {
       bodyY = -2.0 * (1 - easeOutCubic(p));
     }
@@ -86,6 +92,31 @@ function evalBossAnim(e: EnemyEntity, t: number): BossAnimPose {
     bodyTilt = -0.15 * w;
     sx = 1 + 0.06 * w;
     sy = 1 - 0.06 * w;
+  } else if (state === 'ult_charge') {
+    const w = easeInOutQuad(p);
+    if (e.kind === 'boss_samurai') {
+      // 影武者居合下蹲按鞘蓄势！
+      bodyY = 7.5 * w;
+      bodyTilt = -0.1 * w;
+      sx = 1 + 0.08 * w;
+      sy = 1 - 0.08 * w;
+    } else {
+      // 九尾炎灵狐 / 终焉双刃机皇：奥义神格升空！
+      bodyY = -15 * w;
+      bodyTilt = 0;
+      sx = 1 - 0.03 * w;
+      sy = 1 + 0.05 * w;
+    }
+  } else if (state === 'ult_active') {
+    bodyY = e.kind === 'boss_samurai' ? -2 : -15 + Math.sin(t * 6) * 2.5;
+    bodyTilt = e.kind === 'boss_samurai' ? 0.16 : 0;
+  } else if (state === 'exhaust') {
+    // 大招释放后的喘息散热破绽姿态！
+    const ex = Math.sin(p * Math.PI);
+    bodyY = 5.5 * ex;
+    bodyTilt = 0.06 * ex + Math.sin(t * 8) * 0.025;
+    sx = 1 + 0.04 * ex;
+    sy = 1 - 0.04 * ex;
   } else if (state === 'slash' || state === 'tail_whip') {
     const snap = easeOutQuart(p);
     const punch = Math.sin(p * Math.PI);
@@ -710,6 +741,22 @@ function drawSamuraiBossRig(
     bladeAng = idleAng + (-1.52 * dir - idleAng) * w;
     handX = (13 - 9 * w) * S;
     handY = (6 + (dir > 0 ? -7 : 6) * w) * S;
+  } else if (anim.state === 'ult_charge') {
+    // 奥义「瞬狱·千竹次元斩」按鞘居合蓄势姿态！
+    bladeAng = -0.05;
+    handX = 2 * S;
+    handY = 11 * S;
+  } else if (anim.state === 'ult_active') {
+    bladeAng = -0.85 + Math.sin(t * 32) * 0.45;
+    handX = 16 * S;
+    handY = 4 * S;
+    smearAlpha = 0.85;
+    smearStart = bladeAng - 1.35;
+    smearEnd = bladeAng;
+  } else if (anim.state === 'exhaust') {
+    bladeAng = 0.82;
+    handX = 11 * S;
+    handY = 11 * S;
   } else if (anim.state === 'slash') {
     const s = easeOutQuart(anim.p);
     const fromA = -1.52 * dir;
@@ -802,8 +849,8 @@ function drawSamuraiBossRig(
       ctx.fill();
       ctx.restore();
     }
-    if (anim.state === 'windup') {
-      const chargeGlow = 0.45 + anim.p * 0.55;
+    if (anim.state === 'windup' || anim.state === 'ult_charge') {
+      const chargeGlow = anim.state === 'ult_charge' ? 1.15 : 0.45 + anim.p * 0.55;
       const glint = (14 + Math.sin(t * 36) * 4) * S * 0.65 * chargeGlow;
       ctx.fillStyle = '#fef08a';
       ctx.globalAlpha = 0.96;
@@ -952,11 +999,49 @@ function drawNineTailFoxBossRig(
   const isWindup = anim.state === 'windup';
   const isWhip = anim.state === 'tail_whip';
   const isCast = anim.state === 'cast';
+  const isUltBloom = anim.state === 'ult_charge' || anim.state === 'ult_active';
+  const isExhaust = anim.state === 'exhaust';
   const whipEase = isWhip ? easeOutQuart(anim.p) : 0;
   const castPulse = isCast ? Math.sin(anim.p * Math.PI) : 0;
   const windEase = isWindup ? easeInOutQuad(anim.p) : 0;
   const dir = anim.slashDir;
 
+  // 奥义「九尾显圣·红莲天幕」专属姿态：全部 9 条巨尾均匀绽放为 360° 旋转烈焰太阳轮！
+  if (isUltBloom) {
+    const spin = t * (anim.state === 'ult_active' ? 1.45 : 0.75);
+    const bloomScale = anim.state === 'ult_charge' ? 0.95 + 0.28 * easeOutCubic(anim.p) : 1.22;
+    for (let i = 0; i < 9; i++) {
+      const ang = (i / 9) * Math.PI * 2 + spin - Math.PI * 0.5;
+      const len = 64 * S * bloomScale;
+      drawSculptedFoxTail(
+        ctx,
+        Math.cos(ang) * 4 * S,
+        Math.sin(ang) * 4 * S + 4 * S,
+        ang,
+        len,
+        8.6 * S,
+        (i % 2 === 0 ? 1 : -1) * 0.22,
+        t * 6.0 + i * 0.9,
+        fill(i % 2 === 0 ? '#e11d48' : '#be123c'),
+        fill('#fb923c'),
+        fill('#fef9c3'),
+        ink,
+        isHit,
+        isSil,
+      );
+      if (!isHit && !isSil) {
+        const tx = Math.cos(ang) * (len * 0.95);
+        const ty = Math.sin(ang) * (len * 0.95) + 4 * S;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(tx, ty, 4.4 * S, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  } else {
   // 1A. 后排 5 条巍峨华盖巨尾（始终在角色背后高耸展开，勾勒出霸气绝美的九尾妖神轮廓！）
   const backAngles = [-2.22, -1.9, -Math.PI * 0.5, -1.24, -0.92];
   const backLengths = [54, 62, 68, 62, 54];
@@ -964,7 +1049,7 @@ function drawNineTailFoxBossRig(
   for (let i = 0; i < 5; i++) {
     const sideSign = i === 2 ? (Math.sin(t * 2.5) >= 0 ? 1 : -1) : i < 2 ? -1 : 1;
     let ang = backAngles[i] + Math.sin(t * 3.4 + i * 0.85) * 0.1;
-    let len = backLengths[i] * S;
+    let len = backLengths[i] * S * (isExhaust ? 0.88 : 1);
     if (isWindup) {
       ang += -0.22 * windEase * (i < 2 ? 1 : -1);
       len *= 1 + 0.08 * windEase;
@@ -1055,6 +1140,7 @@ function drawNineTailFoxBossRig(
       17 * S,
       smearA,
     );
+  }
   }
 
   // 2. 神殿巫女广袖绯红战袍（主角精致战甲廓形 + 巫女白领 + 鎏金腰带）
@@ -1239,20 +1325,28 @@ function drawCatGodBossRig(
   const isWindup = anim.state === 'windup';
   const isCannon = anim.state === 'cannon';
   const isCast = anim.state === 'cast';
-  const wingFlare = isWindup
-    ? 0.25 + 0.35 * easeInOutQuad(anim.p)
-    : isCannon
-      ? 0.65 * Math.exp(-anim.p * 2.5) + 0.15
-      : isCast
-        ? 0.55 * Math.sin(anim.p * Math.PI)
-        : 0;
-  const coreOpen = isWindup
-    ? easeInOutQuad(anim.p)
-    : isCannon
-      ? 1 - anim.p * 0.6
-      : isCast
-        ? Math.sin(anim.p * Math.PI)
-        : 0;
+  const isUlt = anim.state === 'ult_charge' || anim.state === 'ult_active';
+  const isExhaust = anim.state === 'exhaust';
+  const wingFlare = isUlt
+    ? 0.95
+    : isWindup
+      ? 0.25 + 0.35 * easeInOutQuad(anim.p)
+      : isCannon
+        ? 0.65 * Math.exp(-anim.p * 2.5) + 0.15
+        : isCast
+          ? 0.55 * Math.sin(anim.p * Math.PI)
+          : isExhaust
+            ? -0.22
+            : 0;
+  const coreOpen = isUlt
+    ? 1.35
+    : isWindup
+      ? easeInOutQuad(anim.p)
+      : isCannon
+        ? 1 - anim.p * 0.6
+        : isCast
+          ? Math.sin(anim.p * Math.PI)
+          : 0;
   const cannonKick = isCannon ? Math.exp(-anim.p * 5.5) : 0;
 
   const wingPrimary = phase >= 3 ? '#c084fc' : '#38bdf8';
@@ -1298,8 +1392,8 @@ function drawCatGodBossRig(
       const breath = Math.sin(t * 3.6 + idx * 0.7) * 0.06;
       const spreadA = ws.baseAng - wingFlare * (0.42 - idx * 0.08) + breath;
       const scaleL = (1 + wingFlare * 0.28) * S;
-      const wx = sign * (17 + idx * 2 + wingFlare * 5) * S;
-      const wy = ws.oy * S;
+      const wx = sign * (17 + idx * 2 + wingFlare * (isUlt ? 15 : 5)) * S;
+      const wy = (ws.oy - (isUlt ? 6 : 0)) * S;
 
       ctx.save();
       ctx.translate(wx, wy);
@@ -1340,9 +1434,9 @@ function drawCatGodBossRig(
         ctx.arc(3.5 * S, 0, 2.2 * S, 0, Math.PI * 2);
         ctx.fill();
 
-        if (isWindup || isCannon) {
+        if (isWindup || isCannon || isUlt) {
           const tipX = (ws.len + 6) * scaleL;
-          const star = (isCannon ? 11 : 7 * anim.p + 3) * S * 0.65;
+          const star = (isUlt ? 14 : isCannon ? 11 : 7 * anim.p + 3) * S * 0.65;
           ctx.save();
           ctx.globalCompositeOperation = 'lighter';
           ctx.fillStyle = '#fef08a';
@@ -1717,6 +1811,15 @@ function drawTwinBladeEmperorRig(
     swordSwing = idleSwing + (-1.18 - idleSwing) * w;
     pawShiftX = -4 * w * S;
     pawShiftY = -5 * w * S;
+  } else if (anim.state === 'ult_charge' || anim.state === 'ult_active') {
+    // 奥义「终焉皇权·万刃星陨」双巨剑交叉高举成金色圣十字！
+    swordSwing = -1.68;
+    pawShiftX = -10 * S;
+    pawShiftY = -14 * S;
+  } else if (anim.state === 'exhaust') {
+    swordSwing = 0.85;
+    pawShiftX = 2 * S;
+    pawShiftY = 6 * S;
   } else if (anim.state === 'slash') {
     const s = easeOutQuart(anim.p);
     swordSwing = -1.18 + 2.48 * s;

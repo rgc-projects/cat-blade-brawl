@@ -27,6 +27,7 @@ import {
   BeamEffectEntity,
   BlessingDef,
   BossDeathEffect,
+  BossTelegraphLine,
   ChapterId,
   ElementType,
   EliteAffix,
@@ -192,6 +193,7 @@ export class GameEngine {
   public hazards: HazardZoneEntity[] = [];
   public ultZones: UltimateZoneEntity[] = [];
   public bossDeathEffects: BossDeathEffect[] = [];
+  public bossLines: BossTelegraphLine[] = [];
 
   // 商店
   public shopOffers: ShopOffer[] = [];
@@ -671,6 +673,7 @@ export class GameEngine {
     this.hazards = [];
     this.ultZones = [];
     this.bossDeathEffects = [];
+    this.bossLines = [];
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -1920,6 +1923,7 @@ export class GameEngine {
     this.updateProjectiles(dt);
     this.updateRotatingLasers(dt);
     this.updateHazards(dt);
+    this.updateBossLines(dt);
     this.updateUltZones(dt);
     this.updateEnemies(dt);
     this.updatePickups(dt);
@@ -2730,6 +2734,543 @@ export class GameEngine {
     this.spawnBossDeathEffect(boss);
     this.triggerShake(0.55, 11);
     this.onSound?.('ult');
+  }
+
+  /**
+   * 触发 4 大关底首领「4 拍电影级专属终极大招」（供实战周期/转阶段自动触发，及特效实验室一键演示！）
+   * - Beat 1 (0.00~0.85s): 舞台微暗角聚光 + 大招名横幅 + 专属奥义蓄势姿态
+   * - Beat 2 (0.85~2.55s): 多拍高潮（次元居合斩痕 / 九尾莲华天幕 / 天基轨道网格+歼星炮 / 万刃幻影星剑）
+   * - Beat 3 (2.55s): 终结大爆裂与巨型刀光/冲击波
+   * - Beat 4 (2.55~3.55s): 1.0s 喘息破绽输出窗（exhaust）
+   */
+  public triggerBossUltimate(boss: EnemyEntity): void {
+    if (!boss.isBoss || boss.hp <= 0) return;
+    const meta = this.getBossVfxMeta(boss.kind);
+    const ultNames: Record<string, string> = {
+      boss_samurai: '🌟 奥义 · 瞬狱·千竹次元斩!',
+      boss_fox: '🌟 奥义 · 九尾显圣·红莲天幕!',
+      boss_catgod: '🌟 奥义 · 零号降维·天基歼星协议!',
+      boss: '🌟 奥义 · 终焉皇权·万刃星陨!',
+    };
+    boss.aiState = 'chase';
+    boss.bossIntroTimer = 0;
+    boss.bossUltMax = 3.55;
+    boss.bossUltTimer = 3.55;
+    boss.bossUltBeat = 0;
+    boss.aimAngle = Math.atan2(this.playerY - boss.y, this.playerX - boss.x);
+    this.setBossAnim(boss, 'ult_charge', 0.85, boss.aimAngle);
+
+    // 舞台轻微聚光暗角 + 专属奥义宣言横幅 + 蓄势冲击环
+    this.ultCutInTimer = Math.max(this.ultCutInTimer, 0.52);
+    this.pushShockwave({
+      x: boss.x,
+      y: boss.y,
+      maxRadius: 210,
+      color: meta.primary,
+      accentColor: meta.accent,
+      kind: meta.shockKind,
+      life: 0.46,
+      maxLife: 0.46,
+      rotation: 0,
+    });
+    this.pushFloatingText({
+      x: boss.x,
+      y: boss.y - boss.radius - 58,
+      vy: -20,
+      text: ultNames[boss.kind] ?? '🌟 首领终极奥义!',
+      color: '#fde047',
+      crit: true,
+      life: 2.1,
+      maxLife: 2.1,
+    });
+    this.triggerShake(0.28, 7.5);
+    this.onSound?.('ult');
+  }
+
+  private spawnBossLine(
+    x1: number,
+    y1: number,
+    x2: number,
+    y2: number,
+    halfWidth: number,
+    color: string,
+    accentColor: string,
+    style: BossTelegraphLine['style'],
+    warmupSec: number,
+    damage: number,
+  ): void {
+    const cap = this.ecoMode ? 12 : 20;
+    if (this.bossLines.length >= cap) this.bossLines.shift();
+    this.bossLines.push({
+      id: this.nextId++,
+      x1,
+      y1,
+      x2,
+      y2,
+      halfWidth,
+      color,
+      accentColor,
+      style,
+      warmupSec,
+      maxWarmupSec: Math.max(0.1, warmupSec),
+      detonateLife: 0.36,
+      maxDetonateLife: 0.36,
+      detonated: false,
+      damage,
+    });
+  }
+
+  private pointToSegmentDist(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
+    const vx = x2 - x1;
+    const vy = y2 - y1;
+    const lenSq = vx * vx + vy * vy;
+    if (lenSq <= 0.001) return Math.hypot(px - x1, py - y1);
+    const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq));
+    return Math.hypot(px - (x1 + vx * t), py - (y1 + vy * t));
+  }
+
+  private updateBossLines(dt: number): void {
+    for (let i = this.bossLines.length - 1; i >= 0; i--) {
+      const l = this.bossLines[i];
+      if (!l.detonated) {
+        l.warmupSec -= dt;
+        if (l.warmupSec <= 0) {
+          l.detonated = true;
+          // 爆裂瞬间：高光束 + 沿线晶屑火花 + 公平线段伤害判定！
+          this.pushBeam({
+            x1: l.x1,
+            y1: l.y1,
+            x2: l.x2,
+            y2: l.y2,
+            color: l.color,
+            coreColor: '#ffffff',
+            width: Math.max(9, l.halfWidth * 0.9),
+            life: 0.26,
+            maxLife: 0.26,
+          });
+          const mx = (l.x1 + l.x2) * 0.5;
+          const my = (l.y1 + l.y2) * 0.5;
+          this.spawnBurstParticles(mx, my, l.accentColor, 8);
+          const dToPlayer = this.pointToSegmentDist(this.playerX, this.playerY, l.x1, l.y1, l.x2, l.y2);
+          if (dToPlayer <= l.halfWidth + 11) {
+            this.damagePlayer(l.damage);
+          }
+          this.triggerShake(0.18, 6);
+          this.onSound?.('slash');
+        }
+      } else {
+        l.detonateLife -= dt;
+        if (l.detonateLife <= 0) {
+          this.bossLines.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  /**
+   * 推进 4 位首领的 4 拍电影级终极大招演出（返回 true 表示当前帧由大招全权接管移动与动作）
+   */
+  private updateBossUltimate(e: EnemyEntity, dt: number): boolean {
+    if (!e.isBoss || !e.bossUltTimer || e.bossUltTimer <= 0 || !e.bossUltMax) return false;
+    e.bossUltTimer = Math.max(0, e.bossUltTimer - dt);
+    const elapsed = e.bossUltMax - e.bossUltTimer;
+    let beat = e.bossUltBeat ?? 0;
+
+    // 默认期间原地稳立/悬空，仅由特定节拍触发闪现位移
+    e.vx = 0;
+    e.vy = 0;
+    const clampX = (v: number) => Math.max(96, Math.min(ARENA_W - 96, v));
+    const clampY = (v: number) => Math.max(96, Math.min(ARENA_H - 96, v));
+
+    if (e.kind === 'boss_samurai') {
+      // 【瞬狱·千竹次元斩】Beat 2: 4 次瞬闪划出延迟次元斩痕 -> Beat 3: 收刀同步引爆 + 中心满月绝斩！
+      const flashTimes = [0.85, 1.2, 1.55, 1.9];
+      while (beat < flashTimes.length && elapsed >= flashTimes[beat]) {
+        const prevX = e.x;
+        const prevY = e.y;
+        const ringA = beat * (Math.PI * 0.5) + 0.45 + e.id * 0.3;
+        const destX = clampX(this.playerX + Math.cos(ringA) * 210);
+        const destY = clampY(this.playerY + Math.sin(ringA) * 210);
+        // 瞬闪翠金残影
+        for (let k = 0; k < 4; k++) {
+          const u = k / 4;
+          this.pushAfterimage({
+            x: prevX + (destX - prevX) * u,
+            y: prevY + (destY - prevY) * u,
+            facingX: destX >= prevX ? 1 : -1,
+            color: k % 2 === 0 ? '#34d399' : '#fde047',
+            life: 0.32,
+            maxLife: 0.32,
+          });
+        }
+        e.x = destX;
+        e.y = destY;
+        const cutA = Math.atan2(this.playerY - destY, this.playerX - destX) + (beat % 2 === 0 ? 0.14 : -0.14);
+        const cx = this.playerX + Math.cos(cutA + Math.PI * 0.5) * ((beat % 2 === 0 ? 1 : -1) * 42);
+        const cy = this.playerY + Math.sin(cutA + Math.PI * 0.5) * ((beat % 2 === 0 ? 1 : -1) * 42);
+        const syncWarmup = Math.max(0.32, 2.52 - elapsed);
+        this.spawnBossLine(
+          cx - Math.cos(cutA) * 390,
+          cy - Math.sin(cutA) * 390,
+          cx + Math.cos(cutA) * 390,
+          cy + Math.sin(cutA) * 390,
+          17,
+          '#34d399',
+          '#fde047',
+          'dimensional_cut',
+          syncWarmup,
+          Math.round(e.damage * 0.96),
+        );
+        this.setBossAnim(e, 'ult_active', 0.36, cutA);
+        this.emitRing(destX, destY, '#34d399', 88);
+        beat += 1;
+      }
+      if (beat === 4 && elapsed >= 2.52) {
+        // Beat 3: 收刀入鞘，4 道次元斩痕同步引爆 + 中心 195px 满月绝斩！
+        const aimA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        this.setBossAnim(e, 'slash', 0.34, aimA);
+        this.pushSlashBurst({
+          x: e.x,
+          y: e.y,
+          angle: aimA,
+          radius: 195,
+          spread: 3.6,
+          color: '#34d399',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 245,
+          color: '#34d399',
+          accentColor: '#fde047',
+          kind: 'plasma',
+          life: 0.5,
+          maxLife: 0.5,
+          rotation: aimA,
+        });
+        this.triggerShake(0.36, 9.5);
+        beat += 1;
+      }
+    } else if (e.kind === 'boss_fox') {
+      // 【九尾显圣·红莲天幕】Beat 2: 360°九尾太阳轮升空，3 轮莲华炎阵 + 9 尾尖螺旋狐火 -> Beat 3: 三连巨型炎鞭波！
+      const lotusTimes = [0.85, 1.4, 1.95];
+      while (beat < lotusTimes.length && elapsed >= lotusTimes[beat]) {
+        this.setBossAnim(e, 'ult_active', 0.52, e.aimAngle);
+        const nodes = beat === 2 ? 6 : 5;
+        const ringR = beat === 1 ? 156 : 112;
+        const rot = beat * 0.55 + this.elapsedSec * 0.4;
+        for (let k = 0; k < nodes; k++) {
+          const a = (k / nodes) * Math.PI * 2 + rot;
+          this.spawnHazard(
+            this.playerX + Math.cos(a) * ringR,
+            this.playerY + Math.sin(a) * ringR,
+            66,
+            0.86,
+            Math.round(e.damage * 0.9),
+            k % 2 === 0 ? '#fb923c' : '#f43f5e',
+          );
+        }
+        // 9 条巨尾尾尖同步激射 9 枚金绯狐火花瓣！
+        for (let k = 0; k < 9; k++) {
+          const a = (k / 9) * Math.PI * 2 + beat * 0.35;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: e.x + Math.cos(a) * 48,
+            y: e.y + Math.sin(a) * 48,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * 255,
+            vy: Math.sin(a) * 255,
+            angle: a,
+            damage: Math.round(e.damage * 0.78),
+            radius: 8,
+            color: k % 2 === 0 ? '#fde047' : '#f43f5e',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.9,
+            knockback: 0,
+            critChance: 0,
+          });
+        }
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 215,
+          color: '#fb923c',
+          accentColor: '#fde047',
+          kind: 'flame_vortex',
+          life: 0.48,
+          maxLife: 0.48,
+          rotation: rot,
+        });
+        beat += 1;
+      }
+      if (beat === 3 && elapsed >= 2.52) {
+        // Beat 3: 九尾合拢前甩三层红莲烈焰鞭浪！
+        const aimA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        this.setBossAnim(e, 'tail_whip', 0.38, aimA);
+        [
+          { r: 192, c: '#fb923c', life: 0.42 },
+          { r: 158, c: '#f43f5e', life: 0.36 },
+          { r: 124, c: '#fde047', life: 0.3 },
+        ].forEach((layer, idx) => {
+          this.pushSlashBurst({
+            x: e.x + Math.cos(aimA) * (16 + idx * 10),
+            y: e.y + Math.sin(aimA) * (16 + idx * 10),
+            angle: aimA + (idx - 1) * 0.14,
+            radius: layer.r,
+            spread: 3.1,
+            color: layer.c,
+            life: layer.life,
+            maxLife: layer.life,
+          });
+        });
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 265,
+          color: '#f43f5e',
+          accentColor: '#fde047',
+          kind: 'flame_vortex',
+          life: 0.54,
+          maxLife: 0.54,
+          rotation: aimA,
+        });
+        this.triggerShake(0.36, 9.5);
+        this.onSound?.('slash');
+        beat += 1;
+      }
+    } else if (e.kind === 'boss_catgod') {
+      // 【零号降维·天基歼星协议】Beat 2: 全屏纵横天基网格 + 六翼脱体炮阵扫射 -> Beat 3: 六翼齐射超新星汇聚！
+      if (beat === 0 && elapsed >= 0.85) {
+        this.setBossAnim(e, 'ult_active', 1.7, e.aimAngle);
+        const px = this.playerX;
+        const py = this.playerY;
+        // 2 横 + 2 纵清晰留安全格的天基歼星网格线！
+        for (const off of [-105, 105]) {
+          this.spawnBossLine(
+            px - 440,
+            py + off,
+            px + 440,
+            py + off,
+            19,
+            '#38bdf8',
+            '#fde047',
+            'orbital_grid',
+            0.92,
+            Math.round(e.damage * 0.98),
+          );
+          this.spawnBossLine(
+            px + off,
+            py - 380,
+            px + off,
+            py + 380,
+            19,
+            '#c084fc',
+            '#67e8f9',
+            'orbital_grid',
+            0.92,
+            Math.round(e.damage * 0.98),
+          );
+        }
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 230,
+          color: '#38bdf8',
+          accentColor: '#c084fc',
+          kind: 'emp_blast',
+          life: 0.5,
+          maxLife: 0.5,
+          rotation: 0,
+        });
+        beat = 1;
+      }
+      const sweepTimes = [1.48, 1.85, 2.2];
+      while (beat >= 1 && beat <= 3 && elapsed >= sweepTimes[beat - 1]) {
+        // 胸口零号主炮 + 6 枚脱离光翼分三拍缓慢扫射 90° 歼星光束！
+        const baseA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        const sweepOff = (beat - 2) * 0.36;
+        const beamA = baseA + sweepOff;
+        const endPt = clipRayToArena(e.x, e.y, beamA, 620);
+        this.spawnBossLine(
+          e.x,
+          e.y,
+          endPt.x,
+          endPt.y,
+          20,
+          '#38bdf8',
+          '#fde047',
+          'orbital_grid',
+          0.34,
+          Math.round(e.damage * 0.94),
+        );
+        // 六芒星外扩光翼同步补射青金矩阵弹
+        for (let k = 0; k < 6; k++) {
+          const wa = (k / 6) * Math.PI * 2 + beat * 0.5;
+          const wx = e.x + Math.cos(wa) * 76;
+          const wy = e.y + Math.sin(wa) * 76;
+          const aimW = Math.atan2(this.playerY - wy, this.playerX - wx);
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: wx,
+            y: wy,
+            prevX: wx,
+            prevY: wy,
+            vx: Math.cos(aimW) * 320,
+            vy: Math.sin(aimW) * 320,
+            angle: aimW,
+            damage: Math.round(e.damage * 0.78),
+            radius: 7.8,
+            color: k % 2 === 0 ? '#38bdf8' : '#fde047',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.8,
+            knockback: 0,
+            critChance: 0,
+            shape: 'beam',
+          });
+        }
+        beat += 1;
+      }
+      if (beat === 4 && elapsed >= 2.52) {
+        // Beat 3: 零号神核天基过载爆裂冲击波！
+        this.setBossAnim(e, 'cannon', 0.36, e.aimAngle);
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 300,
+          color: '#38bdf8',
+          accentColor: '#fde047',
+          kind: 'emp_blast',
+          life: 0.56,
+          maxLife: 0.56,
+          rotation: 0,
+        });
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 235,
+          color: '#c084fc',
+          accentColor: '#ffffff',
+          kind: 'plasma',
+          life: 0.48,
+          maxLife: 0.48,
+          rotation: 0.5,
+        });
+        this.triggerShake(0.4, 10);
+        this.onSound?.('ult');
+        beat += 1;
+      }
+    } else {
+      // 【终焉皇权·万刃星陨】Beat 2: 6 把巨型悬浮绯金幻影星剑环列锁敌穿刺 -> Beat 3: 贯屏绯金 X 终焉斩裂！
+      const swordTimes = [0.85, 1.09, 1.33, 1.57, 1.81, 2.05];
+      while (beat < swordTimes.length && elapsed >= swordTimes[beat]) {
+        this.setBossAnim(e, 'ult_active', 0.32, e.aimAngle);
+        const sa = (beat / 6) * Math.PI * 2 + 0.35;
+        const sx = clampX(this.playerX + Math.cos(sa) * 265);
+        const sy = clampY(this.playerY + Math.sin(sa) * 265);
+        const aimS = Math.atan2(this.playerY - sy, this.playerX - sx);
+        this.spawnBossLine(
+          sx,
+          sy,
+          sx + Math.cos(aimS) * 620,
+          sy + Math.sin(aimS) * 620,
+          17,
+          beat % 2 === 0 ? '#f43f5e' : '#fbbf24',
+          '#fef08a',
+          'phantom_sword',
+          0.66,
+          Math.round(e.damage * 0.94),
+        );
+        this.emitRing(sx, sy, beat % 2 === 0 ? '#f43f5e' : '#fde047', 66);
+        beat += 1;
+      }
+      if (beat === 6 && elapsed >= 2.52) {
+        // Beat 3: 双剑合璧下劈，斩出贯屏巨型绯金 X 字终焉裂隙 + 双层巨型弧斩！
+        const aimA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        this.setBossAnim(e, 'slash', 0.38, aimA);
+        for (const diag of [-0.62, 0.62]) {
+          const a = aimA + diag;
+          this.spawnBossLine(
+            this.playerX - Math.cos(a) * 380,
+            this.playerY - Math.sin(a) * 380,
+            this.playerX + Math.cos(a) * 380,
+            this.playerY + Math.sin(a) * 380,
+            21,
+            diag < 0 ? '#f43f5e' : '#fbbf24',
+            '#fef08a',
+            'dimensional_cut',
+            0.32,
+            Math.round(e.damage * 1.02),
+          );
+        }
+        this.pushSlashBurst({
+          x: e.x,
+          y: e.y,
+          angle: aimA - 0.16,
+          radius: 185,
+          spread: 3.1,
+          color: '#f43f5e',
+          life: 0.4,
+          maxLife: 0.4,
+        });
+        this.pushSlashBurst({
+          x: e.x,
+          y: e.y,
+          angle: aimA + 0.16,
+          radius: 165,
+          spread: 2.9,
+          color: '#fde047',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 265,
+          color: '#f43f5e',
+          accentColor: '#fde047',
+          kind: 'crimson_moon',
+          life: 0.52,
+          maxLife: 0.52,
+          rotation: aimA,
+        });
+        this.triggerShake(0.38, 9.8);
+        beat += 1;
+      }
+    }
+
+    // Beat 4 (elapsed >= 2.65s): 进入 0.9s 喘息破绽输出窗（exhaust）！
+    if (elapsed >= 2.65 && e.bossAnim !== 'exhaust') {
+      this.setBossAnim(e, 'exhaust', Math.max(0.35, e.bossUltTimer), e.aimAngle);
+      this.pushFloatingText({
+        x: e.x,
+        y: e.y - e.radius - 46,
+        vy: -22,
+        text: '💫 破绽! 趁机输出!',
+        color: '#67e8f9',
+        crit: false,
+        life: 0.95,
+        maxLife: 0.95,
+      });
+    }
+
+    e.bossUltBeat = beat;
+    if (e.bossUltTimer <= 0) {
+      e.bossAnim = 'idle';
+      e.bossAnimTimer = 0;
+      e.aiState = 'chase';
+      e.aiTimer = 1.85;
+    }
+    e.walkPhase += 4.5 * dt;
+    return true;
   }
 
   private spawnBossDeathEffect(boss: EnemyEntity): void {
@@ -4169,6 +4710,7 @@ export class GameEngine {
           e.phaseTransitionTimer = 1.25;
           e.aiState = 'chase';
           e.aiTimer = 0.85;
+          e.bossSkillIdx = 4; // 转场结束后优先释放一次终极奥义！
           // 清理低阶杂弹并释放转场冲击波
           this.projectiles = this.projectiles.filter((p) => !p.fromEnemy || p.isBossCore);
           if (e.kind === 'boss_catgod') {
@@ -4286,6 +4828,7 @@ export class GameEngine {
           e.phaseTransitionTimer = 1.3;
           e.aiState = 'chase';
           e.aiTimer = 0.65;
+          e.bossSkillIdx = 4; // P3 终焉狂暴转场后优先释放终极奥义！
           this.projectiles = this.projectiles.filter((p) => !p.fromEnemy || p.isBossCore);
           if (e.kind === 'boss_catgod') {
             this.pushShockwave({
@@ -4441,6 +4984,14 @@ export class GameEngine {
         e.vx = 0;
         e.vy = 0;
         e.walkPhase += 4.5 * dt;
+        if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < e.radius + 14) {
+          this.damagePlayer(e.damage);
+        }
+        continue;
+      }
+
+      // 首领 4 拍电影级终极大招演出接管（蓄势 -> 多拍高潮 -> 终结爆裂 -> 1.0s 破绽喘息窗）
+      if (e.isBoss && this.updateBossUltimate(e, dt)) {
         if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < e.radius + 14) {
           this.damagePlayer(e.damage);
         }
@@ -4711,8 +5262,12 @@ export class GameEngine {
             // Skill 2 拔刀领域·八方竹阵（0.48s 插刀咏唱 + 对称翠竹爆裂环 + 环状月牙剑波）
             // Skill 3 P2/P3 翠竹旋风剑气光刃（旋转激光，P1 回退至满月大劈斩）
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
-              const slot = (e.bossSkillIdx ?? 0) % 4;
+              const slot = (e.bossSkillIdx ?? 0) % 5;
               e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
               const aimA = Math.atan2(dy, dx);
               if (slot === 0) {
                 // 满月居合·竹月大劈斩（bossDashChainLeft = 0 标记原地大劈斩前摇）
@@ -4959,8 +5514,12 @@ export class GameEngine {
             // Skill 2 灵狐瞬步·业火织径（安全侧翼瞬移 + 沿途 2/3 枚连环炎印 + 起终点烈焰旋涡）
             // Skill 3 九尾扇舞·双速螺旋狐火（P2/P3 与旋转业火炎柱交替）
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
-              const slot = (e.bossSkillIdx ?? 0) % 4;
+              const slot = (e.bossSkillIdx ?? 0) % 5;
               e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
               const aimA = Math.atan2(dy, dx);
               if (slot === 0) {
                 // 九尾烈焰横扫前摇（九尾蓄势昂扬、尾尖炽热爆燃）
@@ -5176,8 +5735,12 @@ export class GameEngine {
             // Skill 2 天基矩阵·2/4向旋转激光网
             // Skill 3 零号星环矩阵弹幕（双速青紫轨道矩阵环 + 双炮拳交错炮火）
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
-              const slot = (e.bossSkillIdx ?? 0) % 4;
+              const slot = (e.bossSkillIdx ?? 0) % 5;
               e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
               const aimA = Math.atan2(dy, dx);
               if (slot === 0) {
                 // 炽翼天基齐射前摇：六翼张开 + 胸核白金充能！
@@ -5386,8 +5949,12 @@ export class GameEngine {
             // Skill 2 终焉裁决·星陨十字（X 形 4/5 枚绯金裁决阵 + 绯月冲击波）
             // Skill 3 帝皇星刃·双速绯金剑雨（P2/P3 与旋转绯金光刃交替）
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
-              const slot = (e.bossSkillIdx ?? 0) % 4;
+              const slot = (e.bossSkillIdx ?? 0) % 5;
               e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
               const aimA = Math.atan2(dy, dx);
               if (slot === 0) {
                 e.aiState = 'charge';

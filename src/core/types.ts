@@ -402,13 +402,45 @@ export interface EnemyEntity {
   /** 首领戏剧化出场动画倒计时（降临高度缓动 + 地面召唤法阵） */
   bossIntroTimer?: number;
   bossIntroMax?: number;
-  /** 首领 3 阶段自然挥砍/甩尾/炮击/施法动作状态机（彻底告别僵硬瞬切与纯平移！） */
-  bossAnim?: 'idle' | 'windup' | 'slash' | 'tail_whip' | 'cast' | 'cannon' | 'recover';
+  /** 首领 3 阶段自然挥砍/甩尾/炮击/施法 + 终极大招蓄势/爆发/喘息状态机 */
+  bossAnim?:
+    | 'idle'
+    | 'windup'
+    | 'slash'
+    | 'tail_whip'
+    | 'cast'
+    | 'cannon'
+    | 'recover'
+    | 'ult_charge'
+    | 'ult_active'
+    | 'exhaust';
   bossAnimTimer?: number;
   bossAnimMax?: number;
   bossAnimAngle?: number;
   bossSlashDir?: 1 | -1;
   bossSkillIdx?: number;
+  /** 首领 4 拍电影级终极大招计时与拍次状态 */
+  bossUltTimer?: number;
+  bossUltMax?: number;
+  bossUltBeat?: number;
+}
+
+export interface BossTelegraphLine {
+  id: number;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  halfWidth: number;
+  color: string;
+  accentColor: string;
+  style: 'dimensional_cut' | 'orbital_grid' | 'phantom_sword';
+  warmupSec: number;
+  maxWarmupSec: number;
+  detonateLife: number;
+  maxDetonateLife: number;
+  detonated: boolean;
+  damage: number;
 }
 
 export interface BossDeathEffect {
