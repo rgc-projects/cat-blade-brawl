@@ -58,6 +58,21 @@ function evalBossAnim(e: EnemyEntity, t: number): BossAnimPose {
   const p = state === 'idle' ? 0 : 1 - rem;
   const slashDir: 1 | -1 = e.bossSlashDir === -1 ? -1 : 1;
 
+  // 零号机械猫神专属「神格威严稳态」：取消前后晃动、倾斜与颤抖，仅以沉稳的磁悬浮升降展现最终 Boss 压迫感！
+  if (e.kind === 'boss_catgod') {
+    let bodyY = 0;
+    if (state === 'windup') {
+      bodyY = -4.5 * easeInOutQuad(p);
+    } else if (state === 'cannon') {
+      bodyY = -3.2 * Math.exp(-p * 5.2);
+    } else if (state === 'cast') {
+      bodyY = -8.5 * Math.sin(p * Math.PI);
+    } else if (state === 'recover') {
+      bodyY = -2.0 * (1 - easeOutCubic(p));
+    }
+    return { state, p, slashDir, bodyX: 0, bodyY, bodyTilt: 0, sx: 1, sy: 1 };
+  }
+
   let bodyX = 0;
   let bodyY = 0;
   let bodyTilt = Math.sin(e.walkPhase * 0.85) * 0.045;
@@ -409,7 +424,12 @@ export function drawLiveBossRig(
     }
   }
 
-  const hoverBob = hasIntro && introP < 0.66 ? 0 : Math.sin(t * 4.0 + e.id) * 3.5;
+  const hoverBob =
+    hasIntro && introP < 0.66
+      ? 0
+      : e.kind === 'boss_catgod'
+        ? Math.sin(t * 2.3 + e.id) * 1.6
+        : Math.sin(t * 4.0 + e.id) * 3.5;
 
   ctx.save();
 
@@ -1361,8 +1381,8 @@ function drawCatGodBossRig(
   ctx.lineWidth = 2.6;
   ctx.stroke();
 
-  // 双肩高耸金边重装机甲肩甲（强化最终 Boss 倒三角压迫感！）
-  const shBob = Math.sin(t * 5.6) * 1.6 * S;
+  // 双肩高耸金边重装机甲肩甲（沉稳磁悬浮，强化最终 Boss 倒三角压迫感！）
+  const shBob = Math.sin(t * 2.2) * 0.55 * S;
   for (const sign of [-1, 1]) {
     ctx.fillStyle = fill('#475569');
     ctx.beginPath();
@@ -1490,14 +1510,25 @@ function drawCatGodBossRig(
     );
   }
 
-  // 6. 两侧独立悬浮重型轨道炮双拳（带蓄力炮口充能环 + 齐射后坐力回弹！）
+  // 6. 两侧独立悬浮重型轨道炮双臂（完全对称零摆动、零歪斜！仅保留极微磁浮稳态与齐射时笔直轴向微后坐，尽显最终神格威严！）
+  const syncMagFloat = Math.sin(t * 2.2) * 0.6 * S;
+  const axialRecoil = -2.0 * cannonKick * S;
   for (const sign of [-1, 1]) {
-    const gBob = Math.sin(t * 6.0 + (sign > 0 ? 0 : Math.PI)) * 3.2 * S;
-    const gx = sign * (27.5 + wingFlare * 3.5) * S - cannonKick * 6.5 * S;
-    const gy = 3 * S + gBob;
+    const gx = sign * 26.8 * S;
+    const gy = 3.2 * S + syncMagFloat + axialRecoil;
+
+    // 磁悬浮力场锚定光束（将重装肩甲与悬浮炮臂稳固相连，视觉厚重不飘散）
+    if (!isHit && !isSil) {
+      ctx.strokeStyle = phase >= 3 ? 'rgba(192, 132, 252, 0.58)' : 'rgba(56, 189, 248, 0.58)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sign * 19.5 * S, 0.5 * S + shBob);
+      ctx.lineTo(gx - sign * 5.5 * S, gy - 2 * S);
+      ctx.stroke();
+    }
+
     ctx.save();
     ctx.translate(gx, gy);
-    ctx.rotate(sign * (isWindup ? -0.14 : isCannon ? 0.12 * cannonKick : 0));
 
     ctx.fillStyle = fill('#64748b');
     ctx.beginPath();
