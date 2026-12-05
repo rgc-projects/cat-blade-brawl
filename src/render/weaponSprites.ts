@@ -33,7 +33,7 @@ export interface HdWeaponSpriteSpec {
 export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   katana: {
     url: './weapons/katana.png',
-    aspect: 420 / 63,
+    aspect: 420 / 64,
     combatWidth: 68,
     pivotU: 0.17,
     pivotV: 0.50,
@@ -42,7 +42,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   spear: {
     url: './weapons/spear.png',
-    aspect: 420 / 100,
+    aspect: 420 / 81,
     combatWidth: 82,
     pivotU: 0.30,
     pivotV: 0.48,
@@ -52,7 +52,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   dagger: {
     url: './weapons/dagger.png',
-    aspect: 380 / 76,
+    aspect: 380 / 72,
     combatWidth: 50,
     pivotU: 0.23,
     pivotV: 0.50,
@@ -61,7 +61,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   scythe: {
     url: './weapons/scythe.png',
-    aspect: 420 / 180,
+    aspect: 420 / 166,
     combatWidth: 74,
     pivotU: 0.30,
     pivotV: 0.38,
@@ -70,7 +70,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   arc_coil: {
     url: './weapons/arc_coil.png',
-    aspect: 410 / 118,
+    aspect: 410 / 99,
     combatWidth: 68,
     pivotU: 0.18,
     pivotV: 0.50,
@@ -80,7 +80,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   crossbow: {
     url: './weapons/crossbow.png',
-    aspect: 380 / 192,
+    aspect: 380 / 176,
     combatWidth: 50,
     pivotU: 0.28,
     pivotV: 0.50,
@@ -89,7 +89,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   shotgun: {
     url: './weapons/shotgun.png',
-    aspect: 400 / 108,
+    aspect: 400 / 100,
     combatWidth: 54,
     pivotU: 0.28,
     pivotV: 0.56,
@@ -98,7 +98,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   smg: {
     url: './weapons/smg.png',
-    aspect: 380 / 147,
+    aspect: 380 / 142,
     combatWidth: 48,
     pivotU: 0.30,
     pivotV: 0.54,
@@ -107,7 +107,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   thunder_bomb: {
     url: './weapons/thunder_bomb.png',
-    aspect: 300 / 205,
+    aspect: 300 / 211,
     combatWidth: 42,
     pivotU: 0.22,
     pivotV: 0.50,
@@ -116,7 +116,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   wand: {
     url: './weapons/wand.png',
-    aspect: 410 / 100,
+    aspect: 410 / 92,
     combatWidth: 60,
     pivotU: 0.24,
     pivotV: 0.50,
@@ -125,7 +125,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   chakram: {
     url: './weapons/chakram.png',
-    aspect: 280 / 252,
+    aspect: 280 / 250,
     combatWidth: 34,
     pivotU: 0.16,
     pivotV: 0.50,
@@ -134,7 +134,7 @@ export const HD_WEAPON_SPRITE_SPECS: Record<string, HdWeaponSpriteSpec> = {
   },
   laser_prism: {
     url: './weapons/laser_prism.png',
-    aspect: 410 / 117,
+    aspect: 410 / 119,
     combatWidth: 56,
     pivotU: 0.15,
     pivotV: 0.50,

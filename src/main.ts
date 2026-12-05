@@ -40,7 +40,14 @@ import {
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { BgmMode, BgmTheme, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
-import { getChapterEmblemSvg, getSkillIconSvg, getSynergyIconSvg, getTalentIconSvg, ICONS } from '@render/UiIcons';
+import {
+  getBlessingIconSvg,
+  getChapterEmblemSvg,
+  getSkillIconSvg,
+  getSynergyIconSvg,
+  getTalentIconSvg,
+  ICONS,
+} from '@render/UiIcons';
 import { getVisualProfile } from '@render/visualProfile';
 
 const stageRoot = document.getElementById('stage-root')!;
@@ -1561,7 +1568,10 @@ function renderLobbyOverlay(): void {
             return `
               <div class="codex-card ${seen ? '' : 'undiscovered'}" style="border-color:${seen ? b.color : 'rgba(148,163,184,0.18)'}">
                 <div class="codex-title" style="color:${seen ? b.color : '#64748b'}">
-                  <span>${seen ? b.name : '未知祝福'}</span>
+                  <span style="display:inline-flex;align-items:center;gap:7px;">
+                    <span style="display:inline-flex;${seen ? '' : 'filter:grayscale(1) opacity(0.42);'}">${getBlessingIconSvg(b.id, seen ? b.color : '#64748b', 28)}</span>
+                    <span>${seen ? b.name : '未知祝福'}</span>
+                  </span>
                   <span style="font-size:10px;">${b.tag}</span>
                 </div>
                 <div class="codex-desc">${seen ? b.description : '击败金冠精英拾取星辰宝箱后解锁'}</div>
@@ -3788,8 +3798,13 @@ function renderBlessingOverlay(): void {
           : '';
       return `
       <button class="blessing-card" type="button" data-pick-blessing="${b.id}" style="border-color:${b.color}">
-        <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}${stackText}</span>
-        <div class="blessing-name" style="color:${b.color}">${b.name}</div>
+        <div style="display:flex;align-items:center;gap:10px;width:100%;">
+          ${getBlessingIconSvg(b.id, b.color, 38)}
+          <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;">
+            <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}${stackText}</span>
+            <div class="blessing-name" style="color:${b.color}">${b.name}</div>
+          </div>
+        </div>
         <div class="blessing-desc">${b.description}</div>
         <div style="font-size:11.5px;font-weight:800;color:#fef08a;">点击激活此祝福 →</div>
       </button>
