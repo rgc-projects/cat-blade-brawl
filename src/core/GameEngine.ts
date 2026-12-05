@@ -4953,8 +4953,30 @@ export class GameEngine {
       }
 
       if (e.aiState !== 'action') {
-        e.vx = nx * moveSpeed;
-        e.vy = ny * moveSpeed;
+        if (e.isBoss && e.aiState === 'chase') {
+          // 首领智能走位：彻底杜绝冲到主角脚心 (dist=0) 原地重叠卡死/抖动！
+          // - 远程/法术首领（九尾炎灵狐、零号机械猫神）：保持 155~245px 优雅绕圈走位施法
+          // - 近战/居合首领（竹林影武者、终焉双刃机皇）：贴近至剑距后侧移游走，蓄力冲斩（action）时全速穿斩！
+          const orbitDir = (Math.floor(this.elapsedSec * 0.35 + e.id) % 2 === 0 ? 1 : -1);
+          const perpX = -ny * orbitDir;
+          const perpY = nx * orbitDir;
+          const isRangedBoss = e.kind === 'boss_fox' || e.kind === 'boss_catgod';
+          const minBand = isRangedBoss ? 155 : e.radius + 32;
+          const idealBand = isRangedBoss ? 245 : e.radius + 68;
+          if (dist < minBand) {
+            e.vx = (-nx * 0.48 + perpX * 0.88) * moveSpeed;
+            e.vy = (-ny * 0.48 + perpY * 0.88) * moveSpeed;
+          } else if (dist < idealBand) {
+            e.vx = (nx * 0.16 + perpX * 0.94) * moveSpeed;
+            e.vy = (ny * 0.16 + perpY * 0.94) * moveSpeed;
+          } else {
+            e.vx = (nx * 0.92 + perpX * 0.25) * moveSpeed;
+            e.vy = (ny * 0.92 + perpY * 0.25) * moveSpeed;
+          }
+        } else {
+          e.vx = nx * moveSpeed;
+          e.vy = ny * moveSpeed;
+        }
       }
 
       // 叠加击退衰减
