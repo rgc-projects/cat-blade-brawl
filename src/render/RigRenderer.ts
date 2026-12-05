@@ -1985,32 +1985,103 @@ export class RigRenderer {
     ctx.strokeRect(26, 26, ARENA_W - 52, ARENA_H - 52);
   }
 
-  /** 地面红圈预警（自爆灯 / 炎魔狐火柱 / 机械猫神轨道轰炸） */
+  /** 地面主题预警阵（Hades / Furi 级精准读招：外锁框 + 实时扩张倒计时环 + 临爆白闪 + 首领主题阵纹） */
   private drawHazards(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const isClassic = getVisualProfile().vfxPack === 'classic_v1';
     for (const h of engine.hazards) {
       const prog = Math.max(0, Math.min(1, 1 - h.delaySec / Math.max(0.05, h.maxDelaySec)));
+      const imminent = prog > 0.82;
       ctx.save();
       ctx.translate(h.x, h.y);
-      ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+
+      if (isClassic) {
+        ctx.fillStyle = 'rgba(244, 63, 94, 0.14)';
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = h.color;
+        ctx.globalAlpha = 0.28 + prog * 0.25;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius * prog, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = h.color;
+        ctx.lineWidth = 2.2;
+        ctx.setLineDash([7, 5]);
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+        continue;
+      }
+
+      // 1. 暗对比底盘 + 外边界双层硬框（精确标示判定半径）
+      ctx.fillStyle = 'rgba(9, 13, 26, 0.34)';
       ctx.beginPath();
       ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
       ctx.fill();
 
-      // 随引爆倒计时扩张的内部填充圆
-      ctx.fillStyle = h.color;
-      ctx.globalAlpha = 0.28 + prog * 0.25;
+      // 2. 随引爆倒计时扩张的半透明核心盘 + 锐利进度内环
+      ctx.fillStyle = imminent ? '#ffffff' : h.color;
+      ctx.globalAlpha = imminent ? 0.34 : 0.16 + prog * 0.22;
       ctx.beginPath();
-      ctx.arc(0, 0, h.radius * prog, 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.max(3, h.radius * prog), 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = h.color;
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle = imminent ? '#ffffff' : h.color;
+      ctx.lineWidth = imminent ? 2.6 : 1.7;
+      ctx.globalAlpha = 0.85;
       ctx.beginPath();
-      ctx.arc(0, 0, h.radius, 0, Math.PI * 2);
+      ctx.arc(0, 0, Math.max(3, h.radius * prog), 0, Math.PI * 2);
       ctx.stroke();
-      ctx.setLineDash([]);
+
+      // 3. 主题几何阵纹（竹林十字斩纹 / 神殿炎菱印 / 猫神轨道十字准星 / 机皇双刃纹）
+      ctx.strokeStyle = imminent ? '#fef08a' : h.color;
+      ctx.lineWidth = 1.6;
+      ctx.globalAlpha = 0.55 + prog * 0.35;
+      const innerR = h.radius * 0.42;
+      if (h.color === '#34d399') {
+        // 竹林影武者：X 交叉拔刀斩印
+        ctx.beginPath();
+        ctx.moveTo(-innerR, -innerR);
+        ctx.lineTo(innerR, innerR);
+        ctx.moveTo(innerR, -innerR);
+        ctx.lineTo(-innerR, innerR);
+        ctx.stroke();
+      } else if (h.color === '#fb923c') {
+        // 九尾炎灵狐：神殿菱形炎印
+        ctx.beginPath();
+        ctx.moveTo(0, -innerR);
+        ctx.lineTo(innerR, 0);
+        ctx.lineTo(0, innerR);
+        ctx.lineTo(-innerR, 0);
+        ctx.closePath();
+        ctx.stroke();
+      } else {
+        // 零号机械猫神 / 终焉双刃机皇：战术十字准星锁定纹
+        ctx.beginPath();
+        ctx.moveTo(-innerR, 0);
+        ctx.lineTo(-6, 0);
+        ctx.moveTo(6, 0);
+        ctx.lineTo(innerR, 0);
+        ctx.moveTo(0, -innerR);
+        ctx.lineTo(0, -6);
+        ctx.moveTo(0, 6);
+        ctx.lineTo(0, innerR);
+        ctx.stroke();
+      }
+
+      // 4. 外圈 4 段弧形边界锁框（零 setLineDash，读招无比清晰）
+      ctx.strokeStyle = imminent ? '#ffffff' : h.color;
+      ctx.lineWidth = imminent ? 3.0 : 2.3;
+      ctx.globalAlpha = 0.92;
+      for (let k = 0; k < 4; k++) {
+        const a0 = k * (Math.PI * 0.5) + 0.16;
+        ctx.beginPath();
+        ctx.arc(0, 0, h.radius, a0, a0 + Math.PI * 0.5 - 0.32);
+        ctx.stroke();
+      }
       ctx.restore();
     }
   }
@@ -2681,15 +2752,48 @@ export class RigRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    // 蓄力红线预警（妖狼扑击 / 激光塔锁定 / 竹林鬼武者居合斩）
-    if ((e.kind === 'wolf' || e.kind === 'turret' || e.kind === 'boss_samurai') && e.aiState === 'charge') {
+    // 蓄力攻击预警（妖狼/激光塔：红线瞄准；竹林影武者/终焉双刃机皇：Furi 级宽幅居合冲斩走廊！）
+    if ((e.kind === 'boss_samurai' || e.kind === 'boss') && e.aiState === 'charge') {
+      const laneLen = 290;
+      const halfW = r * 0.78;
+      const col = e.kind === 'boss_samurai' ? '#34d399' : '#f43f5e';
+      const pulse = 0.75 + Math.sin(t * 28) * 0.25;
+      ctx.save();
+      ctx.rotate(e.aimAngle);
+      ctx.fillStyle = e.kind === 'boss_samurai' ? 'rgba(52, 211, 153, 0.16)' : 'rgba(244, 63, 94, 0.18)';
+      ctx.fillRect(0, -halfW, laneLen, halfW * 2);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.4;
+      ctx.globalAlpha = 0.88 * pulse;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfW);
+      ctx.lineTo(laneLen, -halfW);
+      ctx.moveTo(0, halfW);
+      ctx.lineTo(laneLen, halfW);
+      ctx.stroke();
+      // 走廊内部 3 道流动前冲箭头，明确提示冲斩方向
+      ctx.strokeStyle = '#fef08a';
+      ctx.lineWidth = 2.2;
+      ctx.globalAlpha = 0.82;
+      const flow = (t * 220) % 72;
+      for (let k = 0; k < 4; k++) {
+        const ax = 28 + k * 72 + flow * 0.4;
+        if (ax > laneLen - 16) continue;
+        ctx.beginPath();
+        ctx.moveTo(ax - 12, -halfW * 0.45);
+        ctx.lineTo(ax + 4, 0);
+        ctx.lineTo(ax - 12, halfW * 0.45);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if ((e.kind === 'wolf' || e.kind === 'turret') && e.aiState === 'charge') {
       ctx.save();
       ctx.strokeStyle = 'rgba(244, 63, 94, 0.8)';
-      ctx.lineWidth = e.isBoss ? 3.2 : 2;
+      ctx.lineWidth = 2;
       ctx.setLineDash([7, 5]);
       ctx.beginPath();
       ctx.moveTo(0, 0);
-      const lineLen = e.kind === 'turret' ? 320 : e.isBoss ? 260 : 180;
+      const lineLen = e.kind === 'turret' ? 320 : 180;
       ctx.lineTo(Math.cos(e.aimAngle) * lineLen, Math.sin(e.aimAngle) * lineLen);
       ctx.stroke();
       ctx.setLineDash([]);
@@ -4800,25 +4904,40 @@ export class RigRenderer {
     }
   }
 
-  /** 渲染 Boss 扫场旋转激光束（预热阶段为虚线预警，激活后走预烘焙单次贴图霓虹光柱） */
+  /** 渲染 Boss 扫场旋刃/炎柱/轨道激光束（预热阶段为双轨收束锁定线，激活后走预烘焙单次贴图 + 主题锋端耀斑） */
   private drawRotatingLasers(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     for (const lz of engine.rotatingLasers) {
       const isWarmup = lz.warmupSec > 0;
       if (isWarmup) {
+        const pinch = Math.max(2, Math.min(18, lz.warmupSec * 22));
         ctx.save();
         ctx.translate(lz.x, lz.y);
-        ctx.strokeStyle = lz.color;
-        ctx.globalAlpha = 0.55 + Math.sin(engine.elapsedSec * 28) * 0.35;
-        ctx.lineWidth = 3;
-        ctx.setLineDash([12, 8]);
-        ctx.beginPath();
         for (let k = 0; k < lz.count; k++) {
           const a = lz.angle + (k / lz.count) * Math.PI * 2;
+          ctx.save();
+          ctx.rotate(a);
+          // 中心预警光带 + 两侧向中心收束的 Furi 级锁定导轨
+          ctx.fillStyle = lz.color;
+          ctx.globalAlpha = 0.14;
+          ctx.fillRect(0, -pinch, lz.length, pinch * 2);
+          ctx.strokeStyle = lz.color;
+          ctx.lineWidth = 1.8;
+          ctx.globalAlpha = 0.78;
+          ctx.beginPath();
+          ctx.moveTo(0, -pinch);
+          ctx.lineTo(lz.length, -pinch);
+          ctx.moveTo(0, pinch);
+          ctx.lineTo(lz.length, pinch);
+          ctx.stroke();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.2;
+          ctx.globalAlpha = 0.5 + Math.sin(engine.elapsedSec * 30) * 0.35;
+          ctx.beginPath();
           ctx.moveTo(0, 0);
-          ctx.lineTo(Math.cos(a) * lz.length, Math.sin(a) * lz.length);
+          ctx.lineTo(lz.length, 0);
+          ctx.stroke();
+          ctx.restore();
         }
-        ctx.stroke();
-        ctx.setLineDash([]);
         ctx.restore();
       } else {
         for (let k = 0; k < lz.count; k++) {
@@ -4830,7 +4949,7 @@ export class RigRenderer {
             lz.y,
             end.x,
             end.y,
-            8.8,
+            9.2,
             lz.color,
             lz.color,
             '#ffffff',
@@ -4838,6 +4957,21 @@ export class RigRenderer {
             k === 0 ? 1.35 : 0,
             0.95,
           );
+          // 主题光束末端菱形锋芒（竹刃/炎柱/天基炮视觉差异化）
+          ctx.save();
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.translate(end.x, end.y);
+          ctx.rotate(a);
+          ctx.fillStyle = '#ffffff';
+          ctx.globalAlpha = 0.9;
+          ctx.beginPath();
+          ctx.moveTo(14, 0);
+          ctx.lineTo(0, -6.5);
+          ctx.lineTo(-10, 0);
+          ctx.lineTo(0, 6.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
         }
       }
     }

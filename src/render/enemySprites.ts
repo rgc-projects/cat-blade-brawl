@@ -104,26 +104,26 @@ export const HD_ENEMY_SPRITE_SPECS: Record<EnemyKind, HdEnemySpriteSpec> = {
   },
   boss: {
     url: './enemies/boss.png',
-    sizeScale: 2.92,
+    sizeScale: 3.12,
     offsetY: -0.08,
     motion: 'boss_stride',
   },
   boss_samurai: {
     url: './enemies/boss_samurai.png',
-    sizeScale: 2.9,
+    sizeScale: 3.14,
     offsetY: -0.08,
     motion: 'boss_stride',
   },
   boss_fox: {
     url: './enemies/boss_fox.png',
-    sizeScale: 3.04,
-    offsetY: -0.12,
+    sizeScale: 3.18,
+    offsetY: -0.1,
     motion: 'boss_hover',
   },
   boss_catgod: {
     url: './enemies/boss_catgod.png',
-    sizeScale: 2.94,
-    offsetY: -0.08,
+    sizeScale: 3.1,
+    offsetY: -0.06,
     motion: 'boss_hover',
   },
 };
@@ -374,20 +374,125 @@ export function drawHdEnemySprite(
     ctx.restore();
   }
 
-  // 零号机械猫神专属：外圈缓慢自转的赛博全息光弧
-  if (e.kind === 'boss_catgod' && !isHit) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.rotate(t * 1.15);
-    ctx.strokeStyle = 'rgba(103, 232, 249, 0.65)';
-    ctx.lineWidth = 2.4;
-    for (let k = 0; k < 3; k++) {
-      const a0 = (k * Math.PI * 2) / 3;
+  // 4 大首领专属活体程序化神环/灵火/竹叶/居合拔刀闪（按 bossPhase 1/2/3 实时进化，零 shadowBlur / 零 setLineDash）
+  if (e.isBoss && !isHit) {
+    const phaseLv = e.bossPhase ?? 1;
+    if (e.kind === 'boss_samurai') {
+      // CH.01 竹林影武者：旋绕霓虹竹叶 + 居合蓄力拔刀十字寒芒
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const leafCount = phaseLv >= 3 ? 6 : phaseLv === 2 ? 4 : 3;
+      for (let i = 0; i < leafCount; i++) {
+        const a = t * (1.7 + phaseLv * 0.45) + (i / leafCount) * Math.PI * 2;
+        const lx = Math.cos(a) * (r * 1.32);
+        const ly = Math.sin(a) * (r * 0.62) + r * 0.12;
+        ctx.save();
+        ctx.translate(lx, ly);
+        ctx.rotate(a + 0.8);
+        ctx.fillStyle = phaseLv >= 3 && i % 2 === 0 ? '#fde047' : '#34d399';
+        ctx.globalAlpha = 0.78;
+        ctx.beginPath();
+        ctx.moveTo(6.5, 0);
+        ctx.quadraticCurveTo(0, -3.2, -6.5, 0);
+        ctx.quadraticCurveTo(0, 3.2, 6.5, 0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      // 居合蓄力瞬间：腰间刀柄爆出炽白翡翠十字拔刀寒芒！
+      if (e.aiState === 'charge') {
+        const pulse = 0.75 + Math.sin(t * 36) * 0.25;
+        const glintR = r * 0.42 * pulse;
+        const gx = -r * 0.35;
+        const gy = r * 0.42;
+        ctx.fillStyle = '#fef08a';
+        ctx.globalAlpha = 0.96;
+        ctx.beginPath();
+        ctx.moveTo(gx, gy - glintR);
+        ctx.lineTo(gx + 3, gy - 3);
+        ctx.lineTo(gx + glintR * 1.45, gy);
+        ctx.lineTo(gx + 3, gy + 3);
+        ctx.lineTo(gx, gy + glintR);
+        ctx.lineTo(gx - 3, gy + 3);
+        ctx.lineTo(gx - glintR * 1.45, gy);
+        ctx.lineTo(gx - 3, gy - 3);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (e.kind === 'boss_fox') {
+      // CH.02 九尾炎灵狐：按阶段递增的神殿环绕灵狐火（P1:3 / P2:5 / P3:7）
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const orbCount = phaseLv >= 3 ? 7 : phaseLv === 2 ? 5 : 3;
+      for (let i = 0; i < orbCount; i++) {
+        const a = t * (1.85 + phaseLv * 0.35) + (i / orbCount) * Math.PI * 2;
+        const ox = Math.cos(a) * (r * 1.38);
+        const oy = Math.sin(a) * (r * 0.72) - r * 0.08;
+        const orbR = 4.6 + Math.sin(t * 9 + i) * 1.1;
+        ctx.fillStyle = i % 2 === 0 ? '#fb923c' : '#f43f5e';
+        ctx.globalAlpha = 0.85;
+        ctx.beginPath();
+        ctx.arc(ox, oy, orbR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#fef9c3';
+        ctx.globalAlpha = 0.95;
+        ctx.beginPath();
+        ctx.arc(ox, oy - 0.8, orbR * 0.46, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    } else if (e.kind === 'boss_catgod') {
+      // CH.03 零号机械猫神：双层逆向旋转赛博虚空全息光弧 + 底部反重力等离子喷焰
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.save();
+      ctx.rotate(t * (1.1 + phaseLv * 0.4));
+      ctx.strokeStyle = phaseLv >= 3 ? 'rgba(192, 132, 252, 0.82)' : 'rgba(103, 232, 249, 0.72)';
+      ctx.lineWidth = 2.6;
+      for (let k = 0; k < 3; k++) {
+        const a0 = (k * Math.PI * 2) / 3;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.24, a0, a0 + 0.9);
+        ctx.stroke();
+      }
+      ctx.restore();
+      if (phaseLv >= 2) {
+        ctx.save();
+        ctx.rotate(-t * (1.5 + phaseLv * 0.35));
+        ctx.strokeStyle = phaseLv >= 3 ? 'rgba(253, 224, 71, 0.72)' : 'rgba(192, 132, 252, 0.62)';
+        ctx.lineWidth = 1.8;
+        for (let k = 0; k < 4; k++) {
+          const a0 = (k * Math.PI * 2) / 4;
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 1.38, a0, a0 + 0.55);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+      // 底部反重力推进脉冲光
+      const thrust = 0.72 + Math.sin(t * 22) * 0.28;
+      ctx.fillStyle = '#67e8f9';
+      ctx.globalAlpha = 0.65 * thrust;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.16, a0, a0 + 0.85);
-      ctx.stroke();
+      ctx.ellipse(0, r * 0.92, r * 0.32 * thrust, r * 0.14 * thrust, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (e.kind === 'boss') {
+      // 终焉双刃机皇：帝皇星芒脉冲光弧 + 蓄力双剑尖红金耀斑
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.rotate(t * (1.25 + phaseLv * 0.35));
+      ctx.strokeStyle = phaseLv >= 3 ? 'rgba(253, 224, 71, 0.82)' : 'rgba(251, 113, 133, 0.72)';
+      ctx.lineWidth = 2.4;
+      for (let k = 0; k < 4; k++) {
+        const a0 = (k * Math.PI * 2) / 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.24, a0, a0 + 0.62);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   ctx.restore();

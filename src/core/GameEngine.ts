@@ -4034,8 +4034,32 @@ export class GameEngine {
               life: 1.8,
               maxLife: 1.8,
             });
+          } else if (e.kind === 'boss') {
+            // 终焉双刃机皇 P2：双刃绯金交叉光束 + 帝皇冲击波
+            this.spawnRotatingLaser(e, 2, 410, 0.9, 3.3, 0.8, Math.round(e.damage * 0.88), '#f43f5e');
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 260,
+              color: '#f43f5e',
+              accentColor: '#fde047',
+              kind: 'flame_vortex',
+              life: 0.54,
+              maxLife: 0.54,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 帝皇裁决 · 双刃星陨解禁!',
+              color: '#fb7185',
+              crit: true,
+              life: 1.8,
+              maxLife: 1.8,
+            });
           } else {
-            // boss_samurai / boss
+            // boss_samurai P2：翠竹双旋剑气 + 三连居合与八方竹阵
             this.spawnRotatingLaser(e, 2, 390, 0.88, 3.2, 0.78, Math.round(e.damage * 0.85), '#34d399');
             this.pushShockwave({
               x: e.x,
@@ -4052,7 +4076,7 @@ export class GameEngine {
               x: e.x,
               y: e.y - e.radius - 22,
               vy: -30,
-              text: '★ P2 影刃疾风 · 三连居合解禁!',
+              text: '★ P2 影刃疾风 · 三连居合与八方竹阵解禁!',
               color: '#34d399',
               crit: true,
               life: 1.8,
@@ -4128,6 +4152,29 @@ export class GameEngine {
               y: e.y - e.radius - 24,
               vy: -32,
               text: '★ P3 九尾焚天 · 三旋烈焰狂暴!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss') {
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 280,
+              color: '#f43f5e',
+              accentColor: '#fde047',
+              kind: 'flame_vortex',
+              life: 0.56,
+              maxLife: 0.56,
+              rotation: 0,
+            });
+            this.spawnRotatingLaser(e, 3, 430, 0.94, 3.8, 0.82, Math.round(e.damage * 0.9), '#f43f5e');
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 终焉剑域 · 皇权三旋绝斩!',
               color: '#fde047',
               crit: true,
               life: 2.0,
@@ -4434,24 +4481,69 @@ export class GameEngine {
           const pCd = e.bossPhase === 3 ? 0.56 : e.bossPhase === 2 ? 0.72 : 0.92;
           e.aiTimer -= dt / pCd;
           if (e.kind === 'boss_samurai') {
-            // 竹林鬼武者（重塑三阶段）：P1 二连居合 + 9向剑气 / P2 三连居合留十字爆裂阵 + 旋风剑气光束 / P3 四连居合 + 14向螺旋剑阵
+            // CH.01 竹林影武者（纯正赛博居合剑豪）：
+            // Skill A 居合连斩（宽走廊预警 + P2/P3 落点留竹阵爆裂印 & 侧向十字剑气）
+            // Skill B 拔刀领域·八方竹阵（对称翠竹爆裂环 + 环状月牙剑波，留出清晰安全缝）
+            // Skill C 翠竹扇形/螺旋剑气 + P2/P3 旋风剑气光刃
             if (e.aiState === 'chase' && e.aiTimer <= 0) {
               const roll = this.rng();
-              if (roll < 0.48) {
+              if (roll < 0.42) {
                 e.aiState = 'charge';
-                e.aiTimer = 0.5;
+                e.aiTimer = 0.54;
                 e.aimAngle = Math.atan2(dy, dx);
                 e.bossDashChainLeft = e.bossPhase === 3 ? 4 : e.bossPhase === 2 ? 3 : 2;
+              } else if ((e.bossPhase ?? 1) >= 2 && roll < 0.64) {
+                // 拔刀领域·八方竹阵：以玩家为圆心在 136px 外圈布置 4/6 枚对称翠竹斩印（留出中心与斜角安全走位窗）
+                const nodes = e.bossPhase === 3 ? 6 : 4;
+                const rotOff = this.elapsedSec * 0.6;
+                for (let k = 0; k < nodes; k++) {
+                  const a = (k / nodes) * Math.PI * 2 + rotOff;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * 136,
+                    this.playerY + Math.sin(a) * 136,
+                    68,
+                    0.88,
+                    Math.round(e.damage * 0.88),
+                    '#34d399',
+                  );
+                }
+                const ringCount = e.bossPhase === 3 ? 12 : 8;
+                for (let k = 0; k < ringCount; k++) {
+                  const a = (k / ringCount) * Math.PI * 2 + rotOff;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 285,
+                    vy: Math.sin(a) * 285,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 7.8,
+                    color: k % 2 === 0 ? '#34d399' : '#fde047',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.7,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'wave',
+                  });
+                }
+                this.emitRing(e.x, e.y, '#34d399', 135);
+                e.aiTimer = 2.4;
               } else if (
                 (e.bossPhase ?? 1) >= 2 &&
-                roll < 0.74 &&
+                roll < 0.8 &&
                 !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)
               ) {
                 const arms = e.bossPhase === 3 ? 3 : 2;
-                this.spawnRotatingLaser(e, arms, 410, 0.92, 3.2, 0.78, Math.round(e.damage * 0.88), '#34d399');
-                e.aiTimer = 3.5;
+                this.spawnRotatingLaser(e, arms, 400, 0.9, 3.1, 0.8, Math.round(e.damage * 0.86), '#34d399');
+                e.aiTimer = 3.4;
               } else {
-                e.aiTimer = 2.25;
+                e.aiTimer = 2.15;
                 const baseA = Math.atan2(dy, dx);
                 if (e.bossPhase === 3) {
                   for (let k = 0; k < 14; k++) {
@@ -4469,7 +4561,7 @@ export class GameEngine {
                       angle: a,
                       damage: Math.round(e.damage * 0.8),
                       radius: 8,
-                      color: '#34d399',
+                      color: k % 2 === 0 ? '#34d399' : '#6ee7b7',
                       pierceLeft: 1,
                       hitIds: new Set(),
                       lifeSec: 2.9,
@@ -4479,9 +4571,9 @@ export class GameEngine {
                     });
                   }
                 } else {
-                  const fanHalf = e.bossPhase === 2 ? 5 : 4;
+                  const fanHalf = e.bossPhase === 2 ? 4 : 3;
                   for (let k = -fanHalf; k <= fanHalf; k++) {
-                    const a = baseA + k * 0.19;
+                    const a = baseA + k * 0.21;
                     this.pushProjectile({
                       id: this.nextId++,
                       fromEnemy: true,
@@ -4513,20 +4605,46 @@ export class GameEngine {
               if (e.aiTimer <= 0) {
                 e.aiState = 'action';
                 e.aiTimer = 0.34;
+                e.attackSwing = 1.0;
               }
             } else if (e.aiState === 'action') {
               e.vx = Math.cos(e.aimAngle) * e.speed * 4.5;
               e.vy = Math.sin(e.aimAngle) * e.speed * 4.5;
               if (e.aiTimer <= 0) {
-                // P2/P3 每次居合斩停顿在落点留下一道延迟爆裂剑气阵！
+                // 每次居合停顿：横向迸发 2 道翠竹交叉剑气 + P2/P3 落点留延迟竹阵爆裂印！
+                this.emitRing(e.x, e.y, '#34d399', 82);
+                for (const side of [-1, 1]) {
+                  const pa = e.aimAngle + side * (Math.PI * 0.5);
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(pa) * 275,
+                    vy: Math.sin(pa) * 275,
+                    angle: pa,
+                    damage: Math.round(e.damage * 0.72),
+                    radius: 7.5,
+                    color: '#6ee7b7',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.2,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'wave',
+                  });
+                }
                 if ((e.bossPhase ?? 1) >= 2) {
-                  this.spawnHazard(e.x, e.y, 76, 0.82, Math.round(e.damage * 0.9), '#34d399');
+                  this.spawnHazard(e.x, e.y, 74, 0.82, Math.round(e.damage * 0.88), '#34d399');
                 }
                 const left = (e.bossDashChainLeft ?? 1) - 1;
                 if (left > 0) {
                   e.bossDashChainLeft = left;
                   e.aiState = 'charge';
-                  e.aiTimer = 0.34;
+                  e.aiTimer = 0.36;
                   e.aimAngle = Math.atan2(dy, dx);
                 } else {
                   e.aiState = 'chase';
@@ -4535,37 +4653,85 @@ export class GameEngine {
               }
             }
           } else if (e.kind === 'boss_fox') {
-            // 九尾炎魔狐（重塑三阶段）：P1 四火柱+14向狐火 / P2 双旋业火激光+六环陨火阵 / P3 三旋业火激光+18向双螺旋狐火
+            // CH.02 九尾炎灵狐（霓虹神殿灵狐神官）：
+            // Skill A 灵狐瞬步·业火织径（P2/P3 瞬移掠过神殿，沿途布下 3 枚连环炎印，距玩家 >=210px 绝不贴脸阴人！）
+            // Skill B 神殿炎印·鸟居落火（对称 4/5/6 炎柱环，清晰留缝）
+            // Skill C 九尾扇舞·双速螺旋狐火（9/14/18 枚快金慢绯错速狐火弹幕）+ 神殿业火炎柱
             if (e.aiTimer <= 0) {
-              e.aiTimer = 2.3;
+              e.aiTimer = 2.25;
               const roll = this.rng();
-              if (
+              if ((e.bossPhase ?? 1) >= 2 && roll < 0.28) {
+                // 灵狐瞬步·业火织径：优雅闪现至安全侧翼并沿途点亮 3 朵连环狐火炎印！
+                const oldX = e.x;
+                const oldY = e.y;
+                const blinkAng = Math.atan2(dy, dx) + (this.rng() < 0.5 ? 1.15 : -1.15);
+                const blinkDist = 250 + this.rng() * 70;
+                const destX = Math.max(110, Math.min(ARENA_W - 110, this.playerX + Math.cos(blinkAng) * blinkDist));
+                const destY = Math.max(110, Math.min(ARENA_H - 110, this.playerY + Math.sin(blinkAng) * blinkDist));
+                this.pushShockwave({
+                  x: oldX,
+                  y: oldY,
+                  maxRadius: 110,
+                  color: '#fb923c',
+                  accentColor: '#fde047',
+                  kind: 'flame_vortex',
+                  life: 0.42,
+                  maxLife: 0.42,
+                  rotation: 0,
+                });
+                for (let step = 1; step <= 3; step++) {
+                  const u = step / 4;
+                  this.spawnHazard(
+                    oldX + (destX - oldX) * u,
+                    oldY + (destY - oldY) * u,
+                    66,
+                    0.78 + step * 0.14,
+                    Math.round(e.damage * 0.88),
+                    '#fb923c',
+                  );
+                }
+                e.x = destX;
+                e.y = destY;
+                this.pushShockwave({
+                  x: destX,
+                  y: destY,
+                  maxRadius: 120,
+                  color: '#f43f5e',
+                  accentColor: '#fde047',
+                  kind: 'flame_vortex',
+                  life: 0.44,
+                  maxLife: 0.44,
+                  rotation: 0.6,
+                });
+                e.aiTimer = 2.0;
+              } else if (
                 (e.bossPhase ?? 1) >= 2 &&
-                roll < 0.36 &&
+                roll < 0.52 &&
                 !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)
               ) {
                 const arms = e.bossPhase === 3 ? 3 : 2;
-                this.spawnRotatingLaser(e, arms, 445, 0.88, 3.6, 0.78, Math.round(e.damage * 0.88), '#fb923c');
-                e.aiTimer = 3.7;
-              } else if (roll < 0.72) {
+                this.spawnRotatingLaser(e, arms, 445, 0.86, 3.5, 0.8, Math.round(e.damage * 0.88), '#fb923c');
+                e.aiTimer = 3.6;
+              } else if (roll < 0.78) {
                 const count = e.bossPhase === 3 ? 6 : e.bossPhase === 2 ? 5 : 4;
                 for (let k = 0; k < count; k++) {
                   const ang = (k / count) * Math.PI * 2 + this.elapsedSec * 0.7;
-                  const off = k === 0 ? 0 : 108;
+                  const off = k === 0 ? 0 : 114;
                   this.spawnHazard(
                     this.playerX + Math.cos(ang) * off,
                     this.playerY + Math.sin(ang) * off,
-                    74,
+                    72,
                     0.92,
-                    Math.round(e.damage * 0.94),
+                    Math.round(e.damage * 0.92),
                     '#fb923c',
                   );
                 }
               } else {
-                const bullets = e.bossPhase === 3 ? 18 : e.bossPhase === 2 ? 16 : 14;
+                // 九尾扇舞：双速错层狐火弹幕（奇数枚炽金高速 + 偶数枚绯红慢速，形成优雅可穿梭弹幕花瓣）
+                const bullets = e.bossPhase === 3 ? 18 : e.bossPhase === 2 ? 14 : 9;
                 for (let k = 0; k < bullets; k++) {
                   const a = (k / bullets) * Math.PI * 2 + this.elapsedSec * 1.5;
-                  const spd = e.bossPhase === 3 && k % 2 === 0 ? 290 : 245;
+                  const spd = k % 2 === 0 ? 280 : 215;
                   this.pushProjectile({
                     id: this.nextId++,
                     fromEnemy: true,
@@ -4579,7 +4745,7 @@ export class GameEngine {
                     angle: a,
                     damage: Math.round(e.damage * 0.78),
                     radius: 7.8,
-                    color: k % 2 === 0 ? '#fb923c' : '#fde047',
+                    color: k % 2 === 0 ? '#fde047' : '#f43f5e',
                     pierceLeft: 1,
                     hitIds: new Set(),
                     lifeSec: 3.2,
@@ -4587,33 +4753,67 @@ export class GameEngine {
                     critChance: 0,
                   });
                 }
-                this.emitRing(e.x, e.y, '#fbbf24', 120);
+                this.emitRing(e.x, e.y, '#fbbf24', 125);
               }
             }
           } else if (e.kind === 'boss_catgod') {
-            // 零号机械猫神（重塑三阶段）：P1 双旋激光+4轨道空袭+16向电浆 / P2 护盾塔(75%减伤)+6空袭地毯轰炸 / P3 四向旋转激光网+22向全屏核爆弹幕
+            // CH.03 零号机械猫神（赛博虚空天基主宰）：
+            // Skill A 天基矩阵·2/4向旋转激光网
+            // Skill B 双浮游重炮·左右分体炮拳交错齐射 + 紫晶环状矩阵弹
+            // Skill C 轨道矩阵棋盘/星阵空袭
             if (e.aiTimer <= 0) {
               e.aiTimer = 2.15;
               const roll = this.rng();
-              if (roll < 0.36 && !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)) {
+              if (roll < 0.34 && !this.rotatingLasers.some((l) => l.sourceEnemyId === e.id)) {
                 const arms = e.bossPhase === 3 ? 4 : 2;
                 this.spawnRotatingLaser(e, arms, 480, 0.8, 3.8, 0.82, Math.round(e.damage * 0.92), '#c084fc');
                 e.aiTimer = 3.7;
-              } else if (roll < 0.7) {
+              } else if (roll < 0.66) {
                 const count = e.bossPhase === 3 ? 6 : e.bossPhase === 2 ? 5 : 4;
                 for (let k = 0; k < count; k++) {
-                  const ang = (k / count) * Math.PI * 2 + this.elapsedSec;
+                  const ang = (k / count) * Math.PI * 2 + this.elapsedSec * 0.5;
                   this.spawnHazard(
-                    this.playerX + Math.cos(ang) * (k === 0 ? 0 : 122),
-                    this.playerY + Math.sin(ang) * (k === 0 ? 0 : 122),
-                    78,
+                    this.playerX + Math.cos(ang) * (k === 0 ? 0 : 126),
+                    this.playerY + Math.sin(ang) * (k === 0 ? 0 : 126),
+                    76,
                     0.9,
-                    Math.round(e.damage * 0.96),
+                    Math.round(e.damage * 0.94),
                     '#c084fc',
                   );
                 }
               } else {
-                const bullets = e.bossPhase === 3 ? 22 : e.bossPhase === 2 ? 18 : 16;
+                // 双浮游炮拳左右分体交错轨道炮 + 中心虚空矩阵环弹！
+                const halfSpread = e.bossPhase === 3 ? 2 : 1;
+                for (const side of [-1, 1]) {
+                  const gx = e.x + side * 44;
+                  const gy = e.y + 6;
+                  const aimG = Math.atan2(this.playerY - gy, this.playerX - gx);
+                  for (let j = -halfSpread; j <= halfSpread; j++) {
+                    const a = aimG + j * 0.16;
+                    this.pushProjectile({
+                      id: this.nextId++,
+                      fromEnemy: true,
+                      isBossCore: true,
+                      x: gx,
+                      y: gy,
+                      prevX: gx,
+                      prevY: gy,
+                      vx: Math.cos(a) * 320,
+                      vy: Math.sin(a) * 320,
+                      angle: a,
+                      damage: Math.round(e.damage * 0.78),
+                      radius: 7.4,
+                      color: '#38bdf8',
+                      pierceLeft: 1,
+                      hitIds: new Set(),
+                      lifeSec: 3.1,
+                      knockback: 0,
+                      critChance: 0,
+                      shape: 'beam',
+                    });
+                  }
+                }
+                const bullets = e.bossPhase === 3 ? 16 : e.bossPhase === 2 ? 12 : 10;
                 for (let k = 0; k < bullets; k++) {
                   const a = (k / bullets) * Math.PI * 2 + this.elapsedSec;
                   this.pushProjectile({
@@ -4624,49 +4824,130 @@ export class GameEngine {
                     y: e.y,
                     prevX: e.x,
                     prevY: e.y,
-                    vx: Math.cos(a) * 285,
-                    vy: Math.sin(a) * 285,
+                    vx: Math.cos(a) * 260,
+                    vy: Math.sin(a) * 260,
                     angle: a,
-                    damage: Math.round(e.damage * 0.8),
-                    radius: 7.8,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 7.5,
                     color: '#c084fc',
                     pierceLeft: 1,
                     hitIds: new Set(),
-                    lifeSec: 3.3,
+                    lifeSec: 3.2,
                     knockback: 0,
                     critChance: 0,
                     shape: 'beam',
                   });
                 }
-                this.emitRing(e.x, e.y, '#c084fc', 130);
+                this.emitRing(e.x, e.y, '#38bdf8', 135);
               }
             }
-          } else if (e.aiTimer <= 0) {
-            e.aiTimer = 2.8;
-            for (let k = 0; k < 12; k++) {
-              const a = (k / 12) * Math.PI * 2 + this.elapsedSec;
-              this.pushProjectile({
-                id: this.nextId++,
-                fromEnemy: true,
-                isBossCore: true,
-                x: e.x,
-                y: e.y,
-                prevX: e.x,
-                prevY: e.y,
-                vx: Math.cos(a) * 245,
-                vy: Math.sin(a) * 245,
-                angle: a,
-                damage: Math.round(e.damage * 0.74),
-                radius: 7.5,
-                color: '#fb7185',
-                pierceLeft: 1,
-                hitIds: new Set(),
-                lifeSec: 3.0,
-                knockback: 0,
-                critChance: 0,
-              });
+          } else {
+            // 终焉试炼 · 终焉双刃机皇（彻底告别单技能！三技能皇权双刃战技）：
+            // Skill A 双刃剪式冲斩（红金冲锋走廊 + 落点 X 形四向帝皇剑波）
+            // Skill B 终焉裁决·星陨十字（X 形 4/5 枚绯金裁决阵，留出清晰十字逃生道）
+            // Skill C 帝皇星刃·双速绯金剑雨圆环（12/16/20 枚交替金绯月牙剑波）
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const roll = this.rng();
+              if (roll < 0.36) {
+                e.aiState = 'charge';
+                e.aiTimer = 0.56;
+                e.aimAngle = Math.atan2(dy, dx);
+                e.bossDashChainLeft = e.bossPhase === 3 ? 3 : e.bossPhase === 2 ? 2 : 1;
+              } else if (roll < 0.66) {
+                const arms = e.bossPhase === 3 ? 5 : 4;
+                for (let k = 0; k < arms; k++) {
+                  const a = Math.PI * 0.25 + (k / 4) * Math.PI * 2;
+                  const distOff = k === 4 ? 0 : 118;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * distOff,
+                    this.playerY + Math.sin(a) * distOff,
+                    72,
+                    0.9,
+                    Math.round(e.damage * 0.92),
+                    '#f43f5e',
+                  );
+                }
+                e.aiTimer = 2.35;
+              } else {
+                e.aiTimer = 2.35;
+                const bullets = e.bossPhase === 3 ? 20 : e.bossPhase === 2 ? 16 : 12;
+                for (let k = 0; k < bullets; k++) {
+                  const a = (k / bullets) * Math.PI * 2 + this.elapsedSec * 1.2;
+                  const spd = k % 2 === 0 ? 285 : 225;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * spd,
+                    vy: Math.sin(a) * spd,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 7.8,
+                    color: k % 2 === 0 ? '#fb7185' : '#fbbf24',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 3.0,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'wave',
+                  });
+                }
+                this.emitRing(e.x, e.y, '#f43f5e', 120);
+              }
+            } else if (e.aiState === 'charge') {
+              moveSpeed = 8;
+              e.aimAngle = Math.atan2(dy, dx);
+              if (e.aiTimer <= 0) {
+                e.aiState = 'action';
+                e.aiTimer = 0.34;
+                e.attackSwing = 1.0;
+              }
+            } else if (e.aiState === 'action') {
+              e.vx = Math.cos(e.aimAngle) * e.speed * 4.2;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 4.2;
+              if (e.aiTimer <= 0) {
+                // 双刃剪式冲斩收尾：四向 X 交叉绯金帝皇剑波！
+                for (let k = 0; k < 4; k++) {
+                  const a = e.aimAngle + Math.PI * 0.25 + (k * Math.PI) / 2;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 290,
+                    vy: Math.sin(a) * 290,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.78),
+                    radius: 8,
+                    color: k % 2 === 0 ? '#f43f5e' : '#fde047',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.5,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'wave',
+                  });
+                }
+                this.emitRing(e.x, e.y, '#fbbf24', 96);
+                const left = (e.bossDashChainLeft ?? 1) - 1;
+                if (left > 0) {
+                  e.bossDashChainLeft = left;
+                  e.aiState = 'charge';
+                  e.aiTimer = 0.38;
+                  e.aimAngle = Math.atan2(dy, dx);
+                } else {
+                  e.aiState = 'chase';
+                  e.aiTimer = 2.2;
+                }
+              }
             }
-            this.emitRing(e.x, e.y, '#f43f5e', 100);
           }
         }
       }
