@@ -807,6 +807,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     eng.rotatingLasers.length = 0;
     eng.hazards.length = 0;
     eng.ultZones.length = 0;
+    eng.bossDeathEffects.length = 0;
     for (const w of eng.weapons) {
       w.arcActive = false;
       w.arcChainPoints = undefined;
@@ -1497,6 +1498,46 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     gBoss.className = 'dev-lab-grid-2';
     for (const bDef of bosses) gBoss.appendChild(buildEnemyCard(bDef));
     secBoss.appendChild(gBoss);
+
+    // 首领专属入场降临 & 超新星击败一键演示控制条
+    const gBossFx = document.createElement('div');
+    gBossFx.className = 'dev-lab-grid-2';
+    gBossFx.style.marginTop = '6px';
+    const bIntro = document.createElement('button');
+    bIntro.type = 'button';
+    bIntro.className = 'dev-lab-btn accent';
+    bIntro.textContent = '🎬 重播入场';
+    bIntro.onclick = () => {
+      if (!labEngine) return;
+      let boss = labEngine.enemies.find((e) => e.isBoss);
+      if (!boss) {
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_fox';
+        clearWorldEntities(labEngine);
+        spawnSelectedEnemy();
+        boss = labEngine.enemies.find((e) => e.isBoss);
+      } else {
+        labEngine.replayBossIntro(boss);
+      }
+    };
+    const bDefeat = document.createElement('button');
+    bDefeat.type = 'button';
+    bDefeat.className = 'dev-lab-btn danger';
+    bDefeat.textContent = '💥 演示击败';
+    bDefeat.onclick = () => {
+      if (!labEngine) return;
+      let boss = labEngine.enemies.find((e) => e.isBoss);
+      if (!boss) {
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_catgod';
+        clearWorldEntities(labEngine);
+        spawnSelectedEnemy();
+        boss = labEngine.enemies.find((e) => e.isBoss);
+      }
+      if (boss) {
+        labEngine.triggerBossDeathDemo(boss);
+      }
+    };
+    gBossFx.append(bIntro, bDefeat);
+    secBoss.appendChild(gBossFx);
     panelEl.appendChild(secBoss);
 
     const secMob = document.createElement('div');

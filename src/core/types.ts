@@ -394,6 +394,30 @@ export interface EnemyEntity {
   lastHitAngle?: number;
   lastHitElement?: ElementType;
   lastHitCrit?: boolean;
+  /** 首领戏剧化出场动画倒计时（降临高度缓动 + 地面召唤法阵） */
+  bossIntroTimer?: number;
+  bossIntroMax?: number;
+  /** 首领 3 阶段自然挥砍/甩尾/炮击/施法动作状态机（彻底告别僵硬瞬切与纯平移！） */
+  bossAnim?: 'idle' | 'windup' | 'slash' | 'tail_whip' | 'cast' | 'cannon' | 'recover';
+  bossAnimTimer?: number;
+  bossAnimMax?: number;
+  bossAnimAngle?: number;
+  bossSlashDir?: 1 | -1;
+  bossSkillIdx?: number;
+}
+
+export interface BossDeathEffect {
+  id: number;
+  kind: EnemyKind;
+  x: number;
+  y: number;
+  radius: number;
+  facingX: 1 | -1;
+  color: string;
+  accentColor: string;
+  life: number;
+  maxLife: number;
+  burstStage: number;
 }
 
 export interface RotatingLaserEntity {

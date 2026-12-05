@@ -1391,6 +1391,7 @@ export class RigRenderer {
       this.drawShockwaves(ctx, engine);
       this.drawBossShieldTethers(ctx, engine);
       this.drawSlashBursts(ctx, engine);
+      this.drawBossDeathEffects(ctx, engine);
       this.drawBeams(ctx, engine);
       this.drawContinuousWeaponLasers(ctx, engine);
       this.drawContinuousArcStreams(ctx, engine);
@@ -2753,8 +2754,11 @@ export class RigRenderer {
     ctx.save();
     ctx.translate(e.x, e.y);
 
-    // 蓄力攻击预警（妖狼/激光塔：红线瞄准；竹林影武者/终焉双刃机皇：Furi 级宽幅居合冲斩走廊！）
-    if ((e.kind === 'boss_samurai' || e.kind === 'boss') && e.aiState === 'charge') {
+    // 蓄力攻击预警：
+    // - 居合/机皇冲斩（bossDashChainLeft > 0）：Furi 级宽幅冲斩走廊
+    // - 满月大劈斩 / 九尾烈焰横扫 / 皇权十字斩（bossDashChainLeft === 0 或 boss_fox）：清晰扇形斩击预警区（可绕后闪避！）
+    // - 零号机械猫神炽翼天基齐射：六翼青金全息轨道锁定激光线
+    if ((e.kind === 'boss_samurai' || e.kind === 'boss') && e.aiState === 'charge' && (e.bossDashChainLeft ?? 0) > 0) {
       const laneLen = 290;
       const halfW = r * 0.78;
       const col = e.kind === 'boss_samurai' ? '#34d399' : '#f43f5e';
@@ -2772,7 +2776,7 @@ export class RigRenderer {
       ctx.moveTo(0, halfW);
       ctx.lineTo(laneLen, halfW);
       ctx.stroke();
-      // 走廊内部 3 道流动前冲箭头，明确提示冲斩方向
+      // 走廊内部流动前冲箭头，明确提示冲斩方向
       ctx.strokeStyle = '#fef08a';
       ctx.lineWidth = 2.2;
       ctx.globalAlpha = 0.82;
@@ -2786,6 +2790,77 @@ export class RigRenderer {
         ctx.lineTo(ax - 12, halfW * 0.45);
         ctx.stroke();
       }
+      ctx.restore();
+    } else if (
+      (e.kind === 'boss_samurai' || e.kind === 'boss' || e.kind === 'boss_fox') &&
+      e.aiState === 'charge'
+    ) {
+      // 满月大劈斩 / 九尾烈焰横扫 / 皇权十字大劈斩：清晰扇形蓄力预警区（外框 + 随蓄力进度向外膨胀的充能波！）
+      const arcR = e.kind === 'boss_fox' ? 168 : 162;
+      const halfSpan = 1.22;
+      const chargeProg = e.bossAnimMax
+        ? Math.max(0, Math.min(1, 1 - (e.bossAnimTimer ?? 0) / Math.max(0.08, e.bossAnimMax)))
+        : 0.5;
+      const strokeCol =
+        e.kind === 'boss_samurai' ? '#34d399' : e.kind === 'boss_fox' ? '#fb923c' : '#f43f5e';
+      const fillRgba =
+        e.kind === 'boss_samurai'
+          ? 'rgba(52, 211, 153, 0.14)'
+          : e.kind === 'boss_fox'
+            ? 'rgba(251, 146, 60, 0.16)'
+            : 'rgba(244, 63, 94, 0.16)';
+      ctx.save();
+      ctx.rotate(e.aimAngle);
+      ctx.fillStyle = fillRgba;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, arcR, -halfSpan, halfSpan);
+      ctx.closePath();
+      ctx.fill();
+
+      // 随蓄力进度外扩的内充能扇面，到达边缘瞬间挥斩！
+      ctx.fillStyle = strokeCol;
+      ctx.globalAlpha = 0.24 + chargeProg * 0.22;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, Math.max(18, arcR * chargeProg), -halfSpan, halfSpan);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = strokeCol;
+      ctx.lineWidth = 2.6;
+      ctx.globalAlpha = 0.92;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, arcR, -halfSpan, halfSpan);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    } else if (e.kind === 'boss_catgod' && e.aiState === 'charge') {
+      // 零号机械猫神炽翼天基齐射：六翼同步青金全息瞄准轨道线！
+      const wingOffsets: Array<[number, number]> = [
+        [-38, -28],
+        [-56, -10],
+        [-68, 10],
+        [38, -28],
+        [56, -10],
+        [68, 10],
+      ];
+      const chargeProg = e.bossAnimMax
+        ? Math.max(0, Math.min(1, 1 - (e.bossAnimTimer ?? 0) / Math.max(0.08, e.bossAnimMax)))
+        : 0.5;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      wingOffsets.forEach(([ox, oy], idx) => {
+        const a = e.aimAngle + ((idx % 3) - 1) * 0.08;
+        ctx.strokeStyle = idx % 2 === 0 ? '#38bdf8' : '#fde047';
+        ctx.lineWidth = 1.6 + chargeProg * 1.4;
+        ctx.globalAlpha = 0.4 + chargeProg * 0.5;
+        ctx.beginPath();
+        ctx.moveTo(ox, oy);
+        ctx.lineTo(ox + Math.cos(a) * 260, oy + Math.sin(a) * 260);
+        ctx.stroke();
+      });
       ctx.restore();
     } else if ((e.kind === 'wolf' || e.kind === 'turret') && e.aiState === 'charge') {
       ctx.save();
@@ -3150,12 +3225,14 @@ export class RigRenderer {
       }
     }
 
-    // 血条（受伤、精英或 Boss 始终显示）
+    // 血条（受伤、精英或 Boss 始终显示；九尾与机械猫神高大冠翼上移净空绝不遮挡剪影！）
     const pct = Math.max(0, e.hp / e.maxHp);
     if (e.isBoss || e.isElite || pct < 1) {
-      const bw = e.isBoss ? 104 : e.isElite ? 62 : Math.max(26, r * 1.9);
+      const bw = e.isBoss ? 108 : e.isElite ? 62 : Math.max(26, r * 1.9);
       const bh = e.isBoss ? 7 : e.isElite ? 5 : 3.5;
-      const by = -r - (e.isBoss ? 42 : e.isElite ? 16 : 12);
+      const bossHpOffset =
+        e.kind === 'boss_fox' ? 98 : e.kind === 'boss_catgod' ? 90 : 58;
+      const by = -r - (e.isBoss ? bossHpOffset : e.isElite ? 16 : 12);
       ctx.fillStyle = 'rgba(9, 13, 26, 0.88)';
       ctx.fillRect(-bw / 2 - 1, by - 1, bw + 2, bh + 2);
       ctx.fillStyle = e.isBoss
@@ -3185,7 +3262,9 @@ export class RigRenderer {
     if (e.shockTimer && e.shockTimer > 0) badges.push({ kind: 'thunder', color: '#fde047' });
     if (e.shatterTimer && e.shatterTimer > 0) badges.push({ kind: 'shatter', color: '#c084fc' });
     if (badges.length > 0) {
-      const py = -r - (e.isBoss ? 52 : 20);
+      const bossBadgeOffset =
+        e.kind === 'boss_fox' ? 108 : e.kind === 'boss_catgod' ? 100 : 68;
+      const py = -r - (e.isBoss ? bossBadgeOffset : 20);
       const spacing = isClassicVfx ? 7 : 9;
       const startX = -((badges.length - 1) * spacing) / 2;
       for (let idx = 0; idx < badges.length; idx++) {
@@ -3338,10 +3417,10 @@ export class RigRenderer {
       splitter: { scale: 1.08, offsetY: 2 },
       assassin: { scale: 1.12, offsetY: 4 },
       frost_archer: { scale: 1.08, offsetY: 4 },
-      boss: { scale: 0.52, offsetY: 5 },
-      boss_samurai: { scale: 0.52, offsetY: 5 },
-      boss_fox: { scale: 0.48, offsetY: 6 },
-      boss_catgod: { scale: 0.44, offsetY: 6 },
+      boss: { scale: 0.5, offsetY: 6 },
+      boss_samurai: { scale: 0.5, offsetY: 6 },
+      boss_fox: { scale: 0.35, offsetY: 16 },
+      boss_catgod: { scale: 0.33, offsetY: 10 },
     };
     const fit = fitTable[kind] ?? { scale: 1, offsetY: 4 };
     const unitScale = Math.min(width / 76, height / 58) * (detailStage ? 0.96 : 0.92);
@@ -5215,6 +5294,166 @@ export class RigRenderer {
         ctx.closePath();
         ctx.fill();
       }
+      ctx.restore();
+    }
+  }
+
+  /**
+   * 史诗级首领击败多段核心崩解 & 超新星演出（零 shadowBlur、零卡顿）：
+   * - 0.00s ~ 0.96s：首领骨骼剧烈震颤 + 白炽过载闪烁 + 6 道从胸核裂开的强光裂纹射线 + 失稳收束环
+   * - 0.96s ~ 1.65s：核心超新星大爆发（12 道大教堂旋转光柱射线 + 纯白炽金中心耀斑 + 外扩光环）
+   * - 1.15s ~ 2.15s：14 枚主题色灵晶余烬缓缓升空消散！
+   */
+  private drawBossDeathEffects(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    if (engine.bossDeathEffects.length === 0) return;
+    const t = engine.elapsedSec;
+
+    for (const d of engine.bossDeathEffects) {
+      const elapsed = d.maxLife - d.life;
+      ctx.save();
+      ctx.translate(d.x, d.y);
+
+      // 阶段 1 (0 ~ 0.96s)：震颤溶解中的首领骨骼 + 内部裂隙强光！
+      if (elapsed < 0.96) {
+        const p = elapsed / 0.96;
+        const shakeAmp = 2.5 + p * 8.5;
+        const sx = Math.sin(t * 78 + d.id) * shakeAmp;
+        const sy = Math.cos(t * 92 + d.id) * shakeAmp * 0.7;
+
+        const ghost: EnemyEntity = {
+          id: d.id,
+          kind: d.kind,
+          x: d.x,
+          y: d.y,
+          vx: 0,
+          vy: 0,
+          hp: 1,
+          maxHp: 1,
+          speed: 0,
+          damage: 0,
+          radius: d.radius,
+          goldDrop: 0,
+          facingX: d.facingX,
+          walkPhase: t * 3,
+          flashTimer: 0,
+          hitSquash: 0,
+          knockVx: 0,
+          knockVy: 0,
+          aiState: 'chase',
+          aiTimer: 9,
+          aimAngle: 0,
+          attackSwing: 0,
+          isBoss: true,
+          bossPhase: 3,
+          bossAnim: 'cast',
+          bossAnimTimer: 0.25,
+          bossAnimMax: 0.5,
+        };
+
+        const flashWhite = Math.floor(elapsed * 22) % 2 === 0 || p > 0.72;
+        ctx.save();
+        ctx.translate(sx, sy);
+        const swell = 1 + p * 0.14;
+        ctx.scale(d.facingX * swell, swell);
+        ctx.globalAlpha = Math.max(0.2, 1 - p * 0.25);
+        drawLiveBossRig(ctx, ghost, d.radius, flashWhite ? '#ffffff' : d.color, t);
+        ctx.restore();
+
+        // 从核心裂开的 6 道炽白过载裂纹光柱（随 p 不断拉长增亮！）
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        const rayCount = 6;
+        for (let k = 0; k < rayCount; k++) {
+          const a = (k / rayCount) * Math.PI * 2 + d.id * 0.5 + p * 0.6;
+          const len = (36 + p * 125) * (k % 2 === 0 ? 1.15 : 0.82);
+          const w = 3 + p * 7;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillStyle = k % 2 === 0 ? '#ffffff' : d.accentColor;
+          ctx.globalAlpha = 0.5 + p * 0.5;
+          ctx.beginPath();
+          ctx.moveTo(0, -w * 0.5);
+          ctx.lineTo(len, 0);
+          ctx.lineTo(0, w * 0.5);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+        // 核心蓄爆收束环
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.6 + p * 3;
+        ctx.globalAlpha = 0.75;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(8, (1 - p) * 115), 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 阶段 2 (0.92s ~ 1.72s)：核心超新星大爆发（12 道大教堂光柱 + 中心白金耀斑！）
+      if (elapsed >= 0.92 && elapsed < 1.72) {
+        const sp = (elapsed - 0.92) / 0.8;
+        const fade = Math.pow(Math.max(0, 1 - sp), 1.35);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+
+        // 12 道辐射超新星长锋光柱
+        const rays = 12;
+        for (let k = 0; k < rays; k++) {
+          const a = (k / rays) * Math.PI * 2 + sp * 0.55 + d.id;
+          const len = (115 + sp * 225) * (k % 2 === 0 ? 1.15 : 0.75);
+          const halfW = (k % 2 === 0 ? 16 : 9) * fade;
+          ctx.save();
+          ctx.rotate(a);
+          ctx.fillStyle = k % 3 === 0 ? '#ffffff' : k % 3 === 1 ? d.accentColor : d.color;
+          ctx.globalAlpha = fade * (k % 3 === 0 ? 0.92 : 0.72);
+          ctx.beginPath();
+          ctx.moveTo(0, -halfW);
+          ctx.lineTo(len, 0);
+          ctx.lineTo(0, halfW);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // 中心强光星核耀斑
+        const coreR = (52 + sp * 78) * (1 - sp * 0.35);
+        const coreGrad = ctx.createRadialGradient(0, 0, 4, 0, 0, Math.max(12, coreR));
+        coreGrad.addColorStop(0, `rgba(255, 255, 255, ${fade})`);
+        coreGrad.addColorStop(0.42, d.accentColor);
+        coreGrad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+        ctx.globalAlpha = fade;
+        ctx.fillStyle = coreGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.max(12, coreR), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 阶段 3 (1.05s ~ 2.15s)：14 枚主题灵晶余烬随风上升消散
+      if (elapsed >= 1.05) {
+        const ep = (elapsed - 1.05) / Math.max(0.1, d.maxLife - 1.05);
+        const emberFade = Math.max(0, 1 - ep);
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 14; k++) {
+          const seed = d.id * 3.1 + k * 2.37;
+          const baseX = Math.cos(seed) * (24 + (k % 5) * 26);
+          const driftX = baseX + Math.sin(t * 3.2 + seed) * 14;
+          const riseY = Math.sin(seed * 1.4) * 24 - ep * (72 + (k % 4) * 32);
+          const sz = (4.2 + (k % 3) * 2.4) * (0.4 + emberFade * 0.8);
+          ctx.fillStyle = k % 3 === 0 ? '#ffffff' : k % 2 === 0 ? d.accentColor : d.color;
+          ctx.globalAlpha = emberFade * 0.9;
+          ctx.beginPath();
+          ctx.moveTo(driftX, riseY - sz);
+          ctx.lineTo(driftX + sz * 0.65, riseY);
+          ctx.lineTo(driftX, riseY + sz);
+          ctx.lineTo(driftX - sz * 0.65, riseY);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
       ctx.restore();
     }
   }
