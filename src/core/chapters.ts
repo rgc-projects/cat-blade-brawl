@@ -391,14 +391,15 @@ export function getEndlessScaling(
   }
 
   // W31+：锚定 W30（w=29, b=5）连续衔接，按角色分轨幂函数平滑扩展
-  // V1.31 校准：收窄无星核 Boss 耗时（Boss 2.05->1.88），略增普怪/精英承伤压力（普通 1.86 / 精英 1.95 / 伤害 1.60）
+  // V1.32 校准：W1~30 保持原规则，W31~50 无尽 Boss 血量平滑过渡至 85%（消除后期非星核超长刮痧战），普怪/精英曲线维持压力
   const anchorW = 29;
   const anchorB = 5;
   const anchorHp = (1 + anchorW * 0.08 + anchorB * 0.18) * Math.pow(1.065, anchorW - 14);
   const anchorDmg = (1 + anchorW * 0.04 + anchorB * 0.08) * Math.pow(1.032, anchorW - 14);
   const ratio = (w + 1) / 30;
   const hpExp = role === 'boss' ? 1.85 : role === 'elite' ? 1.94 : 1.85;
-  const hpMult = anchorHp * Math.pow(ratio, hpExp);
+  const bossLateFactor = role === 'boss' ? 1 - 0.15 * Math.min(1, (w - 29) / 20) : 1;
+  const hpMult = anchorHp * Math.pow(ratio, hpExp) * bossLateFactor;
   const dmgMult = anchorDmg * Math.pow(ratio, 1.5);
   return { hpMult, dmgMult, phase: 3, phaseLabel: '深渊冲榜期' };
 }
@@ -449,7 +450,7 @@ export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
     tag: '无尽·高危爆发',
     color: '#f43f5e',
     maxStacks: 3,
-    description: '全武器伤害 +20%，全武器攻速 +10%，但受到伤害 +15%（最多叠加 3 层）',
-    effects: { damagePct: 0.2, attackSpeedPct: 0.1, damageTakenPct: 0.15 },
+    description: '全武器伤害 +20%，全武器攻速 +10%，但受到伤害 +10%（每层加算，最多叠加 3 层）',
+    effects: { damagePct: 0.2, attackSpeedPct: 0.1, damageTakenPct: 0.1 },
   },
 ];

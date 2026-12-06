@@ -1735,18 +1735,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     if (!labEngine || !labRenderer) return { stepMs: 0, renderMs: 0 };
     if (state.tab === 'balance') {
       const t0 = performance.now();
-      const maxSubDt = 1 / 60;
-      let rem = dt;
-      while (rem > 1e-6) {
-        const sub = Math.min(maxSubDt, rem);
-        rem -= sub;
-        balanceLab.beforeStep();
-        if (labEngine.phase === 'combat') {
-          const inp = balanceLab.getInput(getMoveInput());
-          labEngine.step(sub, inp);
-          balanceLab.afterStep(sub);
-        }
-      }
+      // 复用 DevBalanceLab 内部共享 FixedStepAccumulator（仅在启动/重开时 reset，60/90/120Hz 与慢速播放完全确定性推进且绝不卡死在 t=0）
+      balanceLab.stepLive(dt, getMoveInput);
       const t1 = performance.now();
       labRenderer.render(labEngine, Math.min(dt, 0.05));
       const t2 = performance.now();

@@ -151,9 +151,44 @@ export interface ContinuousMilestoneRow {
   hpTakenThisWave: number;
 }
 
+export interface BossFightDetail {
+  wave: number;
+  bossKind: string;
+  bossName: string;
+  bossHp: number;
+  bossDmg: number;
+  ttkSec: number;
+  pylonActiveSec: number;
+  invulnSec: number;
+  phase2Sec: number;
+  phase3Sec: number;
+  playerMaxHp: number;
+  playerArmorPct: number;
+  playerMoveSpeed: number;
+  damageTakenMult: number;
+  pactStacks: number;
+}
+
+export interface MistakeProbeResult {
+  wave: number;
+  preHitHp: number;
+  maxHp: number;
+  armorPct: number;
+  damageTakenMult: number;
+  pactStacks: number;
+  rawDmg: number;
+  actualHitDmg: number;
+  survivedHit: boolean;
+  hpAfterHit: number;
+  hpAfter15Sec: number;
+  recoveredTo80Pct: boolean;
+  clearedWaveAfterMistake: boolean;
+}
+
 export interface ContinuousRunResult {
   strategy: ContinuousStrategyId;
   strategyLabel: string;
+  maxPactStacks: number;
   heroId: HeroId;
   heroName: string;
   chapterId: ChapterId;
@@ -176,12 +211,37 @@ export interface ContinuousRunResult {
   totalBossFights: number;
   finalMaxHp: number;
   finalArmor: number;
+  finalMoveSpeed: number;
+  finalDamageTakenMult: number;
+  finalPactStacks: number;
   finalT4Count: number;
   finalAvgOverclock: number;
   finalItemCount: number;
   finalBlessingCount: number;
   milestones: ContinuousMilestoneRow[];
+  bossFights: BossFightDetail[];
+  mistakeProbes: MistakeProbeResult[];
   elapsedComputeMs: number;
+}
+
+export interface MultiSeedSummary {
+  seeds: number[];
+  runs: ContinuousRunResult[];
+  reachRateW60: number;
+  reachRateW80: number;
+  reachRateW100: number;
+  reachRateW125: number;
+  highestWaveMin: number;
+  highestWaveMedian: number;
+  highestWaveMax: number;
+  bossTtkP50: number | null;
+  bossTtkP90: number | null;
+  bossTtkMax: number | null;
+  slowestBoss: (BossFightDetail & { seed: number }) | null;
+  mistakeProbeCount: number;
+  mistakeSurvivedCount: number;
+  mistakeRecoveredCount: number;
+  deathReasons: string[];
 }
 
 export interface WaveSimResult {
@@ -220,6 +280,44 @@ export interface BuildDiffSummary {
 }
 
 /** Mulberry32 确定性伪随机数流，确保固定种子下两套 Build 同条件可复现对比 */
+/**
+ * 共享固定步长累加器（实机实验室与单测共用同一实现）：
+ * - 仅在启动 / 重开 / 退出事件显式 reset()，绝不在帧循环内按 elapsedSec=0 清零，彻底杜绝 90/120Hz 高刷卡死在 t=0；
+ * - 支持任意刷新率（60/90/120/144Hz）与慢速播放（dt = realDt * timeScale）的确定性复现。
+ */
+export class FixedStepAccumulator {
+  private accum = 0;
+
+  constructor(
+    public readonly fixedDt = 1 / 60,
+    public readonly maxAccumSec = 0.25,
+  ) {}
+
+  public reset(): void {
+    this.accum = 0;
+  }
+
+  public getPendingSec(): number {
+    return this.accum;
+  }
+
+  public advance(frameDt: number, onStep: (fixedDt: number) => boolean | void): number {
+    if (!Number.isFinite(frameDt) || frameDt <= 0) return 0;
+    this.accum = Math.min(this.accum + frameDt, this.maxAccumSec);
+    let steps = 0;
+    while (this.accum >= this.fixedDt - 1e-9) {
+      this.accum -= this.fixedDt;
+      steps += 1;
+      const keepGoing = onStep(this.fixedDt);
+      if (keepGoing === false) {
+        this.accum = 0;
+        break;
+      }
+    }
+    return steps;
+  }
+}
+
 export function createSeededRng(seed: number): () => number {
   let a = (Math.floor(seed) >>> 0) || 1;
   return () => {
@@ -248,68 +346,213 @@ export function cloneBuildConfig(cfg: SimBuildConfig): SimBuildConfig {
   };
 }
 
-/** 校验模拟构筑是否符合正式游戏规则（越界时明确列出违规项，避免把非法配置误当正式平衡结论） */
+const VALID_ITEM_IDS = new Set(ITEMS.map((it) => it.id));
+const BLESSING_BY_ID = new Map(BLESSINGS.map((b) => [b.id, b]));
+const APEX_BLESSING_BY_ID = new Map(ENDLESS_APEX_BLESSINGS.map((r) => [r.id, r]));
+
+function isFiniteNonNegInt(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v) && Number.isInteger(v) && v >= 0;
+}
+
+/** 校验模拟构筑是否符合正式游戏规则（覆盖 ID 合法性、T1~T4 阶数、有限非负整数与所有玩法约束，避免非法输入误导结论或运行时报错） */
 export function validateSimBuild(cfg: SimBuildConfig): BuildValidationResult {
   const violations: string[] = [];
-  if (cfg.weapons.length > 6) {
-    violations.push(`武器槽位超限 (${cfg.weapons.length}/6)`);
+  if (!cfg || typeof cfg !== 'object') {
+    return { isLegal: false, violations: ['构筑对象缺失或格式无效'] };
   }
-  const lowTierOc = cfg.weapons.filter((w) => w.tier < 4 && w.overclock > 0);
-  if (lowTierOc.length > 0) {
-    violations.push(`${lowTierOc.length} 把非 T4 武器带有超限等级（仅 T4 允许超限）`);
+
+  if (typeof cfg.heroId !== 'string' || !(cfg.heroId in HEROES)) {
+    violations.push(`无效英雄 ID（${String(cfg.heroId)}）`);
   }
-  if (!cfg.endless) {
-    const normalOc = cfg.weapons.filter((w) => w.overclock > 0);
-    if (normalOc.length > 0) {
-      violations.push(`普通章节不允许武器超限（检测到 ${normalOc.length} 把）`);
+  const hasValidChapter = typeof cfg.chapterId === 'string' && cfg.chapterId in CHAPTERS;
+  if (!hasValidChapter) {
+    violations.push(`无效章节 ID（${String(cfg.chapterId)}）`);
+  }
+  if (!isFiniteNonNegInt(cfg.waveNumber) || cfg.waveNumber < 1) {
+    violations.push(`波次必须为 ≥1 的有限整数（当前：${String(cfg.waveNumber)}）`);
+  } else if (!cfg.endless && hasValidChapter) {
+    const maxW = CHAPTERS[cfg.chapterId].waves.length;
+    if (cfg.waveNumber > maxW) {
+      violations.push(`普通章节波次越界 (${cfg.waveNumber}/${maxW})`);
     }
-    const normalRelics = ENDLESS_APEX_BLESSINGS.filter((r) => (cfg.blessings[r.id] ?? 0) > 0);
+  }
+  if (!isFiniteNonNegInt(cfg.masteryLevel) || cfg.masteryLevel < 1 || cfg.masteryLevel > 5) {
+    violations.push(`武器熟练度必须为 1~5 的整数（当前：${String(cfg.masteryLevel)}）`);
+  }
+  if (typeof cfg.heldGold !== 'number' || !Number.isFinite(cfg.heldGold) || cfg.heldGold < 0 || !Number.isInteger(cfg.heldGold)) {
+    violations.push(`持有金币必须为非负有限整数（当前：${String(cfg.heldGold)}）`);
+  }
+  if (cfg.seed !== undefined && (typeof cfg.seed !== 'number' || !Number.isFinite(cfg.seed) || !Number.isInteger(cfg.seed))) {
+    violations.push(`随机种子必须为有限整数（当前：${String(cfg.seed)}）`);
+  }
+
+  if (!Array.isArray(cfg.weapons)) {
+    violations.push('武器列表格式无效');
+  } else {
+    if (cfg.weapons.length > 6) {
+      violations.push(`武器槽位超限 (${cfg.weapons.length}/6)`);
+    }
+    let lowTierOc = 0;
+    let normalOc = 0;
+    for (let i = 0; i < cfg.weapons.length; i++) {
+      const w = cfg.weapons[i];
+      if (!w || typeof w !== 'object') {
+        violations.push(`武器槽 #${i + 1} 格式无效`);
+        continue;
+      }
+      if (typeof w.defId !== 'string' || !(w.defId in WEAPONS)) {
+        violations.push(`武器槽 #${i + 1} 存在无效武器 ID（${String(w.defId)}）`);
+      }
+      if (!isFiniteNonNegInt(w.tier) || w.tier < 1 || w.tier > 4) {
+        violations.push(`武器槽 #${i + 1} 阶数越界（需为 T1~T4 整数，当前：${String(w.tier)}）`);
+      }
+      if (!isFiniteNonNegInt(w.overclock)) {
+        violations.push(`武器槽 #${i + 1} 超限等级必须为非负整数（当前：${String(w.overclock)}）`);
+      } else if (w.overclock > 0) {
+        if (isFiniteNonNegInt(w.tier) && w.tier < 4) lowTierOc += 1;
+        if (!cfg.endless) normalOc += 1;
+      }
+    }
+    if (lowTierOc > 0) {
+      violations.push(`${lowTierOc} 把非 T4 武器带有超限等级（仅 T4 允许超限）`);
+    }
+    if (normalOc > 0) {
+      violations.push(`普通章节不允许武器超限（检测到 ${normalOc} 把）`);
+    }
+  }
+
+  if (!cfg.items || typeof cfg.items !== 'object' || Array.isArray(cfg.items)) {
+    violations.push('道具映射格式无效');
+  } else {
+    for (const [id, cnt] of Object.entries(cfg.items)) {
+      if (!VALID_ITEM_IDS.has(id)) {
+        violations.push(`无效道具 ID（${id}）`);
+        continue;
+      }
+      if (!isFiniteNonNegInt(cnt)) {
+        violations.push(`道具「${ITEMS.find((it) => it.id === id)?.name ?? id}」数量必须为非负有限整数（当前：${String(cnt)}）`);
+      }
+    }
+  }
+
+  if (!cfg.blessings || typeof cfg.blessings !== 'object' || Array.isArray(cfg.blessings)) {
+    violations.push('祝福映射格式无效');
+  } else {
+    const normalRelics: string[] = [];
+    for (const [id, cnt] of Object.entries(cfg.blessings)) {
+      const apex = APEX_BLESSING_BY_ID.get(id);
+      const reg = BLESSING_BY_ID.get(id);
+      if (!apex && !reg) {
+        violations.push(`无效祝福 ID（${id}）`);
+        continue;
+      }
+      if (!isFiniteNonNegInt(cnt)) {
+        const label = apex?.name ?? reg?.name ?? id;
+        violations.push(`祝福「${label}」层数必须为非负有限整数（当前：${String(cnt)}）`);
+        continue;
+      }
+      if (cnt === 0) continue;
+      if (apex) {
+        if (!cfg.endless) {
+          normalRelics.push(apex.name);
+        }
+        const cap = apex.maxStacks ?? 99;
+        if (cnt > cap) {
+          violations.push(`圣遗物「${apex.name}」超过叠加上限 (${cnt}/${cap})`);
+        }
+      } else if (reg) {
+        if ((reg.effects.burnOnCrit || reg.effects.healOnGold) && cnt > 1) {
+          violations.push(`唯一祝福「${reg.name}」重复叠加 (${cnt}/1)`);
+        }
+      }
+    }
     if (normalRelics.length > 0) {
-      violations.push(`普通章节带有无尽圣遗物（${normalRelics.map((r) => r.name).join('、')}）`);
+      violations.push(`普通章节带有无尽圣遗物（${normalRelics.join('、')}）`);
     }
   }
-  for (const r of ENDLESS_APEX_BLESSINGS) {
-    const cnt = cfg.blessings[r.id] ?? 0;
-    const cap = r.maxStacks ?? 99;
-    if (cnt > cap) {
-      violations.push(`圣遗物「${r.name}」超过叠加上限 (${cnt}/${cap})`);
-    }
-  }
-  for (const b of BLESSINGS) {
-    const cnt = cfg.blessings[b.id] ?? 0;
-    if ((b.effects.burnOnCrit || b.effects.healOnGold) && cnt > 1) {
-      violations.push(`唯一祝福「${b.name}」重复叠加 (${cnt}/1)`);
-    }
-  }
+
   return { isLegal: violations.length === 0, violations };
 }
 
-/** 一键将模拟构筑修正为 100% 合法的正式构筑（保留用户尽可能多的原意） */
+/** 一键将模拟构筑修正为 100% 合法的正式构筑（清洗无效 ID、截断 T1~T4、剔除负数/小数并强制满足所有正式规则） */
 export function sanitizeSimBuild(cfg: SimBuildConfig): SimBuildConfig {
   const next = cloneBuildConfig(cfg);
-  next.weapons = next.weapons.slice(0, 6).map((w) => ({
-    ...w,
-    overclock: next.endless && w.tier >= 4 ? Math.max(0, Math.floor(w.overclock)) : 0,
-  }));
-  for (const r of ENDLESS_APEX_BLESSINGS) {
-    const cnt = Math.max(0, Math.floor(next.blessings[r.id] ?? 0));
-    if (!next.endless) {
-      delete next.blessings[r.id];
-    } else if (cnt > (r.maxStacks ?? 99)) {
-      next.blessings[r.id] = r.maxStacks ?? cnt;
-    } else if (cnt === 0) {
-      delete next.blessings[r.id];
+  next.heroId = typeof next.heroId === 'string' && next.heroId in HEROES ? next.heroId : 'star_cat';
+  next.chapterId = typeof next.chapterId === 'string' && next.chapterId in CHAPTERS ? next.chapterId : 'bamboo';
+  next.endless = Boolean(next.endless);
+
+  const rawWave = typeof next.waveNumber === 'number' && Number.isFinite(next.waveNumber) ? Math.floor(next.waveNumber) : 1;
+  const maxChapterWave = CHAPTERS[next.chapterId].waves.length;
+  next.waveNumber = next.endless ? Math.max(1, rawWave) : Math.max(1, Math.min(maxChapterWave, rawWave));
+
+  const rawMastery = typeof next.masteryLevel === 'number' && Number.isFinite(next.masteryLevel) ? Math.floor(next.masteryLevel) : 1;
+  next.masteryLevel = Math.max(1, Math.min(5, rawMastery)) as 1 | 2 | 3 | 4 | 5;
+
+  const rawGold = typeof next.heldGold === 'number' && Number.isFinite(next.heldGold) ? Math.floor(next.heldGold) : 0;
+  next.heldGold = Math.max(0, rawGold);
+
+  if (next.seed !== undefined) {
+    next.seed = typeof next.seed === 'number' && Number.isFinite(next.seed) ? Math.floor(next.seed) : 17;
+  }
+
+  const rawWeapons = Array.isArray(next.weapons) ? next.weapons : [];
+  next.weapons = rawWeapons
+    .filter((w) => w && typeof w === 'object' && typeof w.defId === 'string' && w.defId in WEAPONS)
+    .slice(0, 6)
+    .map((w) => {
+      const rawTier = typeof w.tier === 'number' && Number.isFinite(w.tier) ? Math.floor(w.tier) : 1;
+      const tier = Math.max(1, Math.min(4, rawTier)) as WeaponTier;
+      const rawOc = typeof w.overclock === 'number' && Number.isFinite(w.overclock) ? Math.floor(w.overclock) : 0;
+      const overclock = next.endless && tier >= 4 ? Math.max(0, rawOc) : 0;
+      return { defId: w.defId, tier, overclock };
+    });
+
+  const cleanItems: Record<string, number> = {};
+  if (next.items && typeof next.items === 'object' && !Array.isArray(next.items)) {
+    for (const [id, rawCnt] of Object.entries(next.items)) {
+      if (!VALID_ITEM_IDS.has(id)) continue;
+      if (typeof rawCnt !== 'number' || !Number.isFinite(rawCnt)) continue;
+      const cnt = Math.floor(rawCnt);
+      if (cnt > 0) cleanItems[id] = cnt;
     }
   }
-  for (const b of BLESSINGS) {
-    const cnt = Math.max(0, Math.floor(next.blessings[b.id] ?? 0));
-    if ((b.effects.burnOnCrit || b.effects.healOnGold) && cnt > 1) {
-      next.blessings[b.id] = 1;
-    } else if (cnt === 0) {
-      delete next.blessings[b.id];
+  next.items = cleanItems;
+
+  const cleanBlessings: Record<string, number> = {};
+  if (next.blessings && typeof next.blessings === 'object' && !Array.isArray(next.blessings)) {
+    for (const [id, rawCnt] of Object.entries(next.blessings)) {
+      if (typeof rawCnt !== 'number' || !Number.isFinite(rawCnt)) continue;
+      const cnt = Math.floor(rawCnt);
+      if (cnt <= 0) continue;
+      const apex = APEX_BLESSING_BY_ID.get(id);
+      if (apex) {
+        if (!next.endless) continue;
+        cleanBlessings[id] = Math.min(cnt, apex.maxStacks ?? 99);
+        continue;
+      }
+      const reg = BLESSING_BY_ID.get(id);
+      if (reg) {
+        cleanBlessings[id] = reg.effects.burnOnCrit || reg.effects.healOnGold ? 1 : cnt;
+      }
     }
   }
+  next.blessings = cleanBlessings;
   return next;
+}
+
+/** 安全解析外部构筑 JSON：返回校验结果（不抛运行时异常） */
+export function parseSimBuildJson(
+  rawJson: string,
+): { ok: true; config: SimBuildConfig; validation: BuildValidationResult } | { ok: false; error: string } {
+  try {
+    const parsed = JSON.parse(rawJson) as SimBuildConfig;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ok: false, error: 'JSON 根节点必须是构筑对象' };
+    }
+    return { ok: true, config: parsed, validation: validateSimBuild(parsed) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'JSON 解析失败' };
+  }
 }
 
 /** 6 套一键预设构筑（覆盖新号前期、中期均衡、暴击近战、雷霜控场、终局生命转伤与无星核对照组） */
@@ -943,10 +1186,13 @@ export function computeAutoKiteInput(engine: GameEngine, autoCastSkill = true): 
   if (py < margin) fy += ((margin - py) / margin) * 2.4;
   if (py > ARENA_H - margin) fy -= ((py - (ARENA_H - margin)) / margin) * 2.4;
 
-  // 2. 敌方危险排斥 + 适中交战环绕切向力
+  // 2. 敌方危险排斥 + 适中交战环绕切向力 + 机械猫神护盾塔优先拆塔寻路
   let nearestEnemyDist = Infinity;
   let nearestDx = 1;
   let nearestDy = 0;
+  let nearestPylonDist = Infinity;
+  let nearestPylonDx = 0;
+  let nearestPylonDy = 0;
   let avgRange = 0;
   for (const w of engine.weapons) {
     avgRange += WEAPONS[w.defId]?.range ?? 160;
@@ -959,14 +1205,19 @@ export function computeAutoKiteInput(engine: GameEngine, autoCastSkill = true): 
     const dx = px - e.x;
     const dy = py - e.y;
     const d = Math.hypot(dx, dy) || 1;
+    if (e.bossPylon && d < nearestPylonDist) {
+      nearestPylonDist = d;
+      nearestPylonDx = -dx / d;
+      nearestPylonDy = -dy / d;
+    }
     if (d < nearestEnemyDist) {
       nearestEnemyDist = d;
       nearestDx = -dx / d;
       nearestDy = -dy / d;
     }
-    const dangerR = e.isBoss ? 250 : e.isElite ? 195 : 145;
+    const dangerR = e.bossPylon ? 72 : e.isBoss ? 250 : e.isElite ? 195 : 145;
     if (d < dangerR) {
-      const weight = ((dangerR - d) / dangerR) * (e.isBoss ? 2.6 : e.isElite ? 2.0 : 1.3);
+      const weight = ((dangerR - d) / dangerR) * (e.bossPylon ? 0.8 : e.isBoss ? 2.6 : e.isElite ? 2.0 : 1.3);
       fx += (dx / d) * weight;
       fy += (dy / d) * weight;
       // 加入切向绕圈向量，形成流畅风筝轨迹
@@ -1047,8 +1298,11 @@ export function computeAutoKiteInput(engine: GameEngine, autoCastSkill = true): 
     }
   }
 
-  // 5. 若周围安全且离最近敌人太远，主动拉近至武器射程内；顺路捡血包/金币
-  if (nearestEnemyDist > desiredRange + 60 && nearestEnemyDist < 1200) {
+  // 5. 若存在 Boss 护盾塔则优先向最近护盾塔逼近至武器射程内拆塔；否则常规贴近目标并保持游走
+  if (nearestPylonDist < Infinity && nearestPylonDist > Math.min(desiredRange, 135)) {
+    fx += nearestPylonDx * 1.65;
+    fy += nearestPylonDy * 1.65;
+  } else if (nearestEnemyDist > desiredRange + 60 && nearestEnemyDist < 1200) {
     fx += nearestDx * 0.85;
     fy += nearestDy * 0.85;
   } else if (nearestEnemyDist < Infinity) {
@@ -1098,55 +1352,67 @@ export function computeAutoKiteInput(engine: GameEngine, autoCastSkill = true): 
  * 将完整 SimBuildConfig 精准注入真实 GameEngine（含英雄、天赋、熟练度、6把武器与超限、道具、祝福/圣遗物、持有金币、任意跳波或木桩）
  */
 export function applySimBuildToEngine(engine: GameEngine, cfg: SimBuildConfig): void {
+  const safeChapterId: ChapterId = cfg.chapterId in CHAPTERS ? cfg.chapterId : 'bamboo';
+  const safeSeed = Number.isFinite(cfg.seed) ? Math.floor(cfg.seed) : 17;
+  const safeWaveNum = Number.isFinite(cfg.waveNumber) ? Math.max(1, Math.floor(cfg.waveNumber)) : 1;
   // 实机与无头统一接入固定种子 RNG，确保同配置+同种子+同操作可确定性复现
-  engine.setRng(createSeededRng(cfg.seed + cfg.waveNumber * 97));
+  engine.setRng(createSeededRng(safeSeed + safeWaveNum * 97));
   const hero = HEROES[cfg.heroId] ?? HEROES.star_cat;
   const talents = resolveTalentPreset(cfg.talentPreset);
+  const safeMastery = Number.isFinite(cfg.masteryLevel) ? Math.max(1, Math.min(5, Math.floor(cfg.masteryLevel))) : 1;
   const masteryMap: Record<string, number> = {};
   for (const id of Object.keys(WEAPONS)) {
-    masteryMap[id] = cfg.masteryLevel;
+    masteryMap[id] = safeMastery;
   }
 
   engine.startNewRun(hero.id, hero.defaultSkinId, talents, {
-    chapterId: cfg.chapterId,
-    endless: cfg.endless,
+    chapterId: safeChapterId,
+    endless: Boolean(cfg.endless),
     weaponMastery: masteryMap,
   });
 
-  // 替换为玩家自由搭配的武器列表（保留每把武器精确阶数与超限等级；越界自由实验仅做提示，正式测试请用合法构筑）
+  // 替换为玩家自由搭配的武器列表（保留每把武器精确阶数与超限等级；越界自由实验仅做提示，运行时防 T5/非法 ID 崩溃）
   engine.weapons = [];
-  const slots = cfg.weapons.slice(0, 6);
+  const slots = Array.isArray(cfg.weapons) ? cfg.weapons.slice(0, 6) : [];
   for (const slot of slots) {
-    if (!WEAPONS[slot.defId]) continue;
-    engine.addOrMergeWeapon(slot.defId, slot.tier, false, false);
+    if (!slot || !WEAPONS[slot.defId]) continue;
+    const safeTier = Math.max(1, Math.min(4, Math.floor(Number.isFinite(slot.tier) ? slot.tier : 1))) as WeaponTier;
+    const safeOc = Number.isFinite(slot.overclock) ? Math.max(0, Math.floor(slot.overclock)) : 0;
+    engine.addOrMergeWeapon(slot.defId, safeTier, false, false);
     const added = engine.weapons[engine.weapons.length - 1];
     if (added) {
-      added.overclockLevel = cfg.endless && added.tier >= 4 ? Math.max(0, Math.floor(slot.overclock)) : 0;
+      added.overclockLevel = cfg.endless && added.tier >= 4 ? safeOc : 0;
     }
   }
 
   // 注入自由搭配的商店模组
-  for (const [itemId, rawCount] of Object.entries(cfg.items)) {
-    const count = Math.max(0, Math.floor(rawCount));
-    for (let i = 0; i < count; i++) {
-      engine.grantItemForSim(itemId);
+  if (cfg.items && typeof cfg.items === 'object') {
+    for (const [itemId, rawCount] of Object.entries(cfg.items)) {
+      if (!VALID_ITEM_IDS.has(itemId) || !Number.isFinite(rawCount)) continue;
+      const count = Math.max(0, Math.floor(rawCount));
+      for (let i = 0; i < count; i++) {
+        engine.grantItemForSim(itemId);
+      }
     }
   }
 
   // 注入自由搭配的祝福与无尽圣遗物
-  for (const [bId, rawCount] of Object.entries(cfg.blessings)) {
-    const count = Math.max(0, Math.floor(rawCount));
-    for (let i = 0; i < count; i++) {
-      engine.grantBlessingForSim(bId);
+  if (cfg.blessings && typeof cfg.blessings === 'object') {
+    for (const [bId, rawCount] of Object.entries(cfg.blessings)) {
+      if (!Number.isFinite(rawCount)) continue;
+      const count = Math.max(0, Math.floor(rawCount));
+      for (let i = 0; i < count; i++) {
+        engine.grantBlessingForSim(bId);
+      }
     }
   }
 
   // 设置持有金币并同步黄金壁垒
-  engine.setGoldForSim(cfg.heldGold);
+  engine.setGoldForSim(Number.isFinite(cfg.heldGold) ? Math.max(0, Math.floor(cfg.heldGold)) : 0);
 
   const clampedWave = cfg.endless
-    ? Math.max(1, Math.floor(cfg.waveNumber))
-    : Math.max(1, Math.min(CHAPTERS[cfg.chapterId].waves.length, Math.floor(cfg.waveNumber)));
+    ? safeWaveNum
+    : Math.max(1, Math.min(CHAPTERS[safeChapterId].waves.length, safeWaveNum));
 
   // 精确还原进入第 N 层时的历史击杀 Boss 次数（每 5 层 1 只 Boss）
   engine.endlessBossKills = cfg.endless ? Math.floor((clampedWave - 1) / 5) : 0;
@@ -1430,18 +1696,21 @@ export function getAllSimCatalogMeta() {
   };
 }
 
-/** 连续成长模拟中的启发式选祝福策略（支持「禁星核对照」与「标准策略」） */
+/** 连续成长模拟中的启发式选祝福策略（支持「禁星核对照」与「无狂契/1层/3层狂契分组」） */
 function pickBestBlessingForContinuousSim(
   engine: GameEngine,
   strategy: ContinuousStrategyId,
+  maxPactStacks = 3,
 ): string | null {
   if (engine.pendingBlessings.length === 0) return null;
   const forbidStarCore = strategy === 'no_star_core';
+  const currentPactStacks = engine.getBlessingStackCount('endless_blood_oath');
   const armorPct = engine.getEffectiveArmorReductionPct();
   const dodgePct = engine.getEffectiveDodgeChance();
 
   const scoreBlessing = (id: string): number => {
     if (forbidStarCore && id === 'endless_blood_core') return -10_000;
+    if (id === 'endless_blood_oath' && currentPactStacks >= maxPactStacks) return -10_000;
     if (id === 'endless_blood_core') return 120;
     if (id === 'endless_phase_shield') return 110;
     if (id === 'endless_armor_pierce') return 105;
@@ -1548,6 +1817,8 @@ export function runContinuousProgressionSim(opts: {
   seed?: number;
   targetWave?: number;
   strategy?: ContinuousStrategyId;
+  maxPactStacks?: 0 | 1 | 2 | 3;
+  mistakeProbeWaves?: number[];
   maxSecPerWave?: number;
 }): ContinuousRunResult {
   const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -1560,14 +1831,17 @@ export function runContinuousProgressionSim(opts: {
   const seed = opts.seed ?? 17;
   const targetWave = endless ? Math.max(1, opts.targetWave ?? 100) : CHAPTERS[chapterId].waves.length;
   const strategy = opts.strategy ?? 'balanced';
+  const maxPactStacks = opts.maxPactStacks ?? 3;
+  const mistakeProbeSet = new Set(opts.mistakeProbeWaves ?? []);
   const maxSecPerWave = opts.maxSecPerWave ?? 240;
 
-  const strategyLabel =
+  const baseLabel =
     strategy === 'no_star_core'
       ? '禁星核路线对照'
       : strategy === 'afk_after_w30'
         ? 'W31+ 站桩负向对照（不移动/不大招）'
         : '标准连续成长（风筝+大招）';
+  const strategyLabel = maxPactStacks < 3 ? `${baseLabel} · 狂契上限 ${maxPactStacks}` : baseLabel;
 
   const engine = new GameEngine(createSeededRng(seed));
   const talents = resolveTalentPreset(talentPreset);
@@ -1585,6 +1859,8 @@ export function runContinuousProgressionSim(opts: {
   const dt = 1 / 60;
   const milestoneWaves = new Set([15, 20, 30, 50, 75, 100, 125, targetWave]);
   const milestones: ContinuousMilestoneRow[] = [];
+  const bossFights: BossFightDetail[] = [];
+  const mistakeProbes: MistakeProbeResult[] = [];
   const grossGoldHistory: number[] = [];
 
   let highestClearedWave = 0;
@@ -1620,9 +1896,21 @@ export function runContinuousProgressionSim(opts: {
     let lastHitTaken = 0;
     let bossKillSec: number | null = null;
     let bossStartSec: number | null = null;
+    let pylonActiveSec = 0;
+    let bossInvulnSec = 0;
+    let bossPhase2Sec = 0;
+    let bossPhase3Sec = 0;
     let waveElapsed = 0;
+    let activeMistakeProbe: MistakeProbeResult | null = null;
+    let mistakeInjectedAt: number | null = null;
+
     const activeBossInit = engine.getActiveBoss();
-    const bossName = activeBossInit ? ENEMIES[activeBossInit.kind]?.name ?? activeBossInit.kind : spec.bossKind ? ENEMIES[spec.bossKind]?.name ?? spec.bossKind : null;
+    const bossKindInit = activeBossInit?.kind ?? spec.bossKind ?? null;
+    const bossName = activeBossInit
+      ? ENEMIES[activeBossInit.kind]?.name ?? activeBossInit.kind
+      : spec.bossKind
+        ? ENEMIES[spec.bossKind]?.name ?? spec.bossKind
+        : null;
     const bossHpInit = activeBossInit ? activeBossInit.maxHp : 0;
     const bossDmgInit = activeBossInit ? activeBossInit.damage : 0;
 
@@ -1643,7 +1931,7 @@ export function runContinuousProgressionSim(opts: {
 
     for (let stepIdx = 0; stepIdx < maxSteps; stepIdx++) {
       if (engine.phase === 'blessing') {
-        const pickId = pickBestBlessingForContinuousSim(engine, strategy);
+        const pickId = pickBestBlessingForContinuousSim(engine, strategy, maxPactStacks);
         if (pickId) engine.chooseBlessing(pickId);
         else engine.phase = 'combat';
       }
@@ -1656,8 +1944,54 @@ export function runContinuousProgressionSim(opts: {
         break;
       }
 
-      if (bossStartSec === null && engine.getActiveBoss()) {
+      const curBoss = engine.getActiveBoss();
+      if (bossStartSec === null && curBoss) {
         bossStartSec = waveElapsed;
+      }
+      if (curBoss) {
+        if (engine.hasActiveBossPylon()) pylonActiveSec += dt;
+        if ((curBoss.phaseTransitionTimer && curBoss.phaseTransitionTimer > 0) || (curBoss.bossIntroTimer && curBoss.bossIntroTimer > 0)) {
+          bossInvulnSec += dt;
+        }
+        if (curBoss.bossPhase === 2) bossPhase2Sec += dt;
+        else if (curBoss.bossPhase === 3) bossPhase3Sec += dt;
+      }
+
+      // 单次失误受击与恢复探针：复用正式受击链 applyControlledPlayerHitForSim（显式剥除护盾+强制未闪避，保留完整取整、0.72s 受击无敌帧、遥测与阵亡判定）
+      if (mistakeProbeSet.has(waveNum) && activeMistakeProbe === null && waveElapsed >= 4.0) {
+        const probeTarget = curBoss ?? engine.enemies.reduce((best, e) => (!best || e.damage > best.damage ? e : best), null as (typeof engine.enemies)[number] | null);
+        if (probeTarget) {
+          const armorPctRaw = engine.getEffectiveArmorReductionPct();
+          const dmgMult = engine.stats.damageTakenMult;
+          const rawDmg = Math.round(probeTarget.damage);
+          const preHitHp = Math.round(engine.playerHp);
+          const hitRes = engine.applyControlledPlayerHitForSim(rawDmg, {
+            bypassShield: true,
+            bypassDodge: true,
+            bypassInvuln: true,
+          });
+          const survivedHit = !hitRes.died && engine.playerHp > 0;
+          activeMistakeProbe = {
+            wave: waveNum,
+            preHitHp,
+            maxHp: Math.round(engine.stats.maxHp),
+            armorPct: +(armorPctRaw * 100).toFixed(1),
+            damageTakenMult: +dmgMult.toFixed(3),
+            pactStacks: engine.getBlessingStackCount('endless_blood_oath'),
+            rawDmg,
+            actualHitDmg: hitRes.taken,
+            survivedHit,
+            hpAfterHit: Math.round(engine.playerHp),
+            hpAfter15Sec: Math.round(engine.playerHp),
+            recoveredTo80Pct: false,
+            clearedWaveAfterMistake: false,
+          };
+          mistakeInjectedAt = waveElapsed;
+          if (!survivedHit) {
+            waveCleared = false;
+            break;
+          }
+        }
       }
 
       const input: InputState = isAfkWave
@@ -1667,8 +2001,15 @@ export function runContinuousProgressionSim(opts: {
       engine.step(dt, input);
       waveElapsed += dt;
 
+      if (activeMistakeProbe && mistakeInjectedAt !== null && waveElapsed - mistakeInjectedAt <= 15.05) {
+        activeMistakeProbe.hpAfter15Sec = Math.round(engine.playerHp);
+        if (engine.playerHp >= engine.stats.maxHp * 0.8) {
+          activeMistakeProbe.recoveredTo80Pct = true;
+        }
+      }
+
       if (engine.phase === 'blessing' && engine.blessingReturnPhase === 'combat') {
-        const pickId = pickBestBlessingForContinuousSim(engine, strategy);
+        const pickId = pickBestBlessingForContinuousSim(engine, strategy, maxPactStacks);
         if (pickId) engine.chooseBlessing(pickId);
       }
 
@@ -1680,7 +2021,7 @@ export function runContinuousProgressionSim(opts: {
       if (postPhase === 'shop' || postPhase === 'victory' || (postPhase === 'blessing' && engine.blessingReturnPhase === 'shop')) {
         // 波末宝箱/Boss 祝福选择
         while (engine.phase === 'blessing') {
-          const pickId = pickBestBlessingForContinuousSim(engine, strategy);
+          const pickId = pickBestBlessingForContinuousSim(engine, strategy, maxPactStacks);
           if (pickId) engine.chooseBlessing(pickId);
           else break;
         }
@@ -1690,6 +2031,11 @@ export function runContinuousProgressionSim(opts: {
       if (stepIdx === maxSteps - 1) {
         waveTimedOut = true;
       }
+    }
+
+    if (activeMistakeProbe) {
+      activeMistakeProbe.clearedWaveAfterMistake = waveCleared;
+      mistakeProbes.push(activeMistakeProbe);
     }
 
     totalCombatSec += waveElapsed;
@@ -1707,6 +2053,23 @@ export function runContinuousProgressionSim(opts: {
         maxBossTtkSec = bossTtkSec;
         maxBossTtkWave = waveNum;
       }
+      bossFights.push({
+        wave: waveNum,
+        bossKind: bossKindInit ?? 'unknown',
+        bossName: bossName ?? 'Boss',
+        bossHp: Math.round(bossHpInit),
+        bossDmg: Math.round(bossDmgInit),
+        ttkSec: bossTtkSec,
+        pylonActiveSec: +pylonActiveSec.toFixed(1),
+        invulnSec: +bossInvulnSec.toFixed(1),
+        phase2Sec: +bossPhase2Sec.toFixed(1),
+        phase3Sec: +bossPhase3Sec.toFixed(1),
+        playerMaxHp: Math.round(engine.stats.maxHp),
+        playerArmorPct: +(engine.getEffectiveArmorReductionPct() * 100).toFixed(1),
+        playerMoveSpeed: Math.round(engine.getEffectiveMoveSpeed()),
+        damageTakenMult: +engine.stats.damageTakenMult.toFixed(3),
+        pactStacks: engine.getBlessingStackCount('endless_blood_oath'),
+      });
     }
 
     if (waveNum >= 31 && waveCleared) {
@@ -1764,6 +2127,7 @@ export function runContinuousProgressionSim(opts: {
   return {
     strategy,
     strategyLabel,
+    maxPactStacks,
     heroId,
     heroName: hero.name,
     chapterId,
@@ -1786,12 +2150,84 @@ export function runContinuousProgressionSim(opts: {
     totalBossFights,
     finalMaxHp: Math.round(engine.stats.maxHp),
     finalArmor: Math.round(engine.stats.armor),
+    finalMoveSpeed: Math.round(engine.getEffectiveMoveSpeed()),
+    finalDamageTakenMult: +engine.stats.damageTakenMult.toFixed(3),
+    finalPactStacks: engine.getBlessingStackCount('endless_blood_oath'),
     finalT4Count,
     finalAvgOverclock,
     finalItemCount: engine.ownedItems.length,
     finalBlessingCount: engine.ownedBlessings.length,
     milestones,
+    bossFights,
+    mistakeProbes,
     elapsedComputeMs: +(t1 - t0).toFixed(1),
+  };
+}
+
+/** 多种子连续成长分布统计器（输出到达率、Boss 耗时 P50/P90/Max、最慢 Boss 明细与失误容错率） */
+export function runMultiSeedContinuousSim(opts: {
+  heroId: HeroId;
+  seeds: number[];
+  chapterId?: ChapterId;
+  endless?: boolean;
+  talentPreset?: TalentPresetId;
+  masteryLevel?: 1 | 2 | 3 | 4 | 5;
+  targetWave?: number;
+  strategy?: ContinuousStrategyId;
+  maxPactStacks?: 0 | 1 | 2 | 3;
+  mistakeProbeWaves?: number[];
+  maxSecPerWave?: number;
+}): MultiSeedSummary {
+  const runs = opts.seeds.map((seed) =>
+    runContinuousProgressionSim({
+      ...opts,
+      seed,
+    }),
+  );
+  const n = Math.max(1, runs.length);
+  const wavesSorted = runs.map((r) => r.highestClearedWave).sort((a, b) => a - b);
+  const allBosses: Array<BossFightDetail & { seed: number }> = [];
+  let mistakeProbeCount = 0;
+  let mistakeSurvivedCount = 0;
+  let mistakeRecoveredCount = 0;
+  const deathReasons: string[] = [];
+
+  for (const r of runs) {
+    if (r.deathReason) deathReasons.push(`seed${r.seed}: ${r.deathReason}`);
+    for (const bf of r.bossFights) {
+      allBosses.push({ ...bf, seed: r.seed });
+    }
+    for (const mp of r.mistakeProbes) {
+      mistakeProbeCount += 1;
+      if (mp.survivedHit) mistakeSurvivedCount += 1;
+      if (mp.survivedHit && mp.recoveredTo80Pct && mp.clearedWaveAfterMistake) mistakeRecoveredCount += 1;
+    }
+  }
+
+  const ttks = allBosses.map((b) => b.ttkSec).sort((a, b) => a - b);
+  const pctAt = (arr: number[], p: number): number | null =>
+    arr.length === 0 ? null : arr[Math.min(arr.length - 1, Math.floor((arr.length - 1) * p))];
+  const slowestBoss =
+    allBosses.length > 0 ? allBosses.reduce((best, b) => (b.ttkSec > best.ttkSec ? b : best), allBosses[0]) : null;
+
+  return {
+    seeds: [...opts.seeds],
+    runs,
+    reachRateW60: +(runs.filter((r) => r.highestClearedWave >= 60).length / n).toFixed(2),
+    reachRateW80: +(runs.filter((r) => r.highestClearedWave >= 80).length / n).toFixed(2),
+    reachRateW100: +(runs.filter((r) => r.highestClearedWave >= 100).length / n).toFixed(2),
+    reachRateW125: +(runs.filter((r) => r.highestClearedWave >= 125).length / n).toFixed(2),
+    highestWaveMin: wavesSorted[0] ?? 0,
+    highestWaveMedian: wavesSorted[Math.floor(wavesSorted.length / 2)] ?? 0,
+    highestWaveMax: wavesSorted[wavesSorted.length - 1] ?? 0,
+    bossTtkP50: pctAt(ttks, 0.5),
+    bossTtkP90: pctAt(ttks, 0.9),
+    bossTtkMax: ttks.length > 0 ? ttks[ttks.length - 1] : null,
+    slowestBoss,
+    mistakeProbeCount,
+    mistakeSurvivedCount,
+    mistakeRecoveredCount,
+    deathReasons,
   };
 }
 

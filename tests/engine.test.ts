@@ -3367,7 +3367,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     }
     expect(engA.enemies.length).toBe(engB.enemies.length);
     const snapA = ledgerA.getSnapshot(engA, cfg);
-    expect(snapA.damageTakenMult).toBeGreaterThan(1.3);
+    expect(snapA.damageTakenMult).toBeCloseTo(1.2, 3);
     const expectedEhp = Math.round(
       engA.stats.maxHp /
         Math.max(0.05, (1 - engA.getEffectiveArmorReductionPct()) * (1 - engA.getEffectiveDodgeChance()) * engA.stats.damageTakenMult),
@@ -3412,7 +3412,23 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
     balEng.stats.hpToDamageRatio = 0.07;
     balEng.stats.maxHp = 3000;
-    expect(balEng.getHpToBaseDamageBonus(24)).toBeLessThanOrEqual(48);
+    expect(balEng.getHpToBaseDamageBonus(24)).toBeLessThanOrEqual(36);
+
+    // V1.32 常态移速软封顶（<=450 满额、>450 保留 25%、封顶 550 px/s）与 W31~50 无尽 Boss 血量平滑过渡 85%
+    balEng.stats.moveSpeed = 420;
+    expect(balEng.getEffectiveMoveSpeed()).toBeCloseTo(420, 2);
+    balEng.stats.moveSpeed = 650;
+    expect(balEng.getEffectiveMoveSpeed()).toBeCloseTo(500, 2);
+    balEng.stats.moveSpeed = 1200;
+    expect(balEng.getEffectiveMoveSpeed()).toBe(550);
+    // 狂契三层加算精确 +30%（1.30×）
+    balEng.grantBlessingForSim('endless_blood_oath');
+    balEng.grantBlessingForSim('endless_blood_oath');
+    balEng.grantBlessingForSim('endless_blood_oath');
+    expect(balEng.stats.damageTakenMult).toBeCloseTo(1.3, 4);
+    // 无尽 W30 Boss 与普通怪倍率一致，W50 起 Boss 平滑降至同级曲线的 85%
+    expect(getEndlessScaling(29, 5, 'boss').hpMult).toBeCloseTo(getEndlessScaling(29, 5, 'normal').hpMult, 4);
+    expect(getEndlessScaling(49, 9, 'boss').hpMult / getEndlessScaling(49, 9, 'normal').hpMult).toBeCloseTo(0.85, 3);
 
     // 相位盾：消耗 2 层后过波只恢复 +1 层，不再白嫖满层
     balEng.grantBlessingForSim('endless_phase_shield');
@@ -3428,5 +3444,255 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(r1.highestClearedWave).toBe(r2.highestClearedWave);
     expect(r1.finalMaxHp).toBe(r2.finalMaxHp);
     expect(r1.finalItemCount).toBe(r2.finalItemCount);
+  });
+
+  it('enforces P0/P1 build input validation, fixed-step 60Hz/120Hz zero-drift, dynamic diminishing blessing preview & mistake recovery probe', async () => {
+    const {
+      applySimBuildToEngine,
+      CombatLedger,
+      parseSimBuildJson,
+      runMultiSeedContinuousSim,
+      sanitizeSimBuild,
+      SIM_BUILD_PRESETS,
+      validateSimBuild,
+    } = await import('../src/dev/BalanceSimulator');
+
+    // 1. 严格输入校验：拦截 T5 武器、无效 ID、负数道具、小数祝福、非法波次与损坏 JSON
+    const badCfg = {
+      ...SIM_BUILD_PRESETS.endgame_hp_scale_w50,
+      heroId: 'unknown_hero' as never,
+      waveNumber: 30.5,
+      heldGold: -50,
+      weapons: [
+        { defId: 'katana', tier: 5 as never, overclock: 2 },
+        { defId: 'nonexistent_weapon', tier: 2 as never, overclock: 0 },
+      ],
+      items: {
+        steel_plate: -3,
+        invalid_item: 2,
+      },
+      blessings: {
+        blessing_aegis: 2.7,
+        invalid_blessing: 1,
+      },
+    };
+    const vBad = validateSimBuild(badCfg);
+    expect(vBad.isLegal).toBe(false);
+    expect(vBad.violations.some((m) => m.includes('T1~T4'))).toBe(true);
+    expect(vBad.violations.some((m) => m.includes('无效武器 ID'))).toBe(true);
+    expect(vBad.violations.some((m) => m.includes('非负有限整数'))).toBe(true);
+    expect(vBad.violations.some((m) => m.includes('无效祝福 ID'))).toBe(true);
+
+    // 一键合规必须彻底清洗为 100% 合法构筑，且原始非法配置直接送入引擎也不崩溃
+    const cleaned = sanitizeSimBuild(badCfg);
+    expect(validateSimBuild(cleaned).isLegal).toBe(true);
+    expect(cleaned.weapons).toHaveLength(1);
+    expect(cleaned.weapons[0].tier).toBe(4);
+    expect(cleaned.items.steel_plate).toBeUndefined();
+    expect(cleaned.blessings.blessing_aegis).toBe(2);
+    expect(cleaned.blessings.invalid_blessing).toBeUndefined();
+
+    const safeEng = new GameEngine(() => 0.5);
+    expect(() => applySimBuildToEngine(safeEng, badCfg)).not.toThrow();
+    expect(safeEng.weapons[0].tier).toBe(4);
+
+    // 外部异常 JSON 安全解析不抛异常
+    const parsedBroken = parseSimBuildJson('{ bad json');
+    expect(parsedBroken.ok).toBe(false);
+    const parsedIllegal = parseSimBuildJson(JSON.stringify(badCfg));
+    expect(parsedIllegal.ok).toBe(true);
+    if (parsedIllegal.ok) {
+      expect(parsedIllegal.validation.isLegal).toBe(false);
+    }
+
+    // 2. 固定 1/60s 逻辑步长累加器：60Hz 与 120Hz 渲染循环在 6 秒内产生 0.00% 比特级一致伤害
+    const runFixedAccum = (frameHz: number, totalSec: number) => {
+      const eng = new GameEngine(() => 0.5);
+      const cfg = { ...SIM_BUILD_PRESETS.frost_thunder_w30, scenario: 'dummy_boss' as const, seed: 17 };
+      applySimBuildToEngine(eng, cfg);
+      const ledger = new CombatLedger();
+      ledger.reset(eng.stats.maxHp);
+      eng.onCombatTelemetry = (ev) => ledger.record(ev);
+      const FIXED_DT = 1 / 60;
+      const frameDt = 1 / frameHz;
+      const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+      let accum = 0;
+      const frames = Math.round(totalSec * frameHz);
+      for (let f = 0; f < frames; f++) {
+        accum += frameDt;
+        while (accum >= FIXED_DT - 1e-9) {
+          accum -= FIXED_DT;
+          eng.step(FIXED_DT, idle);
+          ledger.advanceTime(FIXED_DT, eng);
+        }
+      }
+      return ledger.getSnapshot(eng, cfg).totalRawDamage;
+    };
+    const dmg60 = runFixedAccum(60, 6);
+    const dmg120 = runFixedAccum(120, 6);
+    expect(dmg60).toBeGreaterThan(1000);
+    expect(dmg120).toBe(dmg60);
+
+    // 3. 祝福卡动态收益预览与实际应用 100% 单一事实来源一致（第 3 次量子圣盾精确 +29 血 / +2 甲 / 72%）
+    const prevEng = new GameEngine(() => 0.5);
+    prevEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    prevEng.grantBlessingForSim('blessing_aegis');
+    prevEng.grantBlessingForSim('blessing_aegis');
+    const preview3 = prevEng.getNextBlessingPreview('blessing_aegis')!;
+    expect(preview3.isDiminished).toBe(true);
+    expect(preview3.nextStack).toBe(3);
+    expect(preview3.scale).toBeCloseTo(0.72, 4);
+    expect(preview3.effectiveEffects.maxHp).toBe(29);
+    expect(preview3.effectiveEffects.armor).toBe(2);
+
+    const hpBefore3 = prevEng.stats.maxHp;
+    const armorBefore3 = prevEng.stats.armor;
+    prevEng.grantBlessingForSim('blessing_aegis');
+    expect(prevEng.stats.maxHp - hpBefore3).toBe(preview3.effectiveEffects.maxHp);
+    expect(prevEng.stats.armor - armorBefore3).toBe(preview3.effectiveEffects.armor);
+
+    // 4. 狂契分组 (maxPactStacks=0)、单次失误探针与多种子汇总器工作正常
+    const multi = runMultiSeedContinuousSim({
+      heroId: 'shadow_king',
+      seeds: [17, 29],
+      endless: true,
+      talentPreset: 'max',
+      masteryLevel: 5,
+      targetWave: 10,
+      maxPactStacks: 0,
+      mistakeProbeWaves: [5],
+    });
+    expect(multi.runs).toHaveLength(2);
+    expect(multi.runs.every((r) => r.finalPactStacks === 0)).toBe(true);
+    expect(multi.mistakeProbeCount).toBe(2);
+    expect(multi.runs[0].bossFights.length).toBeGreaterThanOrEqual(1);
+    expect(multi.slowestBoss).not.toBeNull();
+  });
+
+  it('fixes 90/120Hz FixedStepAccumulator launch/restart/slow-mo, Burn DoT lethal Boss settlement (exactly-once), and formal player hit probe', async () => {
+    const {
+      applySimBuildToEngine,
+      CombatLedger,
+      FixedStepAccumulator,
+      SIM_BUILD_PRESETS,
+    } = await import('../src/dev/BalanceSimulator');
+
+    // 1. 共享 FixedStepAccumulator：60Hz / 90Hz / 120Hz 启动、重开与慢速播放(0.25x)绝不卡死在 t=0，且跨帧率伤害 0.00% 漂移
+    const runSharedStepper = (frameHz: number, totalSec: number, timeScale = 1, restartMidway = false) => {
+      const eng = new GameEngine(() => 0.5);
+      const cfg = { ...SIM_BUILD_PRESETS.frost_thunder_w30, scenario: 'dummy_boss' as const, seed: 17 };
+      const ledger = new CombatLedger();
+      const stepper = new FixedStepAccumulator(1 / 60);
+      const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+      const launch = () => {
+        stepper.reset();
+        applySimBuildToEngine(eng, cfg);
+        ledger.reset(eng.stats.maxHp);
+        eng.onCombatTelemetry = (ev) => ledger.record(ev);
+      };
+      launch();
+      if (restartMidway) {
+        // 先在目标高刷下跑 1 秒，再显式重开校验重置后仍可正常推进
+        for (let f = 0; f < frameHz; f++) {
+          stepper.advance((1 / frameHz) * timeScale, (dt) => {
+            eng.step(dt, idle);
+            ledger.advanceTime(dt, eng);
+          });
+        }
+        launch();
+      }
+      const frames = Math.round((totalSec / timeScale) * frameHz);
+      for (let f = 0; f < frames; f++) {
+        stepper.advance((1 / frameHz) * timeScale, (dt) => {
+          eng.step(dt, idle);
+          ledger.advanceTime(dt, eng);
+        });
+      }
+      return {
+        elapsedSec: eng.elapsedSec,
+        totalRawDamage: ledger.getSnapshot(eng, cfg).totalRawDamage,
+      };
+    };
+
+    const r60 = runSharedStepper(60, 6);
+    const r90 = runSharedStepper(90, 6);
+    const r120 = runSharedStepper(120, 6);
+    const r120Restart = runSharedStepper(120, 6, 1, true);
+    const r120SlowMo = runSharedStepper(120, 1.5, 0.25);
+
+    expect(r60.elapsedSec).toBeCloseTo(6, 2);
+    expect(r90.elapsedSec).toBeCloseTo(6, 2);
+    expect(r120.elapsedSec).toBeCloseTo(6, 2);
+    expect(r120Restart.elapsedSec).toBeCloseTo(6, 2);
+    expect(r120SlowMo.elapsedSec).toBeCloseTo(1.5, 2);
+    expect(r60.totalRawDamage).toBeGreaterThan(1000);
+    expect(r90.totalRawDamage).toBe(r60.totalRawDamage);
+    expect(r120.totalRawDamage).toBe(r60.totalRawDamage);
+    expect(r120Restart.totalRawDamage).toBe(r60.totalRawDamage);
+    expect(r120SlowMo.totalRawDamage).toBeGreaterThan(0);
+
+    // 2. 灼烧尾刀击败 Boss 最小复现：必须当帧完成正式击杀结算（遥测、总击杀、武器击杀、掉落与死亡演出），且过波时不重复结算
+    const burnEng = new GameEngine(() => 0.5);
+    burnEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    burnEng.startWave(4); // 第 5 层 Boss 波
+    burnEng.weapons = []; // 卸载武器，确保仅由灼烧 DoT 造成尾刀
+    const boss = burnEng.getActiveBoss()!;
+    expect(boss).toBeTruthy();
+    boss.bossPhase = 3; // 越过锁血门槛
+    boss.hp = 5;
+    boss.burnTimer = 2.0;
+    boss.burnDps = 40;
+    boss.burnTickAccum = 0.49;
+    boss.lastHitWeaponDefId = 'katana';
+
+    let bossKillTelemetries = 0;
+    burnEng.onCombatTelemetry = (ev) => {
+      if (ev.kind === 'kill' && ev.targetRole === 'boss') bossKillTelemetries += 1;
+    };
+    const killsBefore = burnEng.totalKills;
+    const katanaKillsBefore = burnEng.weaponKillsThisRun.katana ?? 0;
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    burnEng.step(1 / 60, idle);
+    expect(bossKillTelemetries).toBe(1);
+    expect(burnEng.totalKills).toBe(killsBefore + 1);
+    expect(burnEng.weaponKillsThisRun.katana).toBe(katanaKillsBefore + 1);
+    expect(burnEng.bossDeathLingerTimer).toBeGreaterThan(0);
+    expect(burnEng.pickups.length).toBeGreaterThan(0);
+
+    // 继续步进过完 1.65s 死亡演出并进入过波结算，Boss 击杀数必须严格保持 1（绝不重复结算）
+    for (let s = 0; s < 140; s++) {
+      if (burnEng.phase !== 'combat') break;
+      burnEng.step(1 / 60, idle);
+    }
+    expect(bossKillTelemetries).toBe(1);
+    expect(burnEng.phase).not.toBe('combat');
+
+    // 3. 失误探针复用正式受击链 applyControlledPlayerHitForSim：严格按 scaledRaw -> armorPct 取整，保留 0.72s 受击无敌帧与遥测
+    const hitEng = new GameEngine(() => 0.01); // 极小 rng，若未强制跳过闪避必定闪避
+    hitEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    hitEng.stats.dodgeChance = 0.5;
+    hitEng.stats.armor = 18; // 精确 50% 减伤
+    hitEng.stats.damageTakenMult = 1.3;
+    hitEng.stats.maxHp = 800;
+    hitEng.playerHp = 800;
+    hitEng.playerShieldCharges = 2;
+    let recordedHitTaken = -1;
+    hitEng.onCombatTelemetry = (ev) => {
+      if (ev.kind === 'player_hit' && !ev.dodged && !ev.shielded) recordedHitTaken = ev.taken;
+    };
+    const hitRes = hitEng.applyControlledPlayerHitForSim(1001, {
+      bypassShield: true,
+      bypassDodge: true,
+      bypassInvuln: true,
+    });
+    const expectedScaled = Math.round(1001 * 1.3);
+    const expectedTaken = Math.max(1, Math.round(expectedScaled * (1 - 18 / 36)));
+    expect(hitEng.playerShieldCharges).toBe(0);
+    expect(hitRes.dodged).toBe(false);
+    expect(hitRes.shielded).toBe(false);
+    expect(hitRes.taken).toBe(expectedTaken);
+    expect(recordedHitTaken).toBe(expectedTaken);
+    expect(hitEng.playerInvincibleTimer).toBeCloseTo(0.72, 2);
   });
 });

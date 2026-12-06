@@ -29,8 +29,10 @@ import {
   ContinuousStrategyId,
   diffSnapshots,
   EndlessSweepResult,
+  FixedStepAccumulator,
   formatContinuousRunMarkdown,
   formatSweepReportMarkdown,
+  parseSimBuildJson,
   runChapterSweepSim,
   runContinuousProgressionSim,
   runEndlessSweepSim,
@@ -674,6 +676,7 @@ export interface BalanceLabController {
   getInput: (manualInput: InputState) => InputState;
   beforeStep: () => void;
   afterStep: (dt: number) => void;
+  stepLive: (frameDt: number, getManualInput: () => InputState) => number;
   getHudSummary: () => string;
   getConfig: () => SimBuildConfig;
 }
@@ -1015,10 +1018,13 @@ export function createDevBalanceLab(opts: {
     });
   }
 
+  const fixedStepper = new FixedStepAccumulator(1 / 60);
+
   function launchLiveWave(): void {
     const engine = opts.getEngine();
     if (!engine) return;
     hideResultCard();
+    fixedStepper.reset();
     applySimBuildToEngine(engine, config);
     waveStartGold = engine.gold;
     ledger.reset(engine.stats.maxHp);
@@ -2413,26 +2419,27 @@ export function createDevBalanceLab(opts: {
     panelEl.querySelector('#bal-import-json')?.addEventListener('click', () => {
       const raw = window.prompt('粘贴之前导出的配装 JSON：');
       if (!raw) return;
-      try {
-        const parsed = JSON.parse(raw) as Partial<SimBuildConfig>;
-        if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.weapons)) return;
-        config = {
-          ...cloneBuildConfig(config),
-          ...parsed,
-          name: parsed.name || '自定义导入配装',
-          weapons: parsed.weapons.slice(0, 6).filter((w) => w && typeof w.defId === 'string' && Boolean(WEAPONS[w.defId])),
-          items: parsed.items ?? {},
-          blessings: parsed.blessings ?? {},
-        };
-        if (sidebarHost) renderSidebar(sidebarHost);
-        launchLiveWave();
-      } catch {
-        window.alert('JSON 格式无效，请检查后重试');
+      const parsedRes = parseSimBuildJson(raw);
+      if (!parsedRes.ok) {
+        window.alert(`JSON 格式无效：${parsedRes.error}`);
+        return;
       }
+      const merged: SimBuildConfig = {
+        ...cloneBuildConfig(config),
+        ...parsedRes.config,
+        name: parsedRes.config.name || '自定义导入配装',
+      };
+      const v = validateSimBuild(merged);
+      config = v.isLegal ? merged : sanitizeSimBuild(merged);
+      if (!v.isLegal) {
+        window.alert(`检测到越界字段，已自动合规清洗：\n- ${v.violations.join('\n- ')}`);
+      }
+      if (sidebarHost) renderSidebar(sidebarHost);
+      launchLiveWave();
     });
   }
 
-  return {
+  const controller: BalanceLabController = {
     activate() {
       active = true;
       dockEl.classList.remove('hidden');
@@ -2442,6 +2449,7 @@ export function createDevBalanceLab(opts: {
     },
     deactivate() {
       active = false;
+      fixedStepper.reset();
       dockEl.classList.add('hidden');
       liveHudEl.classList.add('hidden');
       sweepEl.classList.add('hidden');
@@ -2505,6 +2513,18 @@ export function createDevBalanceLab(opts: {
         renderTelemetryDock(false);
       }
     },
+    stepLive(frameDt: number, getManualInput: () => InputState): number {
+      const engine = opts.getEngine();
+      if (!engine || !active) return 0;
+      return fixedStepper.advance(frameDt, (fixedDt) => {
+        controller.beforeStep();
+        if (engine.phase !== 'combat') return false;
+        const inp = controller.getInput(getManualInput());
+        engine.step(fixedDt, inp);
+        controller.afterStep(fixedDt);
+        return (engine.phase as GamePhase) === 'combat';
+      });
+    },
     getHudSummary(): string {
       const modeTag = config.endless ? `无尽 W${config.waveNumber}` : `${CHAPTERS[config.chapterId].code} W${config.waveNumber}`;
       const ctrlTag = config.controlMode === 'auto_kite' ? 'AI风筝' : config.controlMode === 'stationary' ? '站桩对照' : '手操';
@@ -2512,4 +2532,5 @@ export function createDevBalanceLab(opts: {
     },
     getConfig: () => config,
   };
+  return controller;
 }
