@@ -1,0 +1,343 @@
+{
+  "version": "numeric-design-1.0-draft",
+  "status": "design-proposal-not-integrated",
+  "validation": {
+    "algebra": "15 reference checks passed",
+    "fullCurrentGameSimulation": false,
+    "humanPlaytest": false
+  },
+  "principles": [
+    "one production resolver shared by game/calculator/simulation",
+    "two attacker damage buckets; no per-element independent multiplier",
+    "stable IDs and permanent save keys",
+    "data definitions immutable; runtime effects separate",
+    "new behavior registered once; existing behavior configured",
+    "balance version and deterministic replay required"
+  ],
+  "simulation": {
+    "tickHz": 60,
+    "rngStreams": [
+      "combat",
+      "loot",
+      "shop",
+      "visual"
+    ],
+    "recordPolicy": true,
+    "observeBossLimitSec": 240,
+    "observationLimitIsDefeat": false
+  },
+  "damage": {
+    "tierDamage": [
+      1,
+      1.38,
+      1.85,
+      2.45
+    ],
+    "tierCooldown": [
+      1,
+      0.92,
+      0.85,
+      0.78
+    ],
+    "tierPrice": [
+      1,
+      1.95,
+      3.6,
+      6.4
+    ],
+    "masteryDamagePerLevelAbove1": 0.06,
+    "masteryCritPerLevelAbove1": 0.02,
+    "overclock": {
+      "endlessOnly": true,
+      "damagePerLevel": 0.08,
+      "attackSpeedPerLevel": 0.025,
+      "attackSpeedLevelCap": 10,
+      "critPerLevel": 0.015,
+      "critCap": 0.2
+    },
+    "hpToBase": {
+      "ratioPerRelic": 0.035,
+      "stackCap": 2,
+      "weaponNormalization": "min(1.2, baseWeaponDamage/24)"
+    },
+    "globalBonus": {
+      "operation": "additive",
+      "minimumMultiplier": 0.1,
+      "conditionalBonusesUseSameBucket": true,
+      "blade2Bonus": 0.15
+    },
+    "crit": {
+      "multiplier": 2,
+      "chanceCap": 1,
+      "overflowCrit": false,
+      "skillDefault": "disabled",
+      "derivedDefault": "inherit-parent-once-no-new-roll"
+    },
+    "targetAmplification": {
+      "operation": "additive",
+      "maxBonus": 1,
+      "shatter": 0.25,
+      "lieutenantBreak": 0.22,
+      "bossSpecialPerStack": 0.15,
+      "bossSpecialStackCap": 3
+    },
+    "regularEnemyReductionCap": 0.65,
+    "transitionDamageFactor": 0.15,
+    "bossHitCap": 0.045,
+    "eliteHitCap": 0.07,
+    "hitCapMinimum": 14,
+    "phaseGates": [
+      0.7,
+      0.35
+    ],
+    "rounding": "one Math.round after all ordinary factors; then per-hit/phase caps; effectiveDamage clipped to remaining HP",
+    "derivedBasis": "parent pre-target damage; outgoing growth/global/crit already resolved; target defenses applied once per child; actor stats not reapplied"
+  },
+  "attributes": {
+    "maxHpMinimum": 40,
+    "armorK": 18,
+    "armorReductionCap": 0.75,
+    "removeFlatArmorFallback": true,
+    "baseDodgeCap": 0.55,
+    "effectiveDodgeCap": 0.6,
+    "moveSpeed": {
+      "base": 235,
+      "stacking": "additive percentage",
+      "normalCap": 520,
+      "temporaryBoostCap": 600,
+      "dashDisplacementSeparate": true
+    },
+    "pickupRange": {
+      "base": 105,
+      "stacking": "additive percentage",
+      "cap": 420
+    },
+    "attackSpeed": {
+      "stacking": "additive percentage",
+      "minimumMultiplier": 0.35,
+      "rangedIntervalMin": 0.14,
+      "arcTickMin": 0.11,
+      "laserTickMin": 0.11,
+      "laserRestMin": 0.28,
+      "meleeAnimationSec": 0.33
+    },
+    "skillCooldown": {
+      "statFactorFloor": 0.4,
+      "effectiveFactorFloor": 0.45,
+      "nominalCooldownFloor": 3,
+      "absoluteRecastFloorSec": 1.5,
+      "blockingDurationRuleRetained": true
+    },
+    "incomingDamageBonus": {
+      "stacking": "additive",
+      "minimumMultiplier": 0.1
+    }
+  },
+  "trigger": {
+    "rootUnit": "one attack activation; all pellets, extra salvo and melee-born waves share rootAttackId; continuous weapon each damage tick has one root",
+    "reactionTargetIcdSec": 0.55,
+    "reactionPerRootMaximum": 1,
+    "effectFamilyAttemptsPerRoot": 1,
+    "derivedCanTriggerDerived": false,
+    "procChanceWeights": {
+      "singleProjectile": 1,
+      "meleeSwing": 1,
+      "shotgunVolley": 1,
+      "continuousArcTick": 0.5,
+      "continuousLaserTick": 0.55,
+      "derived": 0
+    },
+    "critHealWeights": {
+      "direct": 1,
+      "continuousArcTick": 0.5,
+      "continuousLaserTick": 0.55,
+      "skill": 0,
+      "derived": 0
+    },
+    "critHealSharedIcdSec": 0.1,
+    "cooldownReduction": {
+      "weaponCritSec": 0.025,
+      "nonSkillKillSec": 0.025,
+      "sameRootMaximum": 1,
+      "sharedPerRollingSecondMaxSec": 0.35,
+      "skillAndDerivedCannotFeed": true
+    },
+    "zeroEffectiveDamageCanHealOrCdr": false,
+    "sameFamilyExplosionPolicy": "same root chooses highest coefficient for duplicate effect family; different registered families may coexist within budget",
+    "existingReactionCoefficients": {
+      "plasma": 1.15,
+      "quench": 1.45,
+      "burnDpsFromParent": 0.26,
+      "burnTickSec": 0.5
+    }
+  },
+  "healing": {
+    "windowSec": 1,
+    "critWindowFlat": 2,
+    "critWindowMaxHpFraction": 0.02,
+    "repeatableCombinedWindowMaxHpFraction": 0.06,
+    "castHealMaxHpFraction": 0.04,
+    "includedInCombinedBudget": [
+      "crit",
+      "regeneration",
+      "healOnGold",
+      "healOnSkill",
+      "ordinaryHealPickup"
+    ],
+    "exempt": [
+      "lieutenantKill18percent",
+      "waveClear35percent",
+      "bossPreparation",
+      "revive",
+      "shopMaxHpPurchase",
+      "thirdEliteKill25percent"
+    ],
+    "budgetConsumption": "actual restored HP only; discarded excess is never banked; rolling-window amount uses current MaxHP at event time",
+    "cannotRevive": true,
+    "goldPickupSemantics": "Preserve original logical drop-unit count through visual proximity merges; healOnGold gives1 per original credited unit under combined healing budget, not per rendered merged pickup"
+  },
+  "endless": {
+    "anchorWave": 30,
+    "anchorPriorBossKills": 5,
+    "anchorSource": "current unrounded final spawn stat, including role and encounter overrides",
+    "normalHpExponent": 2,
+    "eliteAndLieutenantHpExponent": 2.2,
+    "bossHpExponent": 2.5,
+    "damageExponent": 1.6,
+    "beforeAnchor": "existing base HP/damage curves retained; new global combat/heal rules still apply",
+    "afterAnchor": "anchor * (N/30)^exponent; no old wave HP, abyss or boss-kill factor applied again",
+    "enemyCountCap": 98,
+    "speedGrowthCap": 2.1,
+    "antiCamp": {
+      "baseDamage": 18,
+      "baseWaveRamp": "1+0.06*min(N-1,9)",
+      "modeFactor": 1.15,
+      "damageGrowthShared": true,
+      "stationarySec": 4.5,
+      "warningSec": 1.1
+    },
+    "catgodPylonP2HpFraction": 0.04,
+    "catgodPylonP3HpFraction": 0.03,
+    "eliteCountHpFactors": {
+      "1": 1,
+      "2": 0.78,
+      "3": 0.62
+    },
+    "lieutenantHpFactors": {
+      "early": 0.52,
+      "late": 0.48
+    },
+    "stormCallerMaxAlive": 1,
+    "eliteChestMaxPerWave": 2,
+    "lieutenantMaxAlive": 2,
+    "globalControlResistanceChange": false,
+    "eliteRosterRotation": {
+      "startWave": 31,
+      "periodEliteWaves": 3,
+      "patterns": [
+        [
+          "frost_archer",
+          "assassin",
+          "splitter"
+        ],
+        [
+          "samurai",
+          "wolf",
+          "mage"
+        ],
+        [
+          "parasol",
+          "turret",
+          "golem"
+        ]
+      ],
+      "perEliteTargetHpBasis": 52,
+      "normalization": "multiply existing hp override by 52/baseHp(selected kind); behavior/shield pressure measured separately",
+      "goldNormalization": "use baseline frost_archer gold face for regular elite; lieutenant summoned remains zero"
+    }
+  },
+  "economy": {
+    "normalChapterPrices": "preserve current formula initially",
+    "endlessPrice": {
+      "anchorWave": 30,
+      "growthPerWaveAfterAnchor": 0.025,
+      "formula": "N<=30: current price; N>30: round(currentPrice(base,30)*(1+0.025*(N-30)))"
+    },
+    "overclockBasePriceWeaponRatio": 2.15,
+    "overclockPerSelectedWeaponLevelSurcharge": 0.04,
+    "endlessCompletionFloor": {
+      "startWave": 31,
+      "referenceItemBasePrice": 20,
+      "fraction": 0.5,
+      "topUpOnly": true,
+      "grossEligibleIncome": [
+        "enemyGoldActuallyCredited",
+        "ordinaryWaveCompletion",
+        "waveBonusGold"
+      ],
+      "excluded": [
+        "sales",
+        "ads",
+        "startingGold"
+      ],
+      "scope": "per cleared wave; top-up after gross rewards known; never based on unspent balance"
+    },
+    "goldRerollsPerWave": 2,
+    "firstRerollBase": 14,
+    "firstRerollSlope": 4,
+    "secondRerollBase": 32,
+    "secondRerollSlope": 7,
+    "tierAndSlotWeights": "retain existing approved dynamic shop rules",
+    "sixT4OverclockVsSwapSeparated": true,
+    "dropChanceAndCoinFaces": "retain current early/normal rules in first calibration; summoned minions no gold; horde0.52/0.55 retained",
+    "highWaveUpgradeCadenceTarget": {
+      "moduleMedianWaves": [
+        1,
+        2
+      ],
+      "overclockMedianWaves": [
+        2,
+        4
+      ]
+    }
+  },
+  "meta": {
+    "talentLevelsAndCosts": "retain current six talents and 1.42 cost curve",
+    "totalTalentCost": 29795,
+    "masteryLevels": 5,
+    "masteryKillThresholds": [
+      0,
+      25,
+      75,
+      160,
+      300
+    ],
+    "masteryDustCosts": [
+      45,
+      90,
+      150,
+      240
+    ],
+    "t4SettlementCredit": 35,
+    "freeHeroUnlockAndDailyRewards": "retain IDs and current rewards, report acquisition pace separately",
+    "adsRequiredToMeetTargets": false,
+    "progressionAudit": "Report day-one daily/milestone front-loading, free mastery via T4 credit and optional paid mastery separately; no reset or early nerf without a campaign replay"
+  },
+  "scope": {
+    "newWeaponsOrHeroes": false,
+    "newCritDamageStat": false,
+    "percentHpDamageEnabled": false,
+    "currentWeaponBaseNumbersRetainedAsBaseline": true,
+    "currentHeroBaseNumbersRetainedAsBaseline": true,
+    "current20ItemAnd9BlessingNumbersRetainedExceptSharedRules": true
+  },
+  "migration": {
+    "permanentSaveKey": "cat_blade_brawl_progress_v1",
+    "backupKey": "cat_blade_brawl_progress_v1_bak",
+    "runKey": "cat_blade_brawl_run_v1",
+    "stableContentIds": true,
+    "newRunCheckpointVersionIfIncompatible": 2,
+    "persistentProgressReset": false,
+    "midRunSilentSwitchOfRules": false
+  }
+}

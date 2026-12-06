@@ -89,9 +89,9 @@ export const RESONANCE_RECIPES: ResonanceRecipeDef[] = [
     badge: '⚡电浆爆',
     elements: ['fire', 'thunder'],
     color: '#fb923c',
-    summary: '118px 电浆爆破 + 2 道高压连锁电弧',
-    detail: '对范围内妖灵造成 1.15× 炽电爆破（温和顿挫不乱炸飞），并额外弹跳 2 道电弧清剿残血。',
-    tip: '适合疾风双刃/绯月镰刀 + 磁暴电弧圈/赛博微冲，怪海清屏极爽！',
+    summary: '范围炽电爆破 + 2 道高压连锁电弧',
+    detail: '引爆大范围 1.15× 炽电爆破，并向周围额外弹跳 2 道高压电弧清剿残血。',
+    tip: '怪海清屏首选：疾风双刃/绯月镰刀 + 磁暴电弧圈/赛博微冲',
   },
   {
     id: 'quench_shatter',
@@ -100,8 +100,8 @@ export const RESONANCE_RECIPES: ResonanceRecipeDef[] = [
     elements: ['fire', 'ice'],
     color: '#fb7185',
     summary: '1.45× 单体高额爆发 + 迸射 3 枚霜火碎刃',
-    detail: '炽刃骤冷触发淬火崩裂，瞬间引爆 1.45× 额外爆发伤害并向四周迸射 3 枚穿透碎刃。',
-    tip: '攻坚重甲精英与章节 Boss 首选，搭配散射雷铳/紫晶法杖压血线极快！',
+    detail: '炽刃骤冷触发淬火崩裂，造成 1.45× 额外爆发伤害并向四周迸射 3 枚穿透碎刃。',
+    tip: '攻坚精英与首领首选：散射雷铳/绯月镰刀 + 紫晶法杖/青光灵弩',
   },
   {
     id: 'mag_lock',
@@ -110,8 +110,8 @@ export const RESONANCE_RECIPES: ResonanceRecipeDef[] = [
     elements: ['ice', 'thunder'],
     color: '#67e8f9',
     summary: '电磁定身 + 3.5 秒全伤 +25% 破甲 + 脉冲震荡',
-    detail: '冻结麻痹目标并施加 3.5 秒碎甲易伤（承受所有伤害 +25%），同时释放 95px 脉冲震荡。',
-    tip: '克制纸伞妖灵、冲锋妖狼与高护甲巨傀，聚能激光柱 + 星钢太刀轻松常驻破甲！',
+    detail: '冻结麻痹目标并施加 3.5 秒碎甲易伤（承受所有伤害 +25%），同时释放范围脉冲震荡。',
+    tip: '克制护盾怪与高甲强敌：聚能激光柱/雷霆长枪 + 星钢太刀/紫晶法杖',
   },
 ];
 
@@ -341,8 +341,8 @@ export const WEAPONS: Record<string, WeaponDef> = {
     projectileSpeed: 540,
     pierce: 1,
     projectileShape: 'orb',
-    evolutionT3: '6发炽焰重散弹+击退',
-    evolutionT4: '8发烈焰扇弹+炎爆浪',
+    evolutionT3: '5发炽焰重散弹+击退',
+    evolutionT4: '7发烈焰扇弹+炎爆浪',
     description: '沉重后坐力扇形炽焰散弹，贴脸瞬间焚穿强敌。',
   },
   smg: {
@@ -415,7 +415,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     pierce: 1,
     projectileShape: 'orb',
     evolutionT3: '3发追踪霜星彗星',
-    evolutionT4: '5发追踪星陨+奥术冰爆',
+    evolutionT4: '4发追踪星陨+奥术冰爆',
     description: '发射自动追踪冰霜星陨彗星，命中绽放六芒星环。',
   },
   chakram: {
@@ -533,7 +533,7 @@ export const ITEMS: ItemDef[] = [
     name: '玄铁护肩',
     icon: '🛡️',
     price: 17,
-    description: '护甲 +2（固定减免伤害）',
+    description: '护甲 +2（百分比减免所受伤害）',
     effects: { armor: 2 },
   },
   {

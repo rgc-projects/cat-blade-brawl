@@ -104,6 +104,51 @@ export interface InputState {
   manualAim: boolean;
 }
 
+export type TelemetryTargetRole = 'normal' | 'elite' | 'boss' | 'pylon';
+
+export type CombatTelemetryEvent =
+  | {
+      kind: 'damage';
+      timeSec: number;
+      source: 'weapon' | 'skill' | 'dot';
+      weaponUid?: number;
+      weaponDefId?: string;
+      targetRole: TelemetryTargetRole;
+      targetKind: EnemyKind;
+      rawAfterMult: number;
+      hitCapLoss: number;
+      phaseGateLoss: number;
+      effectiveDamage: number;
+      overkill: number;
+      crit: boolean;
+      element?: ElementType;
+    }
+  | {
+      kind: 'heal';
+      timeSec: number;
+      source: 'crit' | 'skill' | 'gold' | 'pickup' | 'encounter';
+      attempted: number;
+      effective: number;
+      overheal: number;
+    }
+  | {
+      kind: 'player_hit';
+      timeSec: number;
+      raw: number;
+      taken: number;
+      dodged: boolean;
+      shielded: boolean;
+      hpAfter: number;
+    }
+  | {
+      kind: 'kill';
+      timeSec: number;
+      targetRole: TelemetryTargetRole;
+      targetKind: EnemyKind;
+      weaponDefId?: string;
+      killedBySkill: boolean;
+    };
+
 /**
  * 纯 TypeScript 动作肉鸽核心引擎（零 DOM 依赖，可直接在 Node 单元测试或迁入 Cocos Creator）
  */
@@ -209,6 +254,8 @@ export class GameEngine {
   private shakeGateTimer = 0;
   public hitstopTimer = 0;
   public ultCutInTimer = 0;
+  /** V1.30 首领阵亡演出停留计时（1.65s）：让玩家完整欣赏首领多段崩解与超新星大爆炸后再弹出结算/祝福 */
+  public bossDeathLingerTimer = 0;
   public swarmRushTriggered = false;
   public swarmRushBannerTimer = 0;
   public elapsedSec = 0;
@@ -218,9 +265,10 @@ export class GameEngine {
   public weaponMaxTierThisRun: Record<string, WeaponTier> = {};
   public weaponMasteryLevels: Record<string, number> = {};
 
-  // 音效 & 图鉴发现回调（由表现层注入，内核无 DOM/音频依赖）
+  // 音效 & 图鉴发现 & 数值实验室观测回调（由表现层或开发沙盒注入，内核无 DOM/音频依赖；正式局未挂载时零分配）
   public onSound?: (event: SoundEvent) => void;
   public onDiscover?: (kind: 'weapon' | 'enemy' | 'blessing', id: string) => void;
+  public onCombatTelemetry?: (event: CombatTelemetryEvent) => void;
 
   private prevWalkSin = 0;
   private spawnTimer = 0;
@@ -241,8 +289,21 @@ export class GameEngine {
   private frameVfxBolts = 0;
   private frameVfxWaves = 0;
   private goldBastionHpApplied = 0;
+  // V1.29 数值健康节流：暴击吸血共享 ICD/1s 预算、技能重施下限与 1s 减 CD 预算、无尽单波合格毛收入
+  private lastCritHealTime = -999;
+  private critHealWindowStart = 0;
+  private critHealWindowUsed = 0;
+  private lastSkillCastTime = -999;
+  private cdrWindowStart = 0;
+  private cdrWindowUsed = 0;
+  private waveEligibleGrossGold = 0;
 
-  constructor(private readonly rng: () => number = Math.random) {}
+  constructor(private rng: () => number = Math.random) {}
+
+  /** 注入确定性随机数源（供实机数值实验室固定种子复现使用） */
+  public setRng(rng: () => number): void {
+    this.rng = rng;
+  }
 
   private createDefaultStats(): PlayerStats {
     return {
@@ -270,7 +331,7 @@ export class GameEngine {
     };
   }
 
-  /** V1.23 满 4 阶武器温和线性超限锻造（每级线性 +8% 基伤、间隔至多提速 25%、暴击封顶 +20%） */
+  /** V1.31 满 4 阶武器超限锻造（每级线性 +15% 基伤，抬升非星核纯武器流派上限；间隔至多提速 25%、暴击封顶 +20%） */
   public getWeaponOverclockBonuses(w: { overclockLevel?: number }): {
     dmgMult: number;
     cdMult: number;
@@ -278,16 +339,18 @@ export class GameEngine {
   } {
     const lv = Math.max(0, w.overclockLevel ?? 0);
     return {
-      dmgMult: 1 + 0.08 * lv,
+      dmgMult: 1 + 0.15 * lv,
       cdMult: 1 / (1 + 0.025 * Math.min(10, lv)),
       critBonus: Math.min(0.2, lv * 0.015),
     };
   }
 
-  /** V1.22 「血铸星核」：将自身最大生命按比例转化为武器基础伤害（按武器基伤归一化，防止散弹/高频激光破格） */
+  /** V1.31 「星核铸体」：600 HP 以上软递减（0.40×），单武器上限 2.0× 原基伤，保持强力流派同时消除 4~7 倍 Boss 耗时断层 */
   public getHpToBaseDamageBonus(baseDamage: number): number {
     if (this.stats.hpToDamageRatio <= 0) return 0;
-    return this.stats.maxHp * this.stats.hpToDamageRatio * Math.min(1.2, baseDamage / 24);
+    const effHp = this.stats.maxHp <= 600 ? this.stats.maxHp : 600 + (this.stats.maxHp - 600) * 0.4;
+    const rawBonus = effHp * this.stats.hpToDamageRatio * Math.min(1.2, baseDamage / 24);
+    return Math.min(baseDamage * 2.0, rawBonus);
   }
 
   /** V1.22 武器有效基础伤害（原基伤 + 血铸星核生命转化） */
@@ -300,9 +363,10 @@ export class GameEngine {
     return this.stats.damageMult;
   }
 
-  /** 标准 2.0× 暴击倍率 */
-  public getEffectiveCritDamageMult(): number {
-    return 2;
+  /** V1.31 标准 2.0× 暴击倍率；暴击率溢出 100% 部分按 65% 转化为暴击伤害（最高 3.0×），消除后期暴击溢出死属性 */
+  public getEffectiveCritDamageMult(rawCritChance = 0): number {
+    const overflow = Math.max(0, rawCritChance - 1);
+    return 2 + Math.min(1.0, overflow * 0.65);
   }
 
   /** 当前无尽模式所处阶段信息 */
@@ -637,24 +701,43 @@ export class GameEngine {
     this.antiCampAnchorX = ARENA_W / 2;
     this.antiCampAnchorY = ARENA_H / 2;
     this.antiCampTimer = 0;
+    this.lastCritHealTime = -999;
+    this.critHealWindowStart = 0;
+    this.critHealWindowUsed = 0;
+    this.lastSkillCastTime = -999;
+    this.cdrWindowStart = 0;
+    this.cdrWindowUsed = 0;
+    this.waveEligibleGrossGold = 0;
     this.bossEnraged = false;
     this.eliteEscapedLastWave = false;
     this.syncGoldBastionHp();
-    this.playerShieldCharges = this.stats.phaseShieldMax;
+    // V1.31 相位护盾过波充能机制：每波恢复 +1 层（至多蓄满 phaseShieldMax），鼓励走位保盾而非每波白嫖 3 层硬吃
+    if (this.stats.phaseShieldMax > 0) {
+      this.playerShieldCharges =
+        index === 0
+          ? this.stats.phaseShieldMax
+          : Math.min(this.stats.phaseShieldMax, this.playerShieldCharges + 1);
+    } else {
+      this.playerShieldCharges = 0;
+    }
 
     this.playerX = ARENA_W / 2;
     this.playerY = ARENA_H / 2;
     this.playerVx = 0;
     this.playerVy = 0;
-    // 过波补给：普通波回 35% 血；进入 Boss 波前自动大幅补给（+50% 血且保底恢复至 65% 最大生命，防止残血进 Boss 房暴毙）
+    // 过波补给：普通章与无尽前 30 层维持 35% / 65% 友好节奏；无尽 W31+ 收紧至 22% / 58%，保持血线管理压力
+    const isDeepEndless = this.endlessMode && index >= 30;
     if (spec.bossKind) {
+      const bossPrepFloor = isDeepEndless ? 0.58 : 0.65;
+      const bossPrepAdd = isDeepEndless ? 0.36 : 0.5;
       const bossPrepHp = Math.max(
-        this.playerHp + Math.round(this.stats.maxHp * 0.5),
-        Math.round(this.stats.maxHp * 0.65),
+        this.playerHp + Math.round(this.stats.maxHp * bossPrepAdd),
+        Math.round(this.stats.maxHp * bossPrepFloor),
       );
       this.playerHp = Math.min(this.stats.maxHp, bossPrepHp);
     } else {
-      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + Math.round(this.stats.maxHp * 0.35));
+      const waveHealPct = isDeepEndless ? 0.22 : 0.35;
+      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + Math.round(this.stats.maxHp * waveHealPct));
     }
     this.playerInvincibleTimer = 0.8;
     this.scarf.reset(this.playerX, this.playerY - 4, this.playerFacingX);
@@ -674,6 +757,7 @@ export class GameEngine {
     this.ultZones = [];
     this.bossDeathEffects = [];
     this.bossLines = [];
+    this.bossDeathLingerTimer = 0;
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -830,11 +914,70 @@ export class GameEngine {
     return true;
   }
 
+  /** 开发期数值模拟辅助：按 ID 赋予指定商店模组（严格走正式 applyItemEffects 逻辑） */
+  public grantItemForSim(itemId: string): boolean {
+    const item = ITEMS.find((it) => it.id === itemId);
+    if (!item) return false;
+    this.ownedItems.push(item.id);
+    this.applyItemEffects(item.effects);
+    this.syncGoldBastionHp();
+    return true;
+  }
+
+  /** 开发期数值模拟辅助：按 ID 赋予指定常规祝福或无尽圣遗物（严格走正式 applyBlessingEffects 逻辑） */
+  public grantBlessingForSim(blessingId: string): boolean {
+    const b =
+      BLESSINGS.find((it) => it.id === blessingId) ??
+      ENDLESS_APEX_BLESSINGS.find((it) => it.id === blessingId);
+    if (!b) return false;
+    this.ownedBlessings.push(b.id);
+    this.applyBlessingEffects(b);
+    this.syncGoldBastionHp();
+    return true;
+  }
+
+  /** 开发期数值模拟辅助：设置当前持有金币并同步黄金壁垒生命加成 */
+  public setGoldForSim(amount: number): void {
+    this.gold = Math.max(0, Math.round(amount));
+    this.syncGoldBastionHp();
+    this.playerHp = Math.min(this.stats.maxHp, Math.max(this.playerHp, this.stats.maxHp));
+  }
+
   private applyBlessingEffects(b: BlessingDef): void {
     const eff = b.effects;
-    this.applyItemEffects(eff);
+    // V1.31 常规重复祝福长线递减：第 1~2 层保持 100%（普通章节 0 影响），第 3 层起平滑递减（保底 28%），
+    // 防止无尽百层近百次免费祝福把生命/护甲无限滚雪球成站桩不死神
+    const isApexRelic = typeof b.maxStacks === 'number';
+    let scale = 1;
+    if (!isApexRelic) {
+      const totalOwned = this.ownedBlessings.filter((id) => id === b.id).length;
+      const prevStacks = Math.max(0, totalOwned - 1);
+      if (prevStacks === 2) scale = 0.72;
+      else if (prevStacks === 3) scale = 0.55;
+      else if (prevStacks >= 4) scale = Math.max(0.28, 1 / (1 + 0.42 * (prevStacks - 1)));
+    }
+
+    if (scale >= 0.999) {
+      this.applyItemEffects(eff);
+    } else {
+      this.applyItemEffects({
+        maxHp: eff.maxHp ? Math.max(4, Math.round(eff.maxHp * scale)) : undefined,
+        damagePct: eff.damagePct ? +(eff.damagePct * scale).toFixed(4) : undefined,
+        attackSpeedPct: eff.attackSpeedPct ? +(eff.attackSpeedPct * scale).toFixed(4) : undefined,
+        moveSpeedPct: eff.moveSpeedPct ? +(eff.moveSpeedPct * scale).toFixed(4) : undefined,
+        critPct: eff.critPct ? +(eff.critPct * scale).toFixed(4) : undefined,
+        lifesteal: eff.lifesteal ? Math.max(1, Math.round(eff.lifesteal * scale)) : undefined,
+        armor: eff.armor ? Math.max(1, Math.round(eff.armor * scale)) : undefined,
+        pickupRangePct: eff.pickupRangePct ? +(eff.pickupRangePct * scale).toFixed(4) : undefined,
+        dodgePct: eff.dodgePct ? +(eff.dodgePct * scale).toFixed(4) : undefined,
+        skillCdPct: eff.skillCdPct ? +(eff.skillCdPct * scale).toFixed(4) : undefined,
+        goldBonusPct: eff.goldBonusPct ? +(eff.goldBonusPct * scale).toFixed(4) : undefined,
+        bonusPierce: eff.bonusPierce ? Math.max(1, Math.round(eff.bonusPierce * scale)) : undefined,
+      });
+    }
+
     if (eff.burnOnCrit) this.stats.burnOnCrit = true;
-    if (eff.healOnSkill) this.stats.healOnSkill += eff.healOnSkill;
+    if (eff.healOnSkill) this.stats.healOnSkill += Math.max(1, Math.round(eff.healOnSkill * scale));
     if (eff.healOnGold) this.stats.healOnGold = true;
     if (eff.phaseShieldStacks) {
       this.stats.phaseShieldMax += eff.phaseShieldStacks;
@@ -1025,16 +1168,24 @@ export class GameEngine {
   }
 
   /**
-   * V1.25 波次通胀公式：
+   * V1.29 波次通胀公式：
    * - 常规模式：+13%/波 + 2*(w-1)，对齐 12/15 波毕业节奏
-   * - 无尽模式：+13%/波 叠加 1.046^(w-8)，W15~W25 每波恰好咬合超限核心，W30+ 形成深渊冲榜壁垒
+   * - 无尽模式 W1~W30：保留原有温和指数增长（+13%/波 叠加 1.046^(w-8)）
+   * - 无尽模式 W31+：锚定 W30 物价改线性 +2.5%/波，彻底消除高层物价飙到数万买不起的死循环
    */
   public getInflatedShopPrice(basePrice: number): number {
     const wave = this.waveIndex + 1;
     if (this.endlessMode) {
-      const baseInflated = basePrice * (1 + (wave - 1) * 0.13) + (wave - 1) * 2;
-      const endlessFactor = Math.pow(1.046, Math.max(0, wave - 8));
-      return Math.max(basePrice, Math.round(baseInflated * endlessFactor));
+      if (wave <= 30) {
+        const baseInflated = basePrice * (1 + (wave - 1) * 0.13) + (wave - 1) * 2;
+        const endlessFactor = Math.pow(1.046, Math.max(0, wave - 8));
+        return Math.max(basePrice, Math.round(baseInflated * endlessFactor));
+      }
+      const w30Price = Math.max(
+        basePrice,
+        Math.round((basePrice * (1 + 29 * 0.13) + 29 * 2) * Math.pow(1.046, 22)),
+      );
+      return Math.max(basePrice, Math.round(w30Price * (1 + 0.025 * (wave - 30))));
     }
     const totalWaves = this.getTotalWavesInChapter();
     const lateStart = Math.max(10, totalWaves - 2);
@@ -1245,7 +1396,7 @@ export class GameEngine {
         const pickPool = lowestPool.length >= 2 || this.rng() < 0.7 ? lowestPool : this.weapons;
         const targetW = pickPool[Math.floor(this.rng() * pickPool.length)] ?? this.weapons[0];
         const def = WEAPONS[targetW.defId] ?? WEAPON_LIST[0];
-        const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.12));
+        const ocPriceBase = Math.round(def.price * 2.15 * (1 + targetW.overclockLevel * 0.04));
         generated.push({
           offerId: this.nextId++,
           kind: 'weapon',
@@ -1398,6 +1549,9 @@ export class GameEngine {
 
   public triggerDashSlash(input: InputState): boolean {
     if (this.phase !== 'combat' || this.dashCooldown > 0 || this.hasBlockingActiveUlt()) return false;
+    // V1.29 技能绝对重施间隔 1.5s（防副官减CD/高频减CD叠加出无限无敌循环；沙盒观摩不限）
+    if (!this.sandboxMode && this.elapsedSec - this.lastSkillCastTime < 1.5 - 1e-6) return false;
+    this.lastSkillCastTime = this.elapsedSec;
 
     const hero = this.getActiveHero();
     const skin = this.getActiveSkin();
@@ -1424,7 +1578,19 @@ export class GameEngine {
 
     this.dashCooldown = this.getEffectiveSkillCooldown();
     if (this.stats.healOnSkill > 0) {
+      const hpBefore = this.playerHp;
       this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.healOnSkill);
+      if (this.onCombatTelemetry) {
+        const eff = Math.max(0, this.playerHp - hpBefore);
+        this.onCombatTelemetry({
+          kind: 'heal',
+          timeSec: this.elapsedSec,
+          source: 'skill',
+          attempted: this.stats.healOnSkill,
+          effective: eff,
+          overheal: Math.max(0, this.stats.healOnSkill - eff),
+        });
+      }
       this.pushFloatingText({
         x: this.playerX,
         y: this.playerY - 30,
@@ -1701,21 +1867,21 @@ export class GameEngine {
         maxRadius: 155 * skillScale,
         color: primaryCol,
         accentColor: secondaryCol,
-        kind: 'arcane_hex',
-        life: 0.42,
-        maxLife: 0.42,
+        kind: 'void_rift',
+        life: 0.38,
+        maxLife: 0.38,
         rotation: angle,
       });
       this.pushShockwave({
         x: endX,
         y: endY,
         maxRadius: 155 * skillScale,
-        color: secondaryCol,
-        accentColor: primaryCol,
-        kind: 'arcane_hex',
-        life: 0.42,
-        maxLife: 0.42,
-        rotation: -angle,
+        color: primaryCol,
+        accentColor: secondaryCol,
+        kind: 'void_rift',
+        life: 0.38,
+        maxLife: 0.38,
+        rotation: angle + 1.1,
       });
       this.spawnBurstParticles(startX, startY, primaryCol, 14);
     } else {
@@ -1812,31 +1978,30 @@ export class GameEngine {
   /** 被 FIFO 替换的旧影阵提前引爆 1.25× 残影终结斩，保证高频连闪零浪费 */
   private detonateShadowSingularityFinisher(z: UltimateZoneEntity): void {
     const finDmg = Math.round(z.damage * 1.25);
-    for (const off of [-0.75, 0.75]) {
-      const a = z.rotation + off;
-      this.pushBeam({
-        x1: z.x - Math.cos(a) * z.radius * 1.08,
-        y1: z.y - Math.sin(a) * z.radius * 1.08,
-        x2: z.x + Math.cos(a) * z.radius * 1.08,
-        y2: z.y + Math.sin(a) * z.radius * 1.08,
-        color: z.accentColor,
-        coreColor: '#ffffff',
-        width: 22,
-        life: 0.26,
-        maxLife: 0.26,
+    for (let k = 0; k < 3; k++) {
+      this.pushSlashBurst({
+        x: z.x,
+        y: z.y,
+        angle: z.rotation + (k * Math.PI * 2) / 3,
+        radius: z.radius * 1.12,
+        spread: Math.PI * 0.95,
+        color: k === 0 ? z.accentColor : z.color,
+        life: 0.28,
+        maxLife: 0.28,
       });
     }
     this.pushShockwave({
       x: z.x,
       y: z.y,
-      maxRadius: z.radius * 1.12,
+      maxRadius: z.radius * 1.18,
       color: z.color,
       accentColor: '#fde047',
-      kind: 'arcane_hex',
-      life: 0.36,
-      maxLife: 0.36,
-      rotation: z.rotation + 0.4,
+      kind: 'void_rift',
+      life: 0.4,
+      maxLife: 0.4,
+      rotation: z.rotation + 0.55,
     });
+    this.spawnBurstParticles(z.x, z.y, z.color, 18);
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
       if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius * 1.08 + e.radius) {
@@ -1972,7 +2137,14 @@ export class GameEngine {
       this.triggerShake(0.4, 10);
       this.onSound?.('ult');
     }
-    if (this.phase === 'combat' && ((isBossWave && !activeBoss) || (!isBossWave && this.waveTimeLeft <= 0))) {
+    if (this.bossDeathLingerTimer > 0) {
+      this.bossDeathLingerTimer = Math.max(0, this.bossDeathLingerTimer - dt);
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.25);
+    }
+    if (
+      this.phase === 'combat' &&
+      ((isBossWave && !activeBoss && this.bossDeathLingerTimer <= 0) || (!isBossWave && this.waveTimeLeft <= 0))
+    ) {
       this.completeWave();
     }
   }
@@ -2136,32 +2308,40 @@ export class GameEngine {
             this.onSound?.('shoot');
           }
         } else if (z.kind === 'shadow_singularity') {
-          // 🌌 影皇灵猫「影界绝狱」：奇点中心周期爆发 X 型次元交叉绝斩！
-          for (const off of [-0.75, 0.75]) {
-            const a = z.rotation + off;
-            this.pushBeam({
-              x1: z.x - Math.cos(a) * z.radius,
-              y1: z.y - Math.sin(a) * z.radius,
-              x2: z.x + Math.cos(a) * z.radius,
-              y2: z.y + Math.sin(a) * z.radius,
-              color: z.color,
-              coreColor: '#ffffff',
-              width: 16,
-              life: 0.22,
-              maxLife: 0.22,
-            });
-          }
+          // 🌌 影皇灵猫「影界绝狱」：虚空黑洞奇点周期迸发双弧影刃乱舞 + 次元空间裂隙绝斩！
+          const slashBase = z.rotation + z.pulsesDone * 1.05;
+          this.pushSlashBurst({
+            x: z.x,
+            y: z.y,
+            angle: slashBase,
+            radius: z.radius * 0.96,
+            spread: Math.PI * 0.9,
+            color: z.color,
+            life: 0.24,
+            maxLife: 0.24,
+          });
+          this.pushSlashBurst({
+            x: z.x,
+            y: z.y,
+            angle: slashBase + Math.PI,
+            radius: z.radius * 0.84,
+            spread: Math.PI * 0.78,
+            color: z.accentColor,
+            life: 0.22,
+            maxLife: 0.22,
+          });
           this.pushShockwave({
             x: z.x,
             y: z.y,
             maxRadius: z.radius,
-            color: z.accentColor,
-            accentColor: z.color,
-            kind: 'arcane_hex',
-            life: 0.32,
-            maxLife: 0.32,
-            rotation: z.rotation,
+            color: z.color,
+            accentColor: z.accentColor,
+            kind: 'void_rift',
+            life: 0.34,
+            maxLife: 0.34,
+            rotation: slashBase * 0.7,
           });
+          this.spawnBurstParticles(z.x, z.y, z.color, 6);
           for (const e of this.enemies) {
             if (e.hp <= 0) continue;
             if (Math.hypot(e.x - z.x, e.y - z.y) <= z.radius + e.radius) {
@@ -2276,26 +2456,28 @@ export class GameEngine {
       this.prevWalkSin = 0;
     }
 
-    // V1.25 防站桩挂机行为反制（困难/噩梦章节或无尽第 6 层起）：
-    // 玩家在 28px 范围内连续站桩 >= 4.5s 时，脚下召唤 1.1s 清晰预警红圈轰炸，打破“站着不动挂机”最优解
+    // V1.31 防站桩挂机行为反制（困难/噩梦章节或无尽第 6 层起）：
+    // 玩家在 28px 范围内连续站桩 >= 4.5s（无尽 W31+ 缩短至 2.8s 并升级为穿盾/高伤天基点名）召唤清晰预警红圈轰炸，打破站桩挂机最优解
     const antiCampEnabled =
       (!this.endlessMode && (this.chapterId === 'shrine' || this.chapterId === 'void')) ||
       (this.endlessMode && this.waveIndex >= 5);
-    if (antiCampEnabled && this.waveTimeLeft > 2.5) {
+    if (antiCampEnabled && this.waveTimeLeft > 2.0) {
       if (Math.hypot(this.playerX - this.antiCampAnchorX, this.playerY - this.antiCampAnchorY) > 28) {
         this.antiCampAnchorX = this.playerX;
         this.antiCampAnchorY = this.playerY;
         this.antiCampTimer = 0;
       } else {
         this.antiCampTimer += dt;
-        if (this.antiCampTimer >= 4.5) {
+        const campThreshold = this.endlessMode && this.waveIndex >= 30 ? 2.8 : 4.5;
+        if (this.antiCampTimer >= campThreshold) {
           this.antiCampTimer = 0;
           const ch = CHAPTERS[this.chapterId];
           const endlessScale = this.endlessMode ? getEndlessScaling(this.waveIndex, this.endlessBossKills).dmgMult : 1;
+          const deepMult = this.endlessMode && this.waveIndex >= 30 ? 1.55 : 1;
           const baseDmg = Math.round(
-            (18 + this.waveIndex * 2.2) * (this.endlessMode ? 1.15 * endlessScale : ch.dmgMult),
+            (18 + this.waveIndex * 2.2) * (this.endlessMode ? 1.15 * endlessScale : ch.dmgMult) * deepMult,
           );
-          this.spawnHazard(this.playerX, this.playerY, 62, 1.1, baseDmg, '#f43f5e');
+          this.spawnHazard(this.playerX, this.playerY, 66, 0.95, baseDmg, '#f43f5e');
           this.pushFloatingText({
             x: this.playerX,
             y: this.playerY - 34,
@@ -2534,20 +2716,22 @@ export class GameEngine {
   ): EnemyEntity {
     const def = ENEMIES[kind];
     const ch = CHAPTERS[this.chapterId];
-    // V1.21 无尽模式使用统一三段式基准倍率（不再被第 3 章 1.65× 血量系数二次暴击，确保从任意章节续战无尽都公平平滑！）
+    // V1.29 无尽模式使用锚定 W30 按角色分轨曲线（normal / elite / boss），31+ 层不再对 waveHpCurve 二次叠加
+    const endlessRole: 'normal' | 'elite' | 'boss' = def.isBoss ? 'boss' : isElite ? 'elite' : 'normal';
     const endlessCurve = this.endlessMode
-      ? getEndlessScaling(this.waveIndex, this.endlessBossKills)
+      ? getEndlessScaling(this.waveIndex, this.endlessBossKills, endlessRole)
       : null;
     const baseChapterHpMult = this.endlessMode ? 1.0 : ch.hpMult;
     const baseChapterDmgMult = this.endlessMode ? 1.15 : ch.dmgMult;
     const endlessHpExtra = endlessCurve ? endlessCurve.hpMult : 1;
     const endlessDmgExtra = endlessCurve ? endlessCurve.dmgMult : 1;
-    // 非线性波次血量曲线：仅 CH.01 新手章保留前两波血量折减，CH.02/CH.03 与无尽直面全额压迫感！
+    // 非线性波次血量曲线：仅 CH.01 新手章保留前两波血量折减；无尽 31+ 层锚定 W30（w=29）避免与幂曲线双重叠乘
     const useEarlyRamp = !this.endlessMode && this.chapterId === 'bamboo';
     const earlyRamp = useEarlyRamp ? (this.waveIndex === 0 ? 0.72 : this.waveIndex === 1 ? 0.88 : 1) : 1;
+    const hpWaveIdx = this.endlessMode ? Math.min(this.waveIndex, 29) : this.waveIndex;
     const waveHpCurve = def.isBoss
-      ? 1 + this.waveIndex * 0.3
-      : (1 + this.waveIndex * 0.22 + Math.pow(Math.max(0, this.waveIndex - 2), 1.38) * 0.1) * earlyRamp;
+      ? 1 + hpWaveIdx * 0.3
+      : (1 + hpWaveIdx * 0.22 + Math.pow(Math.max(0, hpWaveIdx - 2), 1.38) * 0.1) * earlyRamp;
     const hpExtra = options?.hpMultOverride ?? 1;
     const hpScale = waveHpCurve * baseChapterHpMult * endlessHpExtra * (isElite ? 12 : 1) * hpExtra;
     // V1.25 消除无尽模式伤害双重叠乘：无尽基础斜率在 W10 封顶 1.54×，中后期全权交由 getEndlessScaling 统一控制，避免 25+ 层 Boss 一碰即秒！
@@ -3901,7 +4085,7 @@ export class GameEngine {
       if (Math.abs(diff) <= hitCone || dist < e.radius + 22) {
         w.hitIdsThisSwing.add(e.id);
         const isCrit = this.rng() < critChance;
-        const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1));
+        const dmg = Math.round(rawDmg * (isCrit ? this.getEffectiveCritDamageMult(critChance) : 1));
         this.damageEnemy(e, dmg, isCrit, w.mountX, w.mountY, def.knockback, w.uid, true, def.element);
 
         // 雷霆长枪 T3/T4 的天降落雷与 T4 传导二次天雷已统一由突刺射出的 thunder_lance 结算，
@@ -4152,7 +4336,7 @@ export class GameEngine {
     // 按持续放电节拍换算单跳伤害（总 DPS 与原本单发齐平且更稳定流畅）
     const baseTickDmg = rawDmg * 0.28;
     const isCrit = this.rng() < critChance;
-    const primaryDmg = Math.max(1, Math.round(baseTickDmg * (isCrit ? this.getEffectiveCritDamageMult() : 1)));
+    const primaryDmg = Math.max(1, Math.round(baseTickDmg * (isCrit ? this.getEffectiveCritDamageMult(critChance) : 1)));
     const allowPrimaryProc = w.arcPulseCount % 2 === 1;
 
     this.damageEnemy(
@@ -4287,7 +4471,7 @@ export class GameEngine {
       if (e.hp <= 0) continue;
       const isCrit = this.rng() < critChance;
       const overlapMult = 1 + (hits - 1) * 0.25;
-      const dmg = Math.max(1, Math.round(rawDmg * overlapMult * (isCrit ? this.getEffectiveCritDamageMult() : 1)));
+      const dmg = Math.max(1, Math.round(rawDmg * overlapMult * (isCrit ? this.getEffectiveCritDamageMult(critChance) : 1)));
       // 持续高频跳伤按 55% 权重触发雷链/元素附着，保持电浆灼烧爽感同时防止每 0.2s 爆池
       const allowProc = this.rng() < 0.55;
       this.damageEnemy(
@@ -4494,7 +4678,7 @@ export class GameEngine {
         if (Math.hypot(e.x - p.x, e.y - p.y) <= e.radius + p.radius + 3) {
           p.hitIds.add(e.id);
           const isCrit = this.rng() < p.critChance;
-          const dmg = Math.round(p.damage * (isCrit ? this.getEffectiveCritDamageMult() : 1));
+          const dmg = Math.round(p.damage * (isCrit ? this.getEffectiveCritDamageMult(p.critChance) : 1));
           this.damageEnemy(
             e,
             dmg,
@@ -4670,37 +4854,59 @@ export class GameEngine {
           if (e.shieldTimer && e.shieldTimer > 0) dotMult *= 0.5;
           if (e.kind === 'boss_catgod' && this.hasActiveBossPylon()) dotMult *= 0.4;
           if (e.phaseTransitionTimer && e.phaseTransitionTimer > 0) dotMult *= 0.15;
-          let tickDmg = Math.max(1, Math.round((e.burnDps ?? 10) * 0.5 * dotMult));
+          const hpBeforeDot = e.hp;
+          const rawTickDmg = Math.max(1, Math.round((e.burnDps ?? 10) * 0.5 * dotMult));
+          let tickDmg = rawTickDmg;
           let nextHp = e.hp - tickDmg;
           if (e.isBoss) {
             if (e.bossPhase === 1) {
               const gate2 = Math.floor(e.maxHp * 0.7);
               if (nextHp < gate2) {
                 nextHp = gate2;
-                tickDmg = Math.max(1, e.hp - nextHp);
+                tickDmg = Math.max(0, e.hp - nextHp);
               }
             } else if (e.bossPhase === 2) {
               const gate3 = Math.floor(e.maxHp * 0.35);
               if (nextHp < gate3) {
                 nextHp = gate3;
-                tickDmg = Math.max(1, e.hp - nextHp);
+                tickDmg = Math.max(0, e.hp - nextHp);
               }
             }
           }
           e.hp = nextHp;
-          this.pushFloatingText({
-            x: e.x + (this.rng() - 0.5) * 12,
-            y: e.y - e.radius - 4,
-            vy: -36,
-            text: `${tickDmg}`,
-            color: '#fb923c',
-            crit: false,
-            life: 0.42,
-            maxLife: 0.42,
-            enemyId: e.id,
-            numericValue: tickDmg,
-            isNumericDamage: true,
-          });
+          if (this.onCombatTelemetry) {
+            const effDot = Math.max(0, hpBeforeDot - Math.max(0, nextHp));
+            const phaseLoss = Math.max(0, rawTickDmg - (hpBeforeDot - nextHp));
+            this.onCombatTelemetry({
+              kind: 'damage',
+              timeSec: this.elapsedSec,
+              source: 'dot',
+              targetRole: e.bossPylon ? 'pylon' : e.isBoss ? 'boss' : e.isElite ? 'elite' : 'normal',
+              targetKind: e.kind,
+              rawAfterMult: rawTickDmg,
+              hitCapLoss: 0,
+              phaseGateLoss: phaseLoss,
+              effectiveDamage: effDot,
+              overkill: Math.max(0, tickDmg - effDot),
+              crit: false,
+              element: 'fire',
+            });
+          }
+          if (tickDmg > 0) {
+            this.pushFloatingText({
+              x: e.x + (this.rng() - 0.5) * 12,
+              y: e.y - e.radius - 4,
+              vy: -36,
+              text: `${tickDmg}`,
+              color: '#fb923c',
+              crit: false,
+              life: 0.42,
+              maxLife: 0.42,
+              enemyId: e.id,
+              numericValue: tickDmg,
+              isNumericDamage: true,
+            });
+          }
         }
       }
 
@@ -4722,7 +4928,7 @@ export class GameEngine {
               const pylon = this.spawnEnemyAt('turret', px, py, false);
               pylon.bossPylon = true;
               pylon.isSummonedMinion = true;
-              pylon.maxHp = Math.max(680, Math.round(e.maxHp * 0.08));
+              pylon.maxHp = Math.max(480, Math.round(e.maxHp * 0.04));
               pylon.hp = pylon.maxHp;
               pylon.speed = 0;
               pylon.radius = 21;
@@ -4851,7 +5057,7 @@ export class GameEngine {
                 const pylon = this.spawnEnemyAt('turret', px, py, false);
                 pylon.bossPylon = true;
                 pylon.isSummonedMinion = true;
-                pylon.maxHp = Math.max(600, Math.round(e.maxHp * 0.065));
+                pylon.maxHp = Math.max(420, Math.round(e.maxHp * 0.03));
                 pylon.hp = pylon.maxHp;
                 pylon.speed = 0;
                 pylon.radius = 20;
@@ -6884,7 +7090,7 @@ export class GameEngine {
     allowThunderProc = true,
     element?: ElementType,
   ): void {
-    // 减伤与易伤：纸伞开伞 65% 减伤 / 重甲精英护盾 50% 减伤 / 零号猫神护盾塔 75% 减伤 / Boss 转场 85% 减伤 / 磁锁破甲 +25%
+    // 减伤与易伤：纸伞开伞 65% 减伤 / 重甲精英护盾 50% 减伤 / 零号猫神护盾塔 60% 减伤 / Boss 转场 85% 减伤 / 磁锁破甲 +25%
     let mult = 1;
     if (enemy.kind === 'parasol' && enemy.aiState === 'action') mult *= 0.35;
     if (enemy.shieldTimer && enemy.shieldTimer > 0) mult *= 0.5;
@@ -6892,12 +7098,15 @@ export class GameEngine {
     if (enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0) mult *= 0.15;
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
     if (enemy.bossBreakTimer && enemy.bossBreakTimer > 0) mult *= 1.22;
-    // V1.22 无尽「穿甲重击」：基于自身面板对首领与精英额外增伤（无百分比白嫖）
-    if ((enemy.isBoss || enemy.isElite) && this.stats.bossDamagePct > 0) {
-      mult *= 1 + this.stats.bossDamagePct;
+    // V1.31 穿甲重击 + 护甲溢出(>54)转化首领/精英特攻（每溢 1 点护甲 +0.35% 精英/首领伤，封顶 +25%，避免后期护甲成死属性）
+    const armorOverflowBonus = this.stats.armor > 54 ? Math.min(0.25, (this.stats.armor - 54) * 0.0035) : 0;
+    if ((enemy.isBoss || enemy.isElite) && (this.stats.bossDamagePct > 0 || armorOverflowBonus > 0)) {
+      mult *= 1 + this.stats.bossDamagePct + armorOverflowBonus;
     }
 
-    let finalDamage = Math.max(1, Math.round(damage * mult));
+    const hpBefore = enemy.hp;
+    const rawAfterMult = Math.max(1, Math.round(damage * mult));
+    let finalDamage = rawAfterMult;
     // 防瞬秒单次伤上限（Anti-One-Shot Cap）：Boss 单击最多扣 4.5% 最大生命，精英最多扣 7%
     if (enemy.isBoss) {
       const cap = Math.max(14, Math.round(enemy.maxHp * 0.045));
@@ -6906,25 +7115,50 @@ export class GameEngine {
       const cap = Math.max(14, Math.round(enemy.maxHp * 0.07));
       finalDamage = Math.min(finalDamage, cap);
     }
+    const afterHitCap = finalDamage;
 
-    // Boss 阶段硬锁血阀（保证 P1->P2 70% 与 P2->P3 35% 转场不被一击跳过）
+    // Boss 阶段硬锁血阀（保证 P1->P2 70% 与 P2->P3 35% 转场不被一击跳过；已贴门槛时实际扣血为 0，不记假 1 伤）
     let nextHp = enemy.hp - finalDamage;
     if (enemy.isBoss) {
       if (enemy.bossPhase === 1) {
         const gate2 = Math.floor(enemy.maxHp * 0.7);
         if (nextHp < gate2) {
           nextHp = gate2;
-          finalDamage = Math.max(1, enemy.hp - nextHp);
+          finalDamage = Math.max(0, enemy.hp - nextHp);
         }
       } else if (enemy.bossPhase === 2) {
         const gate3 = Math.floor(enemy.maxHp * 0.35);
         if (nextHp < gate3) {
           nextHp = gate3;
-          finalDamage = Math.max(1, enemy.hp - nextHp);
+          finalDamage = Math.max(0, enemy.hp - nextHp);
         }
       }
     }
     enemy.hp = nextHp;
+    if (this.onCombatTelemetry) {
+      const srcWeapon = typeof source === 'number' ? this.weapons.find((it) => it.uid === source) : undefined;
+      const effDmg = Math.max(0, hpBefore - Math.max(0, nextHp));
+      const actualDrop = Math.max(0, hpBefore - nextHp);
+      this.onCombatTelemetry({
+        kind: 'damage',
+        timeSec: this.elapsedSec,
+        source: source === 'skill' ? 'skill' : 'weapon',
+        weaponUid: srcWeapon?.uid,
+        weaponDefId: srcWeapon?.defId,
+        targetRole: enemy.bossPylon ? 'pylon' : enemy.isBoss ? 'boss' : enemy.isElite ? 'elite' : 'normal',
+        targetKind: enemy.kind,
+        rawAfterMult,
+        hitCapLoss: Math.max(0, rawAfterMult - afterHitCap),
+        phaseGateLoss: Math.max(0, afterHitCap - actualDrop),
+        effectiveDamage: effDmg,
+        overkill: Math.max(0, finalDamage - effDmg),
+        crit,
+        element,
+      });
+    }
+    if (finalDamage <= 0) {
+      return;
+    }
     enemy.flashTimer = 0.09;
     enemy.hitSquash = 1.0;
     enemy.lastHitAngle = Math.atan2(enemy.y - fromY, enemy.x - fromX);
@@ -6957,8 +7191,32 @@ export class GameEngine {
       enemy.knockVy += (dy / d) * knockback;
     }
 
-    if (crit && this.stats.lifesteal > 0) {
-      this.playerHp = Math.min(this.stats.maxHp, this.playerHp + this.stats.lifesteal);
+    // V1.29 暴击吸血温和限频：仅直接武器有效暴击触发（技能/派生不触发），共享 0.12s ICD 且每 1s 窗口上限 max(12, 8% MaxHP)
+    if (crit && this.stats.lifesteal > 0 && source !== 'skill' && allowThunderProc && finalDamage > 0) {
+      if (this.elapsedSec - this.critHealWindowStart >= 1.0) {
+        this.critHealWindowStart = this.elapsedSec;
+        this.critHealWindowUsed = 0;
+      }
+      const critBudget = Math.max(12, Math.round(this.stats.maxHp * 0.08));
+      const remainBudget = Math.max(0, critBudget - this.critHealWindowUsed);
+      if (this.elapsedSec - this.lastCritHealTime >= 0.12 - 1e-6 && remainBudget > 0) {
+        this.lastCritHealTime = this.elapsedSec;
+        const healAllowed = Math.min(this.stats.lifesteal, remainBudget);
+        const hpBeforeHeal = this.playerHp;
+        this.playerHp = Math.min(this.stats.maxHp, this.playerHp + healAllowed);
+        const eff = Math.max(0, this.playerHp - hpBeforeHeal);
+        this.critHealWindowUsed += eff;
+        if (this.onCombatTelemetry) {
+          this.onCombatTelemetry({
+            kind: 'heal',
+            timeSec: this.elapsedSec,
+            source: 'crit',
+            attempted: this.stats.lifesteal,
+            effective: eff,
+            overheal: Math.max(0, healAllowed - eff),
+          });
+        }
+      }
     }
 
     this.pushFloatingText({
@@ -6986,9 +7244,17 @@ export class GameEngine {
             : '#e0f2fe';
     this.spawnBurstParticles(enemy.x, enemy.y, hitSparkCol, crit ? 5 : 3);
     if (crit) {
-      // 行业最佳实践：普攻高频暴击不触发全屏定格顿帧；且严禁技能自身暴击自刷冷却（仅武器暴击在非阻塞期减 0.025s CD）
-      if (source !== 'skill' && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
-        this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+      // V1.29：仅武器直接暴击在非阻塞期减 0.025s CD，且共享每 1s 窗口最多减 0.35s
+      if (source !== 'skill' && allowThunderProc && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
+        if (this.elapsedSec - this.cdrWindowStart >= 1.0) {
+          this.cdrWindowStart = this.elapsedSec;
+          this.cdrWindowUsed = 0;
+        }
+        const cdrStep = Math.min(0.025, Math.max(0, 0.35 - this.cdrWindowUsed));
+        if (cdrStep > 0) {
+          this.dashCooldown = Math.max(0, this.dashCooldown - cdrStep);
+          this.cdrWindowUsed += cdrStep;
+        }
       }
       this.onSound?.('crit');
       // 金色祝福「烈焰爆裂」：暴击引爆范围炎爆
@@ -7307,9 +7573,17 @@ export class GameEngine {
     this.comboCount += 1;
     this.comboTimer = 3.5;
     if (this.comboCount > this.maxCombo) this.maxCombo = this.comboCount;
-    // 武器击杀小幅缩减大招冷却 0.025s（严禁技能自身击杀自刷 CD 防永动无敌，且引导大招期间暂停）
+    // 武器击杀小幅缩减大招冷却 0.025s（严禁技能自身击杀自刷 CD，共享每 1s 窗口最多 0.35s）
     if (!e.killedBySkill && this.dashCooldown > 0 && !this.hasBlockingActiveUlt()) {
-      this.dashCooldown = Math.max(0, this.dashCooldown - 0.025);
+      if (this.elapsedSec - this.cdrWindowStart >= 1.0) {
+        this.cdrWindowStart = this.elapsedSec;
+        this.cdrWindowUsed = 0;
+      }
+      const cdrStep = Math.min(0.025, Math.max(0, 0.35 - this.cdrWindowUsed));
+      if (cdrStep > 0) {
+        this.dashCooldown = Math.max(0, this.dashCooldown - cdrStep);
+        this.cdrWindowUsed += cdrStep;
+      }
     }
     // 记录武器击杀数，结算时永久累积武器熟练度
     if (e.lastHitWeaponDefId) {
@@ -7321,6 +7595,12 @@ export class GameEngine {
     this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : e.isElite ? 85 : 34);
     if (e.isBoss) {
       this.spawnBossDeathEffect(e);
+      this.bossDeathLingerTimer = 1.65;
+      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 2.0);
+      this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
+      this.rotatingLasers = [];
+      this.hazards = [];
+      this.bossLines = [];
       this.hitstopTimer = Math.max(this.hitstopTimer, 0.08);
       this.triggerShake(0.55, 11);
       this.onSound?.('ult');
@@ -7348,6 +7628,16 @@ export class GameEngine {
       this.triggerShake(0.24, 7.2);
     }
     this.onSound?.('kill');
+    if (this.onCombatTelemetry) {
+      this.onCombatTelemetry({
+        kind: 'kill',
+        timeSec: this.elapsedSec,
+        targetRole: e.bossPylon ? 'pylon' : e.isBoss ? 'boss' : e.isElite ? 'elite' : 'normal',
+        targetKind: e.kind,
+        weaponDefId: e.lastHitWeaponDefId,
+        killedBySkill: Boolean(e.killedBySkill),
+      });
+    }
 
     // 分裂数据体死亡时分裂出 2 只小型急速史莱姆（标记 isSummonedMinion=true 堵住双倍白嫖金币漏洞）
     if (e.kind === 'splitter' && this.enemies.length < 65) {
@@ -7364,7 +7654,19 @@ export class GameEngine {
     // 击杀首领职能副官：不弹宝箱打断 Boss 战走位，改为立刻触发破局收益（回血 18% + 大招减CD 4s + 清杂弹 + 首领 5s 破防易伤）
     if (e.isBossLieutenant) {
       const healAmt = Math.max(18, Math.round(this.stats.maxHp * 0.18));
+      const hpBefore = this.playerHp;
       this.playerHp = Math.min(this.stats.maxHp, this.playerHp + healAmt);
+      if (this.onCombatTelemetry) {
+        const eff = Math.max(0, this.playerHp - hpBefore);
+        this.onCombatTelemetry({
+          kind: 'heal',
+          timeSec: this.elapsedSec,
+          source: 'encounter',
+          attempted: healAmt,
+          effective: eff,
+          overheal: Math.max(0, healAmt - eff),
+        });
+      }
       if (this.dashCooldown > 0) {
         this.dashCooldown = Math.max(0, this.dashCooldown - 4);
       }
@@ -7410,9 +7712,21 @@ export class GameEngine {
         });
       } else {
         const bountyGold = Math.round((25 + this.waveIndex * 3) * (1 + this.stats.goldBonusPct));
-        const bonusHeal = Math.max(20, Math.round(this.stats.maxHp * 0.25));
+        const bonusHeal = Math.max(20, Math.round(this.stats.maxHp * (this.endlessMode && this.waveIndex >= 30 ? 0.14 : 0.25)));
         this.pushGoldPickup(e.x, e.y, bountyGold, true);
+        const hpBefore = this.playerHp;
         this.playerHp = Math.min(this.stats.maxHp, this.playerHp + bonusHeal);
+        if (this.onCombatTelemetry) {
+          const eff = Math.max(0, this.playerHp - hpBefore);
+          this.onCombatTelemetry({
+            kind: 'heal',
+            timeSec: this.elapsedSec,
+            source: 'encounter',
+            attempted: bonusHeal,
+            effective: eff,
+            overheal: Math.max(0, bonusHeal - eff),
+          });
+        }
         this.pushFloatingText({
           x: e.x,
           y: e.y - e.radius - 24,
@@ -7457,6 +7771,17 @@ export class GameEngine {
     const dodge = this.getEffectiveDodgeChance();
     if (dodge > 0 && this.rng() < dodge) {
       this.playerInvincibleTimer = 0.3;
+      if (this.onCombatTelemetry) {
+        this.onCombatTelemetry({
+          kind: 'player_hit',
+          timeSec: this.elapsedSec,
+          raw: rawDamage,
+          taken: 0,
+          dodged: true,
+          shielded: false,
+          hpAfter: this.playerHp,
+        });
+      }
       this.pushFloatingText({
         x: this.playerX,
         y: this.playerY - 28,
@@ -7470,10 +7795,21 @@ export class GameEngine {
       return;
     }
 
-    // V1.22 相位护盾（借鉴《土豆兄弟》缓步动物）：完全抵挡 1 次伤害并触发短暂无敌
+    // V1.31 相位护盾：完全抵挡 1 次伤害；破盾无敌收紧至 0.45s（防站桩连续吃满多段白嫖无敌帧）
     if (this.playerShieldCharges > 0) {
       this.playerShieldCharges -= 1;
-      this.playerInvincibleTimer = 0.85;
+      this.playerInvincibleTimer = 0.45;
+      if (this.onCombatTelemetry) {
+        this.onCombatTelemetry({
+          kind: 'player_hit',
+          timeSec: this.elapsedSec,
+          raw: rawDamage,
+          taken: 0,
+          dodged: false,
+          shielded: true,
+          hpAfter: this.playerHp,
+        });
+      }
       this.emitRing(this.playerX, this.playerY, '#38bdf8', 78);
       this.spawnBurstParticles(this.playerX, this.playerY, '#67e8f9', 10);
       this.triggerShake(0.14, 4);
@@ -7492,12 +7828,21 @@ export class GameEngine {
     }
 
     const scaledRaw = Math.round(rawDamage * this.stats.damageTakenMult);
-    // V1.25 百分比护甲减伤（armor / (armor + 18)，上限 75%），同时保底照顾前期低伤手感
+    // V1.29 纯百分比护甲减伤（armor / (armor + 18)，上限 75%），彻底移除旧版固定减伤兜底避免高甲变 1 点伤害
     const armorPct = this.getEffectiveArmorReductionPct();
-    const reducedByPct = Math.round(scaledRaw * (1 - armorPct));
-    const minFlatReduction = Math.min(Math.floor(Math.max(0, this.stats.armor) * 0.6), Math.max(0, scaledRaw - 1));
-    const taken = Math.max(1, Math.min(reducedByPct, scaledRaw - minFlatReduction));
+    const taken = Math.max(1, Math.round(scaledRaw * (1 - armorPct)));
     this.playerHp = Math.max(0, this.playerHp - taken);
+    if (this.onCombatTelemetry) {
+      this.onCombatTelemetry({
+        kind: 'player_hit',
+        timeSec: this.elapsedSec,
+        raw: scaledRaw,
+        taken,
+        dodged: false,
+        shielded: false,
+        hpAfter: this.playerHp,
+      });
+    }
     this.playerInvincibleTimer = 0.72;
     this.playerHurtFlash = 0.22;
     this.triggerShake(0.2, 6);
@@ -7542,9 +7887,22 @@ export class GameEngine {
       if (d < 22 || (pk.kind === 'chest' && d < 32)) {
         if (pk.kind === 'gold') {
           this.gold += pk.value;
+          this.waveEligibleGrossGold += pk.value;
           this.syncGoldBastionHp();
           if (this.stats.healOnGold) {
+            const hpBefore = this.playerHp;
             this.playerHp = Math.min(this.stats.maxHp, this.playerHp + 1);
+            if (this.onCombatTelemetry) {
+              const eff = Math.max(0, this.playerHp - hpBefore);
+              this.onCombatTelemetry({
+                kind: 'heal',
+                timeSec: this.elapsedSec,
+                source: 'gold',
+                attempted: 1,
+                effective: eff,
+                overheal: Math.max(0, 1 - eff),
+              });
+            }
           }
           this.onSound?.('gold');
         } else if (pk.kind === 'chest') {
@@ -7552,7 +7910,19 @@ export class GameEngine {
           this.openBlessingSelection();
           return;
         } else {
+          const hpBefore = this.playerHp;
           this.playerHp = Math.min(this.stats.maxHp, this.playerHp + pk.value);
+          if (this.onCombatTelemetry) {
+            const eff = Math.max(0, this.playerHp - hpBefore);
+            this.onCombatTelemetry({
+              kind: 'heal',
+              timeSec: this.elapsedSec,
+              source: 'pickup',
+              attempted: pk.value,
+              effective: eff,
+              overheal: Math.max(0, pk.value - eff),
+            });
+          }
           this.pushFloatingText({
             x: this.playerX,
             y: this.playerY - 26,
@@ -7575,8 +7945,10 @@ export class GameEngine {
     this.eliteEscapedLastWave = this.enemies.some((e) => e.isElite && !e.isBoss && e.hp > 0);
     let hasUnpickedChest = false;
     for (const pk of this.pickups) {
-      if (pk.kind === 'gold') this.gold += pk.value;
-      else if (pk.kind === 'chest') hasUnpickedChest = true;
+      if (pk.kind === 'gold') {
+        this.gold += pk.value;
+        this.waveEligibleGrossGold += pk.value;
+      } else if (pk.kind === 'chest') hasUnpickedChest = true;
     }
     this.pickups = [];
     this.enemies = [];
@@ -7593,13 +7965,24 @@ export class GameEngine {
       return;
     }
 
-    // V1.25 过波保底金币：常规模式适度收紧避免泛滥，无尽 Boss 发放高额赏金支撑超限核心
+    // V1.29 过波保底金币：无尽 31+ 层新增过波最低毛收入保底（0.5×当波基价20物价，只按本波合格毛收入差额补足，防买不起东西）
     if (this.endlessMode) {
       const bossBounty = spec.bossKind ? 45 + this.endlessBossKills * 24 : 0;
-      this.gold +=
+      const baseWaveReward =
         Math.round((7 + Math.min(12, this.waveIndex)) * 0.75) +
         Math.round(this.stats.waveBonusGold * 0.7) +
         bossBounty;
+      this.gold += baseWaveReward;
+      this.waveEligibleGrossGold += baseWaveReward;
+      const waveNum = this.waveIndex + 1;
+      if (waveNum >= 31) {
+        const minGrossFloor = Math.round(0.5 * this.getInflatedShopPrice(20));
+        const topUp = Math.max(0, minGrossFloor - this.waveEligibleGrossGold);
+        if (topUp > 0) {
+          this.gold += topUp;
+          this.waveEligibleGrossGold += topUp;
+        }
+      }
     } else {
       this.gold += 8 + Math.round(this.waveIndex * 1.0) + this.stats.waveBonusGold;
     }

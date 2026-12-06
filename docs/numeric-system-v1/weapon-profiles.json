@@ -1,0 +1,202 @@
+[
+  {
+    "id": "katana",
+    "name": "星钢太刀",
+    "style": "slash",
+    "tags": [
+      "blade"
+    ],
+    "element": "ice",
+    "baseDamage": 24,
+    "cooldownSec": 0.88,
+    "basePrice": 18,
+    "range": 108,
+    "role": "近战均衡",
+    "budgetNote": "近距斩击与中距霜刃，保留控场",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "spear",
+    "name": "雷霆长枪",
+    "style": "thrust",
+    "tags": [
+      "thunder"
+    ],
+    "element": "thunder",
+    "baseDamage": 30,
+    "cooldownSec": 0.98,
+    "basePrice": 20,
+    "range": 145,
+    "role": "直线穿透",
+    "budgetNote": "本体突刺、雷矛与落雷按同根攻击归因",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "dagger",
+    "name": "疾风双刃",
+    "style": "slash",
+    "tags": [
+      "blade",
+      "swift"
+    ],
+    "element": "fire",
+    "baseDamage": 14,
+    "cooldownSec": 0.44,
+    "basePrice": 16,
+    "range": 84,
+    "role": "高频近战",
+    "budgetNote": "高暴击与单次攻击炎爆，避免每个目标递归放大",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "scythe",
+    "name": "绯月镰刀",
+    "style": "slash",
+    "tags": [
+      "blade",
+      "arcane"
+    ],
+    "element": "fire",
+    "baseDamage": 36,
+    "cooldownSec": 1.24,
+    "basePrice": 24,
+    "range": 132,
+    "role": "范围近战",
+    "budgetNote": "大弧与360度收割，远程炎浪补覆盖",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "arc_coil",
+    "name": "磁暴电弧圈",
+    "style": "ranged",
+    "tags": [
+      "thunder",
+      "arcane"
+    ],
+    "element": "thunder",
+    "baseDamage": 22,
+    "cooldownSec": 0.92,
+    "basePrice": 22,
+    "range": 285,
+    "role": "连锁清群",
+    "budgetNote": "持续锁敌，单体和连锁分别统计",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "crossbow",
+    "name": "青光灵弩",
+    "style": "ranged",
+    "tags": [
+      "gun",
+      "swift"
+    ],
+    "element": "ice",
+    "baseDamage": 18,
+    "cooldownSec": 0.74,
+    "basePrice": 18,
+    "range": 340,
+    "role": "直线控场",
+    "budgetNote": "穿透箭雨与冰缓；弹数不等于同目标全命中",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "shotgun",
+    "name": "散射雷铳",
+    "style": "ranged",
+    "tags": [
+      "gun"
+    ],
+    "element": "fire",
+    "baseDamage": 14,
+    "cooldownSec": 1.24,
+    "basePrice": 22,
+    "range": 255,
+    "role": "近距爆发",
+    "budgetNote": "贴近获得多弹命中，整个弹幕一次根攻击",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "smg",
+    "name": "赛博微冲",
+    "style": "ranged",
+    "tags": [
+      "gun",
+      "swift"
+    ],
+    "element": "thunder",
+    "baseDamage": 9,
+    "cooldownSec": 0.27,
+    "basePrice": 19,
+    "range": 310,
+    "role": "高频射击",
+    "budgetNote": "攻速下限、穿透和触发预算共同定价",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "thunder_bomb",
+    "name": "雷鸣手雷",
+    "style": "ranged",
+    "tags": [
+      "thunder",
+      "gun"
+    ],
+    "element": "thunder",
+    "baseDamage": 30,
+    "cooldownSec": 1.38,
+    "basePrice": 24,
+    "range": 310,
+    "role": "爆炸清群",
+    "budgetNote": "主雷/子雷/爆炸分账，子雷不得无限派生",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "wand",
+    "name": "紫晶法杖",
+    "style": "ranged",
+    "tags": [
+      "arcane"
+    ],
+    "element": "ice",
+    "baseDamage": 22,
+    "cooldownSec": 0.88,
+    "basePrice": 20,
+    "range": 360,
+    "role": "追踪弹幕",
+    "budgetNote": "追踪命中与群体分流分开计",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "chakram",
+    "name": "星环飞刃",
+    "style": "ranged",
+    "tags": [
+      "arcane",
+      "swift"
+    ],
+    "element": "fire",
+    "baseDamage": 19,
+    "cooldownSec": 0.8,
+    "basePrice": 21,
+    "range": 350,
+    "role": "贯穿清线",
+    "budgetNote": "飞行路径、目标数和灼烧共同定价",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  },
+  {
+    "id": "laser_prism",
+    "name": "聚能激光柱",
+    "style": "ranged",
+    "tags": [
+      "arcane",
+      "thunder"
+    ],
+    "element": "thunder",
+    "baseDamage": 11,
+    "cooldownSec": 0.85,
+    "basePrice": 25,
+    "range": 420,
+    "role": "持续穿透",
+    "budgetNote": "锁Boss/精英，多束同目标重叠仍按现有25%额外权重",
+    "baseValueStatus": "retained reference; final coefficients require engine benchmark"
+  }
+]

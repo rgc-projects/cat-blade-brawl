@@ -1,0 +1,9 @@
+{
+  "snapshotIntact": true,
+  "currentSourceDifferences": [
+    "src/core/GameEngine.ts",
+    "AGENTS.md",
+    "docs/HANDOVER.md"
+  ],
+  "note": "Documentation archived under docs/numeric-system-v1. Reference code is not imported by the game. Differences from the historical snapshot include subsequent development and are not caused by this archive."
+}

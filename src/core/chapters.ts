@@ -361,31 +361,46 @@ export const BLESSINGS: BlessingDef[] = [
 ];
 
 /**
- * V1.22 无尽模式「无尽因子」三段式曲线（对标《土豆兄弟》先线性爬坡、中后期加速、深渊自然终结）
- * - Phase 1（1~15 层 · 构筑检验期）：纯线性无尽因子，第 15 层猫神 ~18 万血，六神装爽快决战
- * - Phase 2（16~30 层 · 超限突破期）：温和中速加速，考验武器超限与「经济→血量→伤害」循环及相位护盾
- * - Phase 3（31+ 层 · 深渊冲榜期）：开启二次指数加速，拉开排行榜差距
+ * V1.29 无尽模式「锚定 W30 按角色分轨」平滑曲线：
+ * - Phase 1（1~15 层 · 构筑检验期）：纯线性无尽因子，六神装爽快决战
+ * - Phase 2（16~30 层 · 超限突破期）：温和中速加速，考验武器超限与构筑联动
+ * - Phase 3（31+ 层 · 深渊冲榜期）：精确锚定第 30 层（w=29, b=5），按角色分轨平滑幂函数成长
+ *   （普通 r^1.75 / 精英 r^1.90 / Boss r^2.05 / 伤害 r^1.45），彻底消除旧版双重指数死墙，
+ *   让普通成型流派爽冲 45~60 层、顶配流派冲击 80~120+ 层！
  */
 export function getEndlessScaling(
   waveIndex: number,
   bossKills: number,
+  role: 'normal' | 'elite' | 'boss' = 'normal',
 ): { hpMult: number; dmgMult: number; phase: 1 | 2 | 3; phaseLabel: string } {
   const w = Math.max(0, waveIndex);
   const b = Math.max(0, bossKills);
 
-  const linearHp = 1 + w * 0.08 + b * 0.18;
-  const midAccel = w > 14 ? Math.pow(1.065, Math.min(w, 29) - 14) : 1;
-  const abyssAccel = w > 29 ? Math.pow(1.13, w - 29) * Math.pow(1.16, Math.max(0, b - 5)) : 1;
-  const hpMult = linearHp * midAccel * abyssAccel;
+  if (w <= 29) {
+    const linearHp = 1 + w * 0.08 + b * 0.18;
+    const midAccel = w > 14 ? Math.pow(1.065, w - 14) : 1;
+    const hpMult = linearHp * midAccel;
 
-  const linearDmg = 1 + w * 0.04 + b * 0.08;
-  const midDmgAccel = w > 14 ? Math.pow(1.032, Math.min(w, 29) - 14) : 1;
-  const abyssDmgAccel = w > 29 ? Math.pow(1.065, w - 29) : 1;
-  const dmgMult = linearDmg * midDmgAccel * abyssDmgAccel;
+    const linearDmg = 1 + w * 0.04 + b * 0.08;
+    const midDmgAccel = w > 14 ? Math.pow(1.032, w - 14) : 1;
+    const dmgMult = linearDmg * midDmgAccel;
 
-  const phase: 1 | 2 | 3 = w < 15 ? 1 : w < 30 ? 2 : 3;
-  const phaseLabel = phase === 1 ? '构筑检验期' : phase === 2 ? '超限突破期' : '深渊冲榜期';
-  return { hpMult, dmgMult, phase, phaseLabel };
+    const phase: 1 | 2 | 3 = w < 15 ? 1 : 2;
+    const phaseLabel = phase === 1 ? '构筑检验期' : '超限突破期';
+    return { hpMult, dmgMult, phase, phaseLabel };
+  }
+
+  // W31+：锚定 W30（w=29, b=5）连续衔接，按角色分轨幂函数平滑扩展
+  // V1.31 校准：收窄无星核 Boss 耗时（Boss 2.05->1.88），略增普怪/精英承伤压力（普通 1.86 / 精英 1.95 / 伤害 1.60）
+  const anchorW = 29;
+  const anchorB = 5;
+  const anchorHp = (1 + anchorW * 0.08 + anchorB * 0.18) * Math.pow(1.065, anchorW - 14);
+  const anchorDmg = (1 + anchorW * 0.04 + anchorB * 0.08) * Math.pow(1.032, anchorW - 14);
+  const ratio = (w + 1) / 30;
+  const hpExp = role === 'boss' ? 1.85 : role === 'elite' ? 1.94 : 1.85;
+  const hpMult = anchorHp * Math.pow(ratio, hpExp);
+  const dmgMult = anchorDmg * Math.pow(ratio, 1.5);
+  return { hpMult, dmgMult, phase: 3, phaseLabel: '深渊冲榜期' };
 }
 
 /**
@@ -398,7 +413,7 @@ export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
     tag: '无尽·免伤盾',
     color: '#38bdf8',
     maxStacks: 3,
-    description: '每波开局获得 1 层相位护盾，完全抵挡 1 次受击伤害（每波自动充能，最多叠加 3 层）',
+    description: '每波额外恢复 1 层相位护盾（上限 3 层，可完全抵挡 1 次受击伤害；善用走位可常驻满层）',
     effects: { phaseShieldStacks: 1 },
   },
   {

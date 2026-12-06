@@ -1,0 +1,238 @@
+[
+  {
+    "name": "Same damage bucket adds, conditional melee is in that same bucket",
+    "pass": true,
+    "evidence": {
+      "base": 100,
+      "hpAdded": 0,
+      "growth": 1,
+      "attackCoefficient": 1,
+      "global": 1.65,
+      "crit": 1,
+      "preTarget": 165,
+      "targetAmp": 1,
+      "regularFactor": 1,
+      "transition": 1,
+      "rounded": 165,
+      "cap": null,
+      "capped": 165,
+      "phaseLimited": 165,
+      "effective": 165,
+      "overkill": 0,
+      "hitCapLoss": 0,
+      "phaseGateLoss": 0
+    }
+  },
+  {
+    "name": "Growth, crit and target defense have one explicit order",
+    "pass": true,
+    "evidence": {
+      "base": 24,
+      "hpAdded": 70,
+      "growth": 3.52408,
+      "attackCoefficient": 1,
+      "global": 1.65,
+      "crit": 2,
+      "preTarget": 1093.1696160000001,
+      "targetAmp": 1.92,
+      "regularFactor": 0.5,
+      "transition": 1,
+      "rounded": 1049,
+      "cap": 450,
+      "capped": 450,
+      "phaseLimited": 1,
+      "effective": 1,
+      "overkill": 0,
+      "hitCapLoss": 599,
+      "phaseGateLoss": 449
+    }
+  },
+  {
+    "name": "Derived damage never reapplies outgoing bonuses or crit",
+    "pass": true,
+    "evidence": {
+      "base": 24,
+      "hpAdded": 0,
+      "growth": 22.05,
+      "attackCoefficient": 1,
+      "global": 21,
+      "crit": 2,
+      "preTarget": 100,
+      "targetAmp": 1,
+      "regularFactor": 0.5,
+      "transition": 1,
+      "rounded": 50,
+      "cap": null,
+      "capped": 50,
+      "phaseLimited": 50,
+      "effective": 50,
+      "overkill": 0,
+      "hitCapLoss": 0,
+      "phaseGateLoss": 0
+    }
+  },
+  {
+    "name": "Zero effective damage cannot generate fake positive HP loss",
+    "pass": true,
+    "evidence": {
+      "base": 100,
+      "hpAdded": 0,
+      "growth": 1,
+      "attackCoefficient": 1,
+      "global": 1,
+      "crit": 1,
+      "preTarget": 100,
+      "targetAmp": 1,
+      "regularFactor": 1,
+      "transition": 1,
+      "rounded": 100,
+      "cap": 45,
+      "capped": 45,
+      "phaseLimited": 0,
+      "effective": 0,
+      "overkill": 0,
+      "hitCapLoss": 55,
+      "phaseGateLoss": 45
+    }
+  },
+  {
+    "name": "Regular shield stacking is capped; transition is separate",
+    "pass": true,
+    "evidence": {
+      "base": 100,
+      "hpAdded": 0,
+      "growth": 1,
+      "attackCoefficient": 1,
+      "global": 1,
+      "crit": 1,
+      "preTarget": 100,
+      "targetAmp": 1,
+      "regularFactor": 0.35,
+      "transition": 0.15,
+      "rounded": 5,
+      "cap": null,
+      "capped": 5,
+      "phaseLimited": 5,
+      "effective": 5,
+      "overkill": 0,
+      "hitCapLoss": 0,
+      "phaseGateLoss": 0
+    }
+  },
+  {
+    "name": "Armor 300 on raw100 produces25, not current flat-fallback1",
+    "pass": true,
+    "evidence": {
+      "raw": 100,
+      "armor": 300,
+      "reduction": 0.75,
+      "amplification": 1,
+      "taken": 25
+    }
+  },
+  {
+    "name": "Incoming risk effects share additive bucket",
+    "pass": true,
+    "evidence": {
+      "raw": 100,
+      "armor": 0,
+      "reduction": 0,
+      "amplification": 1.45,
+      "taken": 145
+    }
+  },
+  {
+    "name": "Heal shared ICD and per-second crit budget",
+    "pass": true,
+    "evidence": {
+      "effectiveInOneSecond": 22,
+      "unlimitedNominal": 3200
+    }
+  },
+  {
+    "name": "Repeatable healing combined budget includes skill/gold/pickup",
+    "pass": true,
+    "evidence": {
+      "skill": {
+        "effective": 40,
+        "attempted": 999,
+        "sourceLimited": 0,
+        "combinedLimited": 0,
+        "overheal": 0
+      },
+      "other": {
+        "effective": 20,
+        "attempted": 999,
+        "sourceLimited": 0,
+        "combinedLimited": 979,
+        "overheal": 0
+      },
+      "pickup": {
+        "effective": 0,
+        "attempted": 999,
+        "sourceLimited": 0,
+        "combinedLimited": 999,
+        "overheal": 0
+      }
+    }
+  },
+  {
+    "name": "Lieutenant reward bypasses repeatable healing ceiling",
+    "pass": true,
+    "evidence": {
+      "effective": 180,
+      "reason": "encounter-exempt",
+      "overheal": 0
+    }
+  },
+  {
+    "name": "No banking overheal; no resurrection",
+    "pass": true,
+    "evidence": true
+  },
+  {
+    "name": "W30 prices join continuously, W100 price1136 and no hoard-dependent topup",
+    "pass": true,
+    "evidence": {
+      "price100": 1136,
+      "oc100level0": 1947,
+      "oc100level10": 2726
+    }
+  },
+  {
+    "name": "Endless reference anchors and role scaling agree with current W30",
+    "pass": true,
+    "evidence": {
+      "normal100": {
+        "kind": "samurai",
+        "n": 100,
+        "role": "normal",
+        "hp": 97399,
+        "damage": 749,
+        "unroundedHpAnchor": 8765.926142044655,
+        "unroundedDamageAnchor": 109.08002904883199
+      },
+      "fox100": {
+        "kind": "boss_fox",
+        "n": 100,
+        "role": "normal",
+        "hp": 23064759,
+        "damage": 1897,
+        "unroundedHpAnchor": 1136977.989436777,
+        "unroundedDamageAnchor": 276.3360735903744
+      }
+    }
+  },
+  {
+    "name": "Talent costs and relic caps are actual current definitions",
+    "pass": true,
+    "evidence": {
+      "totalTalentCost": 29795
+    }
+  },
+  {
+    "name": "Invalid source states are rejected",
+    "pass": true,
+    "evidence": true
+  }
+]

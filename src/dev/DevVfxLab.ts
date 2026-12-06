@@ -15,6 +15,7 @@ import { ChapterId, EliteAffix, EnemyKind, HeroId, WeaponTier } from '@core/type
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
 import { getVisualProfile, setVisualProfile, VfxPackId, WeaponPackId } from '@render/visualProfile';
 import { setWeaponFxDebugOverride, WeaponFxAtomId } from '@render/weaponFx';
+import { BALANCE_LAB_STYLE, createDevBalanceLab } from './DevBalanceLab';
 import { registerDevPixelfxPack } from './packs/pixelfxVfxPack';
 
 export interface DevVfxLabHooks {
@@ -22,7 +23,7 @@ export interface DevVfxLabHooks {
   onClose?: () => void;
 }
 
-type LabTab = 'weapons' | 'heroes' | 'enemies';
+type LabTab = 'weapons' | 'heroes' | 'enemies' | 'balance';
 
 interface LoadoutSlot {
   id: string;
@@ -59,6 +60,24 @@ const LAB_STYLE = `
   background: rgba(245, 158, 11, 0.24);
   color: #fde047;
   font: 800 10px/1 monospace;
+}
+@media (max-width: 720px), (orientation: portrait) {
+  .dev-lab-fab {
+    left: 8px;
+    bottom: 66px;
+    padding: 5px 9px;
+    font-size: 10.5px;
+    opacity: 0.72;
+  }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .dev-lab-fab {
+    left: 8px;
+    bottom: 6px;
+    padding: 4px 8px;
+    font-size: 10px;
+    opacity: 0.58;
+  }
 }
 
 .dev-lab-overlay {
@@ -220,7 +239,7 @@ const LAB_STYLE = `
 /* 现代底线分段 Tab（Figma / Unity 风格） */
 .dev-lab-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   flex-shrink: 0;
   background: #0d1424;
   border-bottom: 1px solid rgba(148, 163, 184, 0.14);
@@ -634,7 +653,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   const style = document.createElement('style');
   style.id = 'dev-vfx-lab-style';
-  style.textContent = LAB_STYLE;
+  style.textContent = LAB_STYLE + '\n' + BALANCE_LAB_STYLE;
   document.head.appendChild(style);
 
   const fab = document.createElement('button');
@@ -655,6 +674,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       </div>
       <div class="dev-lab-toolbar" id="dev-lab-timebar">
         <button class="dev-lab-btn active" data-scale="1">1.0×</button>
+        <button class="dev-lab-btn" data-scale="2">⏩ 2×</button>
+        <button class="dev-lab-btn" data-scale="4">⚡ 4×</button>
         <button class="dev-lab-btn" data-scale="0.35">🐢 0.35×</button>
         <button class="dev-lab-btn" data-scale="0.15">🔬 0.15×</button>
         <button class="dev-lab-btn" id="dev-lab-pause">⏸ 暂停</button>
@@ -674,6 +695,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           <button class="dev-lab-tab active" data-tab="weapons">🗡️ 武器</button>
           <button class="dev-lab-tab" data-tab="heroes">🌟 英雄</button>
           <button class="dev-lab-tab" data-tab="enemies">👹 妖灵</button>
+          <button class="dev-lab-tab" data-tab="balance">📊 数值</button>
         </div>
         <div class="dev-lab-panel" id="dev-lab-panel"></div>
       </aside>
@@ -766,6 +788,18 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   };
 
   const keys = new Set<string>();
+
+  const balanceLab = createDevBalanceLab({
+    stageEl,
+    getEngine: () => labEngine,
+    onSyncChapter: (ch) => {
+      state.chapterId = ch;
+      overlay.querySelectorAll<HTMLButtonElement>('[data-ch]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.ch === ch);
+      });
+    },
+    onStatusChanged: () => updateHudLabel(),
+  });
 
   function syncFxOverride(): void {
     if (!state.overclockSim && !state.fxAtomOverride) {
@@ -943,6 +977,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     } else if (state.tab === 'heroes') {
       const h = HEROES[state.heroId];
       infoEl.textContent = `${h.name} · 奥义「${h.skill.name}」 · ${vpTag}`;
+    } else if (state.tab === 'balance') {
+      infoEl.textContent = `${balanceLab.getHudSummary()} · ${vpTag}`;
     } else {
       const e = ENEMIES[state.enemyKind];
       if (!e.isBoss && state.enemyAffix !== 'none') {
@@ -1038,6 +1074,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   function renderPanel(): void {
     const prevScrollTop = panelEl.scrollTop;
     panelEl.innerHTML = '';
+    if (state.tab === 'balance') {
+      balanceLab.renderSidebar(panelEl);
+      panelEl.scrollTop = prevScrollTop;
+      return;
+    }
 
     if (state.tab === 'weapons') {
       const wDef = WEAPONS[state.selectedWeaponId] ?? WEAPONS.arc_coil;
@@ -1692,6 +1733,26 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   function stepLabOnce(dt: number): { stepMs: number; renderMs: number } {
     if (!labEngine || !labRenderer) return { stepMs: 0, renderMs: 0 };
+    if (state.tab === 'balance') {
+      const t0 = performance.now();
+      const maxSubDt = 1 / 60;
+      let rem = dt;
+      while (rem > 1e-6) {
+        const sub = Math.min(maxSubDt, rem);
+        rem -= sub;
+        balanceLab.beforeStep();
+        if (labEngine.phase === 'combat') {
+          const inp = balanceLab.getInput(getMoveInput());
+          labEngine.step(sub, inp);
+          balanceLab.afterStep(sub);
+        }
+      }
+      const t1 = performance.now();
+      labRenderer.render(labEngine, Math.min(dt, 0.05));
+      const t2 = performance.now();
+      countsEl.textContent = `敌 ${labEngine.enemies.length} · 弹 ${labEngine.projectiles.length} · 粒 ${labEngine.particles.length} · 电弧/刀光 ${labEngine.lightningBolts.length + labEngine.slashBursts.length + labEngine.shockwaves.length}`;
+      return { stepMs: t1 - t0, renderMs: t2 - t1 };
+    }
     if (state.tab !== 'enemies' && state.invincibleDummies) {
       for (const e of labEngine.enemies) {
         e.hp = e.maxHp;
@@ -1881,17 +1942,26 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   overlay.querySelectorAll<HTMLButtonElement>('.dev-lab-tab').forEach((btn) => {
     btn.addEventListener('click', () => {
+      const prevTab = state.tab;
       const tab = (btn.dataset.tab as LabTab) || 'weapons';
       state.tab = tab;
       overlay.querySelectorAll<HTMLButtonElement>('.dev-lab-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      if (prevTab === 'balance' && tab !== 'balance') {
+        balanceLab.deactivate();
+      }
       if (labEngine) {
-        if (tab === 'weapons') {
+        if (tab === 'balance') {
+          balanceLab.activate();
+        } else if (tab === 'weapons') {
+          labEngine.sandboxMode = true;
           clearWorldEntities(labEngine);
           applyWeaponSetup();
           spawnTrainingDummies(labEngine, state.dummyCount);
         } else if (tab === 'heroes') {
+          labEngine.sandboxMode = true;
           applyHeroSetup();
         } else {
+          labEngine.sandboxMode = true;
           clearWorldEntities(labEngine);
           spawnSelectedEnemy();
         }
@@ -1903,6 +1973,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   canvas.addEventListener('click', (ev) => {
     if (!labEngine || !labRenderer) return;
+    if (state.tab === 'balance') return;
     const rect = canvas.getBoundingClientRect();
     const wx = labRenderer.camX + ((ev.clientX - rect.left) / rect.width) * labRenderer.viewW;
     const wy = labRenderer.camY + ((ev.clientY - rect.top) / rect.height) * labRenderer.viewH;
@@ -1935,9 +2006,20 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       closeLab();
       return;
     }
+    if (
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
+      e.target instanceof HTMLTextAreaElement
+    ) {
+      return;
+    }
     if (e.code === 'Space') {
       e.preventDefault();
-      triggerHeroUltNow();
+      if (state.tab === 'balance' && labEngine) {
+        labEngine.triggerActiveSkill(getMoveInput());
+      } else {
+        triggerHeroUltNow();
+      }
       return;
     }
     keys.add(e.code);

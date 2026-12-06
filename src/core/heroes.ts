@@ -55,9 +55,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
       description: '开启 4 秒护体炎轮并疾风加速 +35%，持续横扫周身并沿途留下爆燃火痕（结束后开始冷却）',
     },
     unlock: {
-      killsRequired: 50,
+      killsRequired: 400,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 50 只',
+      progressLabel: '累计击败 400 只妖灵',
     },
   },
   mecha_cat: {
@@ -85,9 +85,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
       description: '召唤 320px 雷暴领域持续 5.2 秒，不断从天劈下密集落雷轰击范围内妖群并附带麻痹（结束后开始冷却）',
     },
     unlock: {
-      waveRequired: 4,
+      chapterClearRequired: 'bamboo',
       adWatchesRequired: 1,
-      progressLabel: '抵达第 4 波',
+      progressLabel: '通关第 1 章「夜竹幽林」',
     },
   },
   shadow_king: {
@@ -115,9 +115,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
       description: '瞬步并在起点与终点各布下 3.5 秒虚空引力影阵连续次元斩（至多共存 4 座，超限引爆旧阵终结斩；释放即进冷却）',
     },
     unlock: {
-      clearsRequired: 1,
+      chapterClearRequired: 'void',
       adWatchesRequired: 2,
-      progressLabel: '通关第 1 章击败 Boss',
+      progressLabel: '通关第 3 章「赛博虚空」',
     },
   },
   frost_blade: {
@@ -145,9 +145,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
       description: '展开 260px 暴风雪领域持续 4.5 秒，持续霜刃切割与 70% 减速，结束时引爆巨额碎冰核爆（结束后开始冷却）',
     },
     unlock: {
-      killsRequired: 120,
+      killsRequired: 1500,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 120 只',
+      progressLabel: '累计击败 1,500 只妖灵',
     },
   },
   cyber_rabbit: {
@@ -175,9 +175,9 @@ export const HEROES: Record<HeroId, HeroDef> = {
       description: '进入 3.6 秒狂射超频（攻速 +65%），浮游炮持续向四周螺旋倾泻穿透星弹雨（结束后开始冷却）',
     },
     unlock: {
-      waveRequired: 7,
+      chapterClearRequired: 'shrine',
       adWatchesRequired: 2,
-      progressLabel: '抵达第 7 波',
+      progressLabel: '通关第 2 章「霓虹神殿」',
     },
   },
 };
@@ -259,9 +259,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'sakura_ribbon',
     unlock: {
-      killsRequired: 30,
+      killsRequired: 300,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 30 只',
+      progressLabel: '累计击败 300 只妖灵',
     },
   },
   {
@@ -295,9 +295,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'gold_crown',
     unlock: {
-      waveRequired: 3,
+      chapterClearRequired: 'bamboo',
       adWatchesRequired: 2,
-      progressLabel: '抵达第 3 波',
+      progressLabel: '通关第 1 章「夜竹幽林」',
     },
   },
 
@@ -365,9 +365,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'snow_crystal',
     unlock: {
-      killsRequired: 90,
+      killsRequired: 800,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 90 只',
+      progressLabel: '累计击败 800 只妖灵',
     },
   },
   {
@@ -401,9 +401,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'shrine_bell',
     unlock: {
-      waveRequired: 5,
+      chapterClearRequired: 'shrine',
       adWatchesRequired: 2,
-      progressLabel: '抵达第 5 波',
+      progressLabel: '通关第 2 章「霓虹神殿」',
     },
   },
 
@@ -471,9 +471,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'volt_horns',
     unlock: {
-      killsRequired: 120,
+      chapterClearRequired: 'bamboo',
       adWatchesRequired: 1,
-      progressLabel: '累计击败 120 只',
+      progressLabel: '通关第 1 章「夜竹幽林」',
     },
   },
   {
@@ -507,9 +507,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'volt_horns',
     unlock: {
-      clearsRequired: 1,
+      endlessWaveRequired: 20,
       adWatchesRequired: 2,
-      progressLabel: '通关第 1 章',
+      progressLabel: '无尽突围抵达第 20 层',
     },
   },
 
@@ -577,9 +577,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'astral_halo',
     unlock: {
-      killsRequired: 160,
+      endlessWaveRequired: 15,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 160 只',
+      progressLabel: '无尽突围抵达第 15 层',
     },
   },
   {
@@ -613,9 +613,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'crimson_moon',
     unlock: {
-      killsRequired: 220,
+      endlessWaveRequired: 35,
       adWatchesRequired: 2,
-      progressLabel: '累计击败 220 只',
+      progressLabel: '无尽突围抵达第 35 层',
     },
   },
 
@@ -683,9 +683,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'frost_lotus',
     unlock: {
-      killsRequired: 180,
+      killsRequired: 2000,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 180 只',
+      progressLabel: '累计击败 2,000 只妖灵',
     },
   },
   {
@@ -719,9 +719,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'astral_halo',
     unlock: {
-      waveRequired: 6,
+      chapterClearRequired: 'shrine',
       adWatchesRequired: 2,
-      progressLabel: '抵达第 6 波',
+      progressLabel: '通关第 2 章「霓虹神殿」',
     },
   },
 
@@ -789,9 +789,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'cyber_visor_ear',
     unlock: {
-      killsRequired: 200,
+      killsRequired: 2500,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 200 只',
+      progressLabel: '累计击败 2,500 只妖灵',
     },
   },
   {
@@ -825,9 +825,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'gold_crown',
     unlock: {
-      clearsRequired: 1,
+      chapterClearRequired: 'void',
       adWatchesRequired: 2,
-      progressLabel: '通关任意章节',
+      progressLabel: '通关第 3 章「赛博虚空」',
     },
   },
 ];

@@ -1,0 +1,8 @@
+{
+  "staticElementIdsUnique": true,
+  "allQueriesResolved": true,
+  "defaultValuesCorrect": true,
+  "primaryInputUpdatesDamage": true,
+  "zeroCritUpdatesHealing": true,
+  "browserVisualInspection": false
+}

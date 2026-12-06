@@ -1,0 +1,1021 @@
+{
+  "status": "proposed interpretation of all existing20items+9blessings+5relics",
+  "entries": [
+    {
+      "id": "catnip",
+      "kind": "item",
+      "name": "超频猫薄荷",
+      "basePrice": 18,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "attackSpeedPct",
+          "attribute": "attackSpeedBonus",
+          "unit": "fraction",
+          "bucket": "attack_speed_add",
+          "magnitude": 0.15,
+          "source": "catnip",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "whetstone",
+      "kind": "item",
+      "name": "星陨磨刀石",
+      "basePrice": 20,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.16,
+          "source": "whetstone",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "boots",
+      "kind": "item",
+      "name": "疾风忍足",
+      "basePrice": 15,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "moveSpeedPct",
+          "attribute": "moveSpeedBonus",
+          "unit": "fraction",
+          "bucket": "move_speed_add",
+          "magnitude": 0.12,
+          "source": "boots",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        },
+        {
+          "legacyField": "pickupRangePct",
+          "attribute": "pickupBonus",
+          "unit": "fraction",
+          "bucket": "pickup_add",
+          "magnitude": 0.2,
+          "source": "boots",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    },
+    {
+      "id": "heart",
+      "kind": "item",
+      "name": "灵猫心核",
+      "basePrice": 16,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 20,
+          "source": "heart",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "fang",
+      "kind": "item",
+      "name": "赤霄灵牙",
+      "basePrice": 24,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "lifesteal",
+          "attribute": "critHealAmount",
+          "unit": "hp",
+          "bucket": "heal_flat",
+          "magnitude": 2,
+          "source": "fang",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "lucky_bell",
+      "kind": "item",
+      "name": "招财金铃",
+      "basePrice": 19,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.1,
+          "source": "lucky_bell",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "plate",
+      "kind": "item",
+      "name": "玄铁护肩",
+      "basePrice": 17,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "armor",
+          "attribute": "armor",
+          "unit": "count",
+          "bucket": "armor_flat",
+          "magnitude": 2,
+          "source": "plate",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "magnet_core",
+      "kind": "item",
+      "name": "星涡磁环",
+      "basePrice": 14,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "pickupRangePct",
+          "attribute": "pickupBonus",
+          "unit": "fraction",
+          "bucket": "pickup_add",
+          "magnitude": 0.45,
+          "source": "magnet_core",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    },
+    {
+      "id": "chrono_chip",
+      "kind": "item",
+      "name": "时序冷却芯片",
+      "basePrice": 20,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "skillCdPct",
+          "attribute": "skillCooldownReduction",
+          "unit": "fraction",
+          "bucket": "skill_cd_product",
+          "magnitude": 0.15,
+          "source": "chrono_chip",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "multiply-factor(1-magnitude)",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "attackSpeedPct",
+          "attribute": "attackSpeedBonus",
+          "unit": "fraction",
+          "bucket": "attack_speed_add",
+          "magnitude": 0.06,
+          "source": "chrono_chip",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "dodge_cloak",
+      "kind": "item",
+      "name": "影雾斗篷",
+      "basePrice": 18,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "dodgePct",
+          "attribute": "dodgeChance",
+          "unit": "fraction",
+          "bucket": "dodge_add",
+          "magnitude": 0.08,
+          "source": "dodge_cloak",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "moveSpeedPct",
+          "attribute": "moveSpeedBonus",
+          "unit": "fraction",
+          "bucket": "move_speed_add",
+          "magnitude": 0.06,
+          "source": "dodge_cloak",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    },
+    {
+      "id": "gold_magnet",
+      "kind": "item",
+      "name": "鎏金招财猫",
+      "basePrice": 19,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "goldBonusPct",
+          "attribute": "goldBonus",
+          "unit": "fraction",
+          "bucket": "gold_add",
+          "magnitude": 0.22,
+          "source": "gold_magnet",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "berserk_core",
+      "kind": "item",
+      "name": "狂怒过载核",
+      "basePrice": 22,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.28,
+          "source": "berserk_core",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": -15,
+          "source": "berserk_core",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "vamp_ring",
+      "kind": "item",
+      "name": "绯月指环",
+      "basePrice": 25,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "lifesteal",
+          "attribute": "critHealAmount",
+          "unit": "hp",
+          "bucket": "heal_flat",
+          "magnitude": 2,
+          "source": "vamp_ring",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.06,
+          "source": "vamp_ring",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "overclock_battery",
+      "kind": "item",
+      "name": "量子超频电池",
+      "basePrice": 24,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "attackSpeedPct",
+          "attribute": "attackSpeedBonus",
+          "unit": "fraction",
+          "bucket": "attack_speed_add",
+          "magnitude": 0.22,
+          "source": "overclock_battery",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "moveSpeedPct",
+          "attribute": "moveSpeedBonus",
+          "unit": "fraction",
+          "bucket": "move_speed_add",
+          "magnitude": 0.06,
+          "source": "overclock_battery",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    },
+    {
+      "id": "titan_shell",
+      "kind": "item",
+      "name": "泰坦重装外甲",
+      "basePrice": 23,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 35,
+          "source": "titan_shell",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "armor",
+          "attribute": "armor",
+          "unit": "count",
+          "bucket": "armor_flat",
+          "magnitude": 2,
+          "source": "titan_shell",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "prism_lens",
+      "kind": "item",
+      "name": "折射棱镜",
+      "basePrice": 23,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "bonusPierce",
+          "attribute": "pierce",
+          "unit": "count",
+          "bucket": "pierce_flat",
+          "magnitude": 1,
+          "source": "prism_lens",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.08,
+          "source": "prism_lens",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "greed_coin",
+      "kind": "item",
+      "name": "星穹红利券",
+      "basePrice": 16,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "waveBonusGold",
+          "attribute": "waveIncome",
+          "unit": "gold",
+          "bucket": "income_flat",
+          "magnitude": 12,
+          "source": "greed_coin",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "frost_amulet",
+      "kind": "item",
+      "name": "玄冰护符",
+      "basePrice": 21,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "armor",
+          "attribute": "armor",
+          "unit": "count",
+          "bucket": "armor_flat",
+          "magnitude": 3,
+          "source": "frost_amulet",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "dodgePct",
+          "attribute": "dodgeChance",
+          "unit": "fraction",
+          "bucket": "dodge_add",
+          "magnitude": 0.05,
+          "source": "frost_amulet",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "storm_capacitor",
+      "kind": "item",
+      "name": "风暴电容器",
+      "basePrice": 22,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.14,
+          "source": "storm_capacitor",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "skillCdPct",
+          "attribute": "skillCooldownReduction",
+          "unit": "fraction",
+          "bucket": "skill_cd_product",
+          "magnitude": 0.1,
+          "source": "storm_capacitor",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "multiply-factor(1-magnitude)",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "ninja_scroll",
+      "kind": "item",
+      "name": "暗影忍法卷",
+      "basePrice": 21,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "moveSpeedPct",
+          "attribute": "moveSpeedBonus",
+          "unit": "fraction",
+          "bucket": "move_speed_add",
+          "magnitude": 0.14,
+          "source": "ninja_scroll",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.1,
+          "source": "ninja_scroll",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_burn",
+      "kind": "blessing",
+      "name": "烈焰爆裂",
+      "basePrice": null,
+      "maxStacks": 1,
+      "modifiers": [
+        {
+          "legacyField": "burnOnCrit",
+          "attribute": "critExplosion",
+          "unit": "count",
+          "bucket": "ability_flag",
+          "magnitude": 1,
+          "source": "blessing_burn",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "enable-once",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.06,
+          "source": "blessing_burn",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_echo",
+      "kind": "blessing",
+      "name": "星刃回响",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "healOnSkill",
+          "attribute": "castHealAmount",
+          "unit": "hp",
+          "bucket": "heal_flat",
+          "magnitude": 12,
+          "source": "blessing_echo",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "skillCdPct",
+          "attribute": "skillCooldownReduction",
+          "unit": "fraction",
+          "bucket": "skill_cd_product",
+          "magnitude": 0.18,
+          "source": "blessing_echo",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "multiply-factor(1-magnitude)",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_greed",
+      "kind": "blessing",
+      "name": "黄金律动",
+      "basePrice": null,
+      "maxStacks": 1,
+      "modifiers": [
+        {
+          "legacyField": "healOnGold",
+          "attribute": "goldHeal",
+          "unit": "count",
+          "bucket": "ability_flag",
+          "magnitude": 1,
+          "source": "blessing_greed",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "enable-once",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "goldBonusPct",
+          "attribute": "goldBonus",
+          "unit": "fraction",
+          "bucket": "gold_add",
+          "magnitude": 0.25,
+          "source": "blessing_greed",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_overdrive",
+      "kind": "blessing",
+      "name": "极限超频",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "attackSpeedPct",
+          "attribute": "attackSpeedBonus",
+          "unit": "fraction",
+          "bucket": "attack_speed_add",
+          "magnitude": 0.24,
+          "source": "blessing_overdrive",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.1,
+          "source": "blessing_overdrive",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_aegis",
+      "kind": "blessing",
+      "name": "量子圣盾",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 40,
+          "source": "blessing_aegis",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "armor",
+          "attribute": "armor",
+          "unit": "count",
+          "bucket": "armor_flat",
+          "magnitude": 3,
+          "source": "blessing_aegis",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "dodgePct",
+          "attribute": "dodgeChance",
+          "unit": "fraction",
+          "bucket": "dodge_add",
+          "magnitude": 0.08,
+          "source": "blessing_aegis",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_titan",
+      "kind": "blessing",
+      "name": "泰坦破军",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.3,
+          "source": "blessing_titan",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_magnet",
+      "kind": "blessing",
+      "name": "星海虹吸",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "pickupRangePct",
+          "attribute": "pickupBonus",
+          "unit": "fraction",
+          "bucket": "pickup_add",
+          "magnitude": 0.8,
+          "source": "blessing_magnet",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        },
+        {
+          "legacyField": "moveSpeedPct",
+          "attribute": "moveSpeedBonus",
+          "unit": "fraction",
+          "bucket": "move_speed_add",
+          "magnitude": 0.15,
+          "source": "blessing_magnet",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    },
+    {
+      "id": "blessing_vamp",
+      "kind": "blessing",
+      "name": "绯红契约",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "lifesteal",
+          "attribute": "critHealAmount",
+          "unit": "hp",
+          "bucket": "heal_flat",
+          "magnitude": 3,
+          "source": "blessing_vamp",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 25,
+          "source": "blessing_vamp",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "blessing_pierce",
+      "kind": "blessing",
+      "name": "破甲穿云",
+      "basePrice": null,
+      "maxStacks": null,
+      "modifiers": [
+        {
+          "legacyField": "bonusPierce",
+          "attribute": "pierce",
+          "unit": "count",
+          "bucket": "pierce_flat",
+          "magnitude": 2,
+          "source": "blessing_pierce",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.18,
+          "source": "blessing_pierce",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "endless_phase_shield",
+      "kind": "relic",
+      "name": "相位护盾",
+      "basePrice": null,
+      "maxStacks": 3,
+      "modifiers": [
+        {
+          "legacyField": "phaseShieldStacks",
+          "attribute": "phaseShield",
+          "unit": "count",
+          "bucket": "shield_count",
+          "magnitude": 1,
+          "source": "endless_phase_shield",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "endless_gold_bastion",
+      "kind": "relic",
+      "name": "黄金壁垒",
+      "basePrice": null,
+      "maxStacks": 2,
+      "modifiers": [
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 12,
+          "source": "endless_gold_bastion",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "goldToHpRate",
+          "attribute": "goldHpConversionStacks",
+          "unit": "count",
+          "bucket": "conversion_parameter",
+          "magnitude": 1,
+          "source": "endless_gold_bastion",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "endless_blood_core",
+      "kind": "relic",
+      "name": "星核铸体",
+      "basePrice": null,
+      "maxStacks": 2,
+      "modifiers": [
+        {
+          "legacyField": "maxHp",
+          "attribute": "maxHp",
+          "unit": "hp",
+          "bucket": "base_flat",
+          "magnitude": 15,
+          "source": "endless_blood_core",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "hpToDamageRatio",
+          "attribute": "hpToBaseRatio",
+          "unit": "fraction",
+          "bucket": "conversion_parameter",
+          "magnitude": 0.035,
+          "source": "endless_blood_core",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "endless_armor_pierce",
+      "kind": "relic",
+      "name": "穿甲重击",
+      "basePrice": null,
+      "maxStacks": 3,
+      "modifiers": [
+        {
+          "legacyField": "bossDamagePct",
+          "attribute": "bossEliteTakenBonus",
+          "unit": "fraction",
+          "bucket": "target_taken_add",
+          "magnitude": 0.15,
+          "source": "endless_armor_pierce",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [
+            "target:boss|elite"
+          ],
+          "status": "candidate aggregation differs from current"
+        },
+        {
+          "legacyField": "critPct",
+          "attribute": "critChanceBonus",
+          "unit": "fraction",
+          "bucket": "crit_chance_add",
+          "magnitude": 0.05,
+          "source": "endless_armor_pierce",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        }
+      ]
+    },
+    {
+      "id": "endless_blood_oath",
+      "kind": "relic",
+      "name": "无尽狂契",
+      "basePrice": null,
+      "maxStacks": 3,
+      "modifiers": [
+        {
+          "legacyField": "damagePct",
+          "attribute": "damageBonus",
+          "unit": "fraction",
+          "bucket": "outgoing_add",
+          "magnitude": 0.2,
+          "source": "endless_blood_oath",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "attackSpeedPct",
+          "attribute": "attackSpeedBonus",
+          "unit": "fraction",
+          "bucket": "attack_speed_add",
+          "magnitude": 0.1,
+          "source": "endless_blood_oath",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "magnitude retained; shared execution rules may differ"
+        },
+        {
+          "legacyField": "damageTakenPct",
+          "attribute": "ownIncomingRiskBonus",
+          "unit": "fraction",
+          "bucket": "target_taken_add",
+          "magnitude": 0.15,
+          "source": "endless_blood_oath",
+          "capture": "attack_creation for outgoing; each_execution for incoming/heal",
+          "operation": "add",
+          "requires": [],
+          "status": "candidate aggregation differs from current"
+        }
+      ]
+    }
+  ]
+}

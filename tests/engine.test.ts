@@ -32,7 +32,14 @@ import {
   RigRenderer,
 } from '@render/RigRenderer';
 import { drawLiveMobRig } from '@render/mobRig';
-import { BGM_MP3_PAD_SEC, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
+import {
+  BGM_MP3_PAD_SEC,
+  BONUS_COMBAT_CATALOG,
+  ENDLESS_COMBAT_RADIO_POOL,
+  listAllBgmTrackSpecs,
+  MUSIC_CATALOG,
+  SoundEngine,
+} from '@render/SoundEngine';
 
 describe('Procedural IK & Physics Chain', () => {
   it('solves 2-bone IK preserving exact bone segment lengths', () => {
@@ -214,8 +221,13 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
     expect(store.isHeroUnlocked('flame_fox')).toBe(false);
     expect(store.isSkinUnlocked('star_cat_sakura')).toBe(false);
 
-    // 进度解锁：斩敌 55 只 + 抵达第 4 波 -> 自动免费解锁赤焰狐忍、雷霆机甲猫、绯樱夜刃与鎏金星皇
-    const unlocked = store.recordRunResult(55, 4, false);
+    // V1.30 阶梯式条件解锁：早期 55 击杀 / 第 4 波不会过早白送全员，确保成长成就感
+    const earlyRun = store.recordRunResult(55, 4, false);
+    expect(earlyRun.newHeroes).toHaveLength(0);
+    expect(earlyRun.newSkins).toHaveLength(0);
+
+    // 累计斩敌达 400 只 + 通关 CH.01「夜竹幽林」 -> 解锁赤焰狐忍、雷霆机甲猫、绯樱夜刃与鎏金星皇
+    const unlocked = store.recordRunResult(360, 12, true, 50, { chapterId: 'bamboo' });
     expect(unlocked.newHeroes).toContain('flame_fox');
     expect(unlocked.newHeroes).toContain('mecha_cat');
     expect(unlocked.newSkins).toContain('star_cat_sakura');
@@ -897,7 +909,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(engine.rotatingLasers.some((l) => l.count === 4)).toBe(true);
   });
 
-  it('immediately declares Victory on Boss kill without waiting for wave timer to expire', () => {
+  it('plays 1.65s Boss death supernova showcase then declares Victory without waiting for wave timer', () => {
     const engine = new GameEngine(() => 0.5);
     engine.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
     engine.startWave(engine.getTotalWavesInChapter() - 1);
@@ -906,10 +918,20 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(engine.waveTimeLeft).toBeGreaterThan(30);
     boss!.hp = 0;
     engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    // V1.30：击杀瞬间保留 1.65s 战斗舞台供玩家完整欣赏 Boss 超新星爆裂演出，同时给予无敌保护
+    expect(engine.phase).toBe('combat');
+    expect(engine.bossDeathLingerTimer).toBeGreaterThan(1.2);
+    expect(engine.bossDeathEffects.length).toBeGreaterThanOrEqual(1);
+    expect(engine.playerInvincibleTimer).toBeGreaterThanOrEqual(1.8);
+    // 推进 1.75s 演出结束，无需等待波次倒计时耗尽即进入胜利结算
+    for (let i = 0; i < 35; i++) {
+      engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
     expect(engine.phase).toBe('victory');
+    expect(engine.waveTimeLeft).toBeGreaterThan(25);
   });
 
-  it('scales talent costs exponentially for long-term progression and tracks 10 permanent milestones', () => {
+  it('scales talent costs exponentially for long-term progression and tracks 24 tiered milestones', () => {
     const c0 = getTalentUpgradeCost('vitality', 0);
     const c5 = getTalentUpgradeCost('vitality', 5);
     const c10 = getTalentUpgradeCost('vitality', 10);
@@ -924,7 +946,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       },
     };
     const store = new ProgressStore(backend, () => '2026-12-02');
-    expect(store.getMilestoneStates()).toHaveLength(10);
+    expect(store.getMilestoneStates()).toHaveLength(24);
 
     store.recordRunResult(320, 10, true, 40, { chapterId: 'bamboo' });
     const msList = store.getMilestoneStates();
@@ -963,9 +985,11 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(boss.bossPhase).toBe(3);
     expect(engine.enemies.some((e) => e.isSummonedMinion)).toBe(true);
 
-    // 击杀 Boss 触发章节通关 -> 点击携装续战无尽 -> 保留装备进入首领祝福强化再进黑市
+    // 击杀 Boss 播放 1.65s 阵亡爆裂演出 -> 触发章节通关 -> 点击携装续战无尽 -> 保留装备进入首领祝福强化再进黑市
     boss.hp = 0;
-    engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    for (let i = 0; i < 36; i++) {
+      engine.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
     expect(engine.phase).toBe('victory');
     expect(engine.continueIntoEndless()).toBe(true);
     expect(engine.endlessMode).toBe(true);
@@ -1794,8 +1818,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(swapWeaponOffer).toBeDefined();
     expect(itemOffers).toHaveLength(2);
     expect(e1.buyShopOffer(overclockOffer.offerId)).toBe('overclocked');
-    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.16, 4);
-    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.4, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 2 }).dmgMult).toBeCloseTo(1.3, 4);
+    expect(e1.getWeaponOverclockBonuses({ overclockLevel: 5 }).dmgMult).toBeCloseTo(1.75, 4);
   });
 
   it('implements V1.24 fair 6-slot overclock roll & laser_prism Boss/Elite priority targeting', () => {
@@ -1980,10 +2004,12 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     sk.stats.skillCdMult = 0.45;
     expect(sk.getEffectiveSkillCooldown()).toBeCloseTo(3.0, 4);
 
-    // 4. 连续施法 3 轮：场上影阵严格上限 4 座，第 3 轮 FIFO 淘汰最旧 2 座并引爆 1.25× 残影终结斩
+    // 4. 连续施法 3 轮：场上影阵严格上限 4 座，第 3 轮 FIFO 淘汰最旧 2 座并引爆 1.25× 残影终结斩（遵守 1.5s 绝对重施间隔）
     const oldestX = zonesAfter1[0].x;
     const oldestY = zonesAfter1[0].y;
     sk.dashCooldown = 0;
+    expect(sk.triggerDashSlash(rightInput)).toBe(false); // 1.5s 绝对重施保护拦截瞬间连放
+    sk.elapsedSec += 1.6;
     expect(sk.triggerDashSlash(rightInput)).toBe(true);
     expect(sk.ultZones.filter((z) => z.kind === 'shadow_singularity')).toHaveLength(MAX_SHADOW_SINGULARITIES);
 
@@ -1991,6 +2017,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     finisherTarget.hp = 50000;
     finisherTarget.maxHp = 50000;
     sk.dashCooldown = 0;
+    sk.elapsedSec += 1.6;
     expect(sk.triggerDashSlash(rightInput)).toBe(true);
     expect(sk.ultZones.filter((z) => z.kind === 'shadow_singularity')).toHaveLength(MAX_SHADOW_SINGULARITIES);
     expect(finisherTarget.hp).toBeLessThan(finisherTarget.maxHp);
@@ -2651,9 +2678,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       fallbackSfx.toggleMute();
       expect(fallbackSfx.getBgmPlaybackEngine()).toBe('idle');
 
-      // 校验大厂级静态 MP3 模式：fetch + decodeAudioData 命中 static-mp3 引擎、0.25s 周期不变循环点、自动预测预载相邻曲目
+      // 校验大厂级静态 MP3 模式：22 首静态轨（含 2 首新增战曲）+ 0.25s 周期不变循环点
       const specs = listAllBgmTrackSpecs();
-      expect(specs).toHaveLength(20);
+      expect(specs).toHaveLength(22);
       expect(BGM_MP3_PAD_SEC).toBeCloseTo(0.25, 3);
 
       const gWin = globalThis as unknown as {
@@ -3131,5 +3158,275 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
     expect(sam.attackSwing).toBeGreaterThan(0.8);
     expect(gol.attackSwing).toBeGreaterThan(0.8);
+  });
+
+  it('supports deterministic balance simulation, endless wave jumping, telemetry ledger & multi-wave sweep', async () => {
+    const {
+      SIM_BUILD_PRESETS,
+      applySimBuildToEngine,
+      cloneBuildConfig,
+      createSeededRng,
+      diffSnapshots,
+      formatSweepReportMarkdown,
+      runEndlessSweepSim,
+      runHeadlessWaveSim,
+    } = await import('../src/dev/BalanceSimulator');
+
+    // 1. 验证任意无尽跳波 + 自由配装（6槽武器+阶数+超限+圣遗物+持有金币黄金壁垒）
+    const cfg50 = cloneBuildConfig(SIM_BUILD_PRESETS.endgame_hp_scale_w50);
+    const eng = new GameEngine(createSeededRng(cfg50.seed));
+    applySimBuildToEngine(eng, cfg50);
+    expect(eng.endlessMode).toBe(true);
+    expect(eng.waveIndex).toBe(49); // 第 50 层
+    expect(eng.endlessBossKills).toBe(9); // 前 49 层共经历 9 次 Boss
+    expect(eng.weapons).toHaveLength(6);
+    expect(eng.weapons.every((w) => w.tier === 4 && w.overclockLevel === 10)).toBe(true);
+    expect(eng.stats.phaseShieldMax).toBe(3);
+    expect(eng.playerShieldCharges).toBe(3);
+    expect(eng.stats.hpToDamageRatio).toBeCloseTo(0.07, 4);
+    expect(eng.stats.maxHp).toBeGreaterThan(500);
+
+    // 2. 固定种子确定性复现（同一配置两次跑 Boss 木桩结果完全一致）
+    const dummyCfg = {
+      ...cloneBuildConfig(SIM_BUILD_PRESETS.crit_katana_w30),
+      scenario: 'dummy_boss' as const,
+      controlMode: 'stationary' as const,
+    };
+    const r1 = runHeadlessWaveSim(dummyCfg, 6);
+    const r2 = runHeadlessWaveSim(dummyCfg, 6);
+    expect(r1.snapshot.totalEffectiveDamage).toBeGreaterThan(5000);
+    expect(r1.snapshot.totalEffectiveDamage).toBe(r2.snapshot.totalEffectiveDamage);
+    expect(r1.snapshot.effectiveDps).toBeCloseTo(r2.snapshot.effectiveDps, 4);
+    expect(r1.snapshot.sources.length).toBeGreaterThanOrEqual(2);
+    expect(r1.snapshot.ehp).toBeGreaterThan(r1.snapshot.maxHp);
+
+    // 3. 多波段无尽扫描 + A/B 对比 + Markdown 报告导出
+    const sweepCfg = cloneBuildConfig(SIM_BUILD_PRESETS.mid_w15);
+    const sweep = runEndlessSweepSim(sweepCfg, [5, 10], 45);
+    expect(sweep.rows).toHaveLength(2);
+    expect(sweep.highestClearedWave).toBeGreaterThanOrEqual(5);
+    expect(sweep.avgEffectiveDps).toBeGreaterThan(100);
+    const diff = diffSnapshots(sweep.rows[0].snapshot, sweep.rows[1].snapshot);
+    expect(Number.isFinite(diff.effectiveDpsDeltaPct)).toBe(true);
+    const md = formatSweepReportMarkdown(sweep, sweepCfg);
+    expect(md).toContain('数值模拟报告');
+    expect(md).toContain('| W5 |');
+    expect(md).toContain('| W10 |');
+  });
+
+  it('implements V1.29 pure percentage armor, zero-fake boss phase gate, crit lifesteal ICD/cap, W31+ smooth endless & uncapped chapter/endless sim', async () => {
+    const {
+      SIM_BUILD_PRESETS,
+      applySimBuildToEngine,
+      cloneBuildConfig,
+      createSeededRng,
+      runChapterSweepSim,
+    } = await import('../src/dev/BalanceSimulator');
+
+    // 1. 纯百分比护甲（护甲 300 面对 100 伤为 75% 减伤 = 25 伤，不再被旧固定兜底打成 1 伤）
+    const armorEng = new GameEngine(() => 0.99);
+    armorEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    armorEng.stats.armor = 300;
+    armorEng.stats.dodgeChance = 0;
+    armorEng.stats.maxHp = 200;
+    armorEng.playerHp = 200;
+    armorEng.playerInvincibleTimer = 0;
+    armorEng.enemies = [];
+    const hitMob = armorEng.spawnEnemyAt('samurai', armorEng.playerX, armorEng.playerY, false);
+    hitMob.damage = 100;
+    armorEng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(armorEng.playerHp).toBe(175);
+
+    // 2. 无尽 W31+ 线性物价与连续性（W30 连续衔接，W100 物价远低于旧版指数崩盘价）
+    const econ = new GameEngine(() => 0.5);
+    econ.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    econ.waveIndex = 29;
+    const p30 = econ.getInflatedShopPrice(20);
+    econ.waveIndex = 99;
+    const p100 = econ.getInflatedShopPrice(20);
+    expect(p30).toBeGreaterThan(350);
+    expect(p100).toBe(Math.round(p30 * (1 + 0.025 * 70)));
+    expect(p100).toBeLessThan(2000);
+
+    // 3. 无尽 W31+ 锚定平滑幂曲线 + 无 120 波上限（支持直接跳 W150）
+    const cfg150 = { ...cloneBuildConfig(SIM_BUILD_PRESETS.endgame_hp_scale_w50), waveNumber: 150 };
+    const eng150 = new GameEngine(createSeededRng(cfg150.seed));
+    applySimBuildToEngine(eng150, cfg150);
+    expect(eng150.waveIndex).toBe(149);
+    expect(eng150.endlessBossKills).toBe(29);
+    const boss150 = eng150.getActiveBoss();
+    expect(boss150).toBeDefined();
+    expect(Number.isFinite(boss150!.maxHp)).toBe(true);
+
+    // 4. 普通章节全波扫测（自动适配章节总波数，CH.01 = 12 波）
+    const chSweep = runChapterSweepSim(
+      { ...cloneBuildConfig(SIM_BUILD_PRESETS.newbie_ch1), chapterId: 'bamboo', endless: false },
+      15,
+    );
+    expect(chSweep.rows).toHaveLength(12);
+    expect(chSweep.modeLabel).toContain('CH.01');
+  });
+
+  it('implements V1.30 22-track radio BGM, 24 categorized tiered achievements, and progressive chapter/endless unlock ladder', () => {
+    // 1. 音乐系统：2 首新增高燃战曲 + 6 首无尽轮播池 + 22 首静态 MP3 清单
+    expect(BONUS_COMBAT_CATALOG).toHaveLength(2);
+    expect(ENDLESS_COMBAT_RADIO_POOL).toHaveLength(6);
+    expect(ENDLESS_COMBAT_RADIO_POOL).toContain('neon_rush');
+    expect(ENDLESS_COMBAT_RADIO_POOL).toContain('crimson_storm');
+    const specs = listAllBgmTrackSpecs();
+    expect(specs.some((s) => s.fileName === 'neon_rush_combat_p1.mp3')).toBe(true);
+    expect(specs.some((s) => s.fileName === 'crimson_storm_combat_p1.mp3')).toBe(true);
+
+    // 2. 24 项分级分类成就 + 技巧攻坚 / 无尽深渊 / 构筑大师触发校验
+    const map = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => map.get(k) ?? null,
+      setItem: (k, v) => {
+        map.set(k, v);
+      },
+    };
+    const store = new ProgressStore(backend, () => '2026-12-05');
+    const initialMs = store.getMilestoneStates();
+    expect(initialMs).toHaveLength(24);
+    const categories = new Set(initialMs.map((m) => m.def.category));
+    expect(categories).toEqual(new Set(['combat', 'challenge', 'endless', 'collection']));
+
+    // 模拟高难无复活通关 CH.02 + 满 6 羁绊 + 六柄 T4 + 超频 +10 + 180 连击
+    store.recordRunResult(2600, 15, true, 180, {
+      chapterId: 'shrine',
+      revivedThisRun: false,
+      maxSynergyLevel: 6,
+      t4WeaponCount: 6,
+      maxOverclockLevel: 10,
+    });
+    const afterChallenge = store.getMilestoneStates();
+    expect(afterChallenge.find((m) => m.def.id === 'ms_no_revive_high')?.completed).toBe(true);
+    expect(afterChallenge.find((m) => m.def.id === 'ms_six_synergy')?.completed).toBe(true);
+    expect(afterChallenge.find((m) => m.def.id === 'ms_six_t4')?.completed).toBe(true);
+    expect(afterChallenge.find((m) => m.def.id === 'ms_overclock_5')?.completed).toBe(true);
+    expect(afterChallenge.find((m) => m.def.id === 'ms_combo_100')?.completed).toBe(true);
+
+    // 3. 阶梯式角色/皮肤条件解锁：CH.02 通关解锁星穹双枪兔，无尽 W35 解锁影皇深渊皮肤；广告直解仍可用
+    expect(store.isHeroUnlocked('cyber_rabbit')).toBe(true);
+    expect(store.isHeroUnlocked('frost_blade')).toBe(true); // 2600 >= 1500
+    expect(store.isHeroUnlocked('shadow_king')).toBe(false); // 需通关 CH.03 或看 2 次广告
+    expect(store.isSkinUnlocked('shadow_king_crimson')).toBe(false);
+
+    const endlessRun = store.recordRunResult(400, 35, false, 120, { chapterId: 'bamboo', endless: true });
+    expect(endlessRun.newSkins).toContain('shadow_king_crimson');
+    expect(endlessRun.newSkins).toContain('shadow_king_astral');
+    expect(endlessRun.newSkins).toContain('mecha_cat_obsidian');
+    expect(store.isSkinUnlocked('shadow_king_crimson')).toBe(true);
+
+    // 广告直解通道 100% 保留（月神星兔皮肤 2 次广告直解）
+    const adSkin1 = store.recordSkinAdWatch('cyber_rabbit_moon');
+    expect(adSkin1.unlocked).toBe(false);
+    const adSkin2 = store.recordSkinAdWatch('cyber_rabbit_moon');
+    expect(adSkin2.unlocked).toBe(true);
+    expect(store.isSkinUnlocked('cyber_rabbit_moon')).toBe(true);
+  });
+
+  it('implements V1.31 lab calibration (EHP damageTakenMult, 3rd-elite heal telemetry, fixed seed, legal validation, continuous sim) & endgame pacing', async () => {
+    const {
+      CombatLedger,
+      SIM_BUILD_PRESETS,
+      applySimBuildToEngine,
+      cloneBuildConfig,
+      runContinuousProgressionSim,
+      sanitizeSimBuild,
+      validateSimBuild,
+    } = await import('../src/dev/BalanceSimulator');
+
+    // 1. 构筑合法性校验与一键合规修正
+    const illegal = cloneBuildConfig(SIM_BUILD_PRESETS.endgame_hp_scale_w50);
+    illegal.endless = false;
+    illegal.weapons[0].tier = 2;
+    illegal.weapons[0].overclock = 5;
+    illegal.blessings.endless_phase_shield = 5;
+    const vBad = validateSimBuild(illegal);
+    expect(vBad.isLegal).toBe(false);
+    expect(vBad.violations.length).toBeGreaterThanOrEqual(3);
+    const sanitized = sanitizeSimBuild(illegal);
+    expect(validateSimBuild(sanitized).isLegal).toBe(true);
+
+    // 2. 实验室 EHP 纳入 damageTakenMult + 实机固定种子可复现 + Boss 单体 DPS 独立统计
+    const engA = new GameEngine();
+    const engB = new GameEngine();
+    const cfg = cloneBuildConfig(SIM_BUILD_PRESETS.mid_w15);
+    cfg.blessings.endless_blood_oath = 2; // damageTakenMult = 1.15^2 = 1.3225
+    applySimBuildToEngine(engA, cfg);
+    applySimBuildToEngine(engB, cfg);
+    const ledgerA = new CombatLedger();
+    ledgerA.reset(engA.stats.maxHp);
+    engA.onCombatTelemetry = (ev) => ledgerA.record(ev);
+    const idleInput = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    for (let i = 0; i < 15; i++) {
+      engA.step(1 / 60, idleInput);
+      engB.step(1 / 60, idleInput);
+      ledgerA.advanceTime(1 / 60, engA);
+    }
+    expect(engA.enemies.length).toBe(engB.enemies.length);
+    const snapA = ledgerA.getSnapshot(engA, cfg);
+    expect(snapA.damageTakenMult).toBeGreaterThan(1.3);
+    const expectedEhp = Math.round(
+      engA.stats.maxHp /
+        Math.max(0.05, (1 - engA.getEffectiveArmorReductionPct()) * (1 - engA.getEffectiveDodgeChance()) * engA.stats.damageTakenMult),
+    );
+    expect(snapA.ehp).toBe(expectedEhp);
+
+    // 3. 第 3 只精英回血必须完整上报 heal 遥测（不再漏记为 0）
+    const healEng = new GameEngine(() => 0.5);
+    healEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    healEng.startWave(8);
+    healEng.playerHp = 20;
+    const healLedger = new CombatLedger();
+    healLedger.reset(healEng.stats.maxHp);
+    healEng.onCombatTelemetry = (ev) => healLedger.record(ev);
+    // 连续击杀 3 只精英（前 2 只掉宝箱，第 3 只触发赏金回血并上报 encounter 治疗遥测）
+    healEng.weapons = [];
+    for (let k = 0; k < 3; k++) {
+      const el = healEng.spawnEnemyAt('samurai', healEng.playerX + 180, healEng.playerY, true);
+      el.hp = 0;
+      healEng.step(0.02, idleInput);
+    }
+    const healSnap = healLedger.getSnapshot(healEng);
+    expect(healSnap.healBySource.encounter).toBeGreaterThan(0);
+
+    // 4. V1.31 正式数值：重复常规祝福第 3 层起平滑递减 + 暴击溢出转爆伤 + 星核 2.0× 基伤软封顶 + 相位盾每波充能 +1
+    const balEng = new GameEngine(() => 0.5);
+    balEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: true });
+    const hp0 = balEng.stats.maxHp;
+    balEng.grantBlessingForSim('blessing_aegis');
+    const gain1 = balEng.stats.maxHp - hp0;
+    balEng.grantBlessingForSim('blessing_aegis');
+    const gain2 = balEng.stats.maxHp - hp0 - gain1;
+    balEng.grantBlessingForSim('blessing_aegis');
+    const gain3 = balEng.stats.maxHp - hp0 - gain1 - gain2;
+    expect(gain1).toBe(40);
+    expect(gain2).toBe(gain1); // 第 1~2 层 100% 满额，普通章 0 影响
+    expect(gain3).toBeLessThan(gain1); // 第 3 层起递减
+
+    expect(balEng.getEffectiveCritDamageMult(0.8)).toBe(2);
+    expect(balEng.getEffectiveCritDamageMult(1.5)).toBeCloseTo(2.325, 3);
+    expect(balEng.getEffectiveCritDamageMult(4.0)).toBe(3);
+
+    balEng.stats.hpToDamageRatio = 0.07;
+    balEng.stats.maxHp = 3000;
+    expect(balEng.getHpToBaseDamageBonus(24)).toBeLessThanOrEqual(48);
+
+    // 相位盾：消耗 2 层后过波只恢复 +1 层，不再白嫖满层
+    balEng.grantBlessingForSim('endless_phase_shield');
+    balEng.grantBlessingForSim('endless_phase_shield');
+    balEng.grantBlessingForSim('endless_phase_shield');
+    balEng.playerShieldCharges = 1;
+    balEng.startWave(5);
+    expect(balEng.playerShieldCharges).toBe(2);
+
+    // 5. 连续成长模拟确定性复现（同种子 W1->W5 结果一致）
+    const r1 = runContinuousProgressionSim({ heroId: 'shadow_king', endless: true, talentPreset: 'max', masteryLevel: 5, seed: 17, targetWave: 5 });
+    const r2 = runContinuousProgressionSim({ heroId: 'shadow_king', endless: true, talentPreset: 'max', masteryLevel: 5, seed: 17, targetWave: 5 });
+    expect(r1.highestClearedWave).toBe(r2.highestClearedWave);
+    expect(r1.finalMaxHp).toBe(r2.finalMaxHp);
+    expect(r1.finalItemCount).toBe(r2.finalItemCount);
   });
 });

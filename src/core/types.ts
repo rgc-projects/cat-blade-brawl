@@ -80,6 +80,10 @@ export interface UnlockRule {
   killsRequired?: number;
   waveRequired?: number;
   clearsRequired?: number;
+  /** 通关指定章节解锁（如 bamboo / shrine / void） */
+  chapterClearRequired?: ChapterId;
+  /** 无尽突围抵达指定层数解锁 */
+  endlessWaveRequired?: number;
   /** 通过观看激励广告提前解锁所需次数 */
   adWatchesRequired?: number;
   /** 简短进度条件说明 */
@@ -535,6 +539,7 @@ export interface ShockwaveRingEntity {
     | 'frost_star'
     | 'flame_vortex'
     | 'arcane_hex'
+    | 'void_rift'
     | 'crimson_moon';
   rotation: number;
 }

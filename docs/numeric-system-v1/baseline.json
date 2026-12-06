@@ -1,0 +1,2035 @@
+{
+  "weapons": {
+    "katana": {
+      "id": "katana",
+      "name": "星钢太刀",
+      "style": "slash",
+      "tags": [
+        "blade"
+      ],
+      "element": "ice",
+      "color": "#22d3ee",
+      "accentColor": "#f43f5e",
+      "baseDamage": 24,
+      "cooldownSec": 0.88,
+      "range": 108,
+      "knockback": 220,
+      "critChance": 0.15,
+      "price": 18,
+      "visualLength": 42,
+      "swingArc": 2.25,
+      "evolutionT3": "挥砍发射寒霜剑气",
+      "evolutionT4": "双重交叉霜刃风暴",
+      "description": "正反手大弧挥劈，附带寒霜冰缓，攻防一体。"
+    },
+    "spear": {
+      "id": "spear",
+      "name": "雷霆长枪",
+      "style": "thrust",
+      "tags": [
+        "thunder"
+      ],
+      "element": "thunder",
+      "color": "#fbbf24",
+      "accentColor": "#38bdf8",
+      "baseDamage": 30,
+      "cooldownSec": 0.98,
+      "range": 145,
+      "knockback": 260,
+      "critChance": 0.18,
+      "price": 20,
+      "visualLength": 56,
+      "evolutionT3": "突刺射出贯穿雷霆枪芒，命中召唤天雷",
+      "evolutionT4": "神罚雷矛穿透 + 落雷传导 2 敌再引二次天雷",
+      "description": "超远距离直线疾刺，高阶刺出贯穿雷霆并引发连环天雷。"
+    },
+    "dagger": {
+      "id": "dagger",
+      "name": "疾风双刃",
+      "style": "slash",
+      "tags": [
+        "blade",
+        "swift"
+      ],
+      "element": "fire",
+      "color": "#34d399",
+      "accentColor": "#fef08a",
+      "baseDamage": 14,
+      "cooldownSec": 0.44,
+      "range": 84,
+      "knockback": 120,
+      "critChance": 0.28,
+      "price": 16,
+      "visualLength": 28,
+      "swingArc": 1.75,
+      "evolutionT3": "暴击引爆炽焰爆裂",
+      "evolutionT4": "必爆炽焰 + 每 3 斩甩出双道交叉炽焰飞刃",
+      "description": "极高攻速与高暴击率，高阶连斩附带中距炽焰飞刃补刀。"
+    },
+    "scythe": {
+      "id": "scythe",
+      "name": "绯月镰刀",
+      "style": "slash",
+      "tags": [
+        "blade",
+        "arcane"
+      ],
+      "element": "fire",
+      "color": "#f43f5e",
+      "accentColor": "#fda4af",
+      "baseDamage": 36,
+      "cooldownSec": 1.24,
+      "range": 132,
+      "knockback": 250,
+      "critChance": 0.22,
+      "price": 24,
+      "visualLength": 50,
+      "swingArc": 2.75,
+      "evolutionT3": "360°绯月炎浪收割",
+      "evolutionT4": "双层巨型烈焰绯月 + 推出穿透绯月炎浪",
+      "description": "超大范围绯红镰弧横扫，高阶可向前推进厚重绯月炎浪。"
+    },
+    "arc_coil": {
+      "id": "arc_coil",
+      "name": "磁暴电弧圈",
+      "style": "ranged",
+      "tags": [
+        "thunder",
+        "arcane"
+      ],
+      "element": "thunder",
+      "color": "#38bdf8",
+      "accentColor": "#fde047",
+      "baseDamage": 22,
+      "cooldownSec": 0.92,
+      "range": 285,
+      "knockback": 75,
+      "critChance": 0.16,
+      "price": 22,
+      "visualLength": 42,
+      "chainTargets": 2,
+      "evolutionT3": "持续紫电超载 · 5 目标传导 + 节点电离环",
+      "evolutionT4": "7 目标金蓝双轨持续天雷网 + 高压过载波",
+      "description": "锁定目标持续释放高压闪电链，电流在敌群间不间断传导并持续灼烧！"
+    },
+    "crossbow": {
+      "id": "crossbow",
+      "name": "青光灵弩",
+      "style": "ranged",
+      "tags": [
+        "gun",
+        "swift"
+      ],
+      "element": "ice",
+      "color": "#38bdf8",
+      "accentColor": "#e0f2fe",
+      "baseDamage": 18,
+      "cooldownSec": 0.74,
+      "range": 340,
+      "knockback": 140,
+      "critChance": 0.16,
+      "price": 18,
+      "visualLength": 26,
+      "projectileCount": 1,
+      "spreadRad": 0,
+      "projectileSpeed": 640,
+      "pierce": 2,
+      "projectileShape": "bolt",
+      "evolutionT3": "双发冰霜穿透箭",
+      "evolutionT4": "三连寒霜齐射箭雨",
+      "description": "发射高速穿透冰霜弩箭，清线控场利器。"
+    },
+    "shotgun": {
+      "id": "shotgun",
+      "name": "散射雷铳",
+      "style": "ranged",
+      "tags": [
+        "gun"
+      ],
+      "element": "fire",
+      "color": "#fb923c",
+      "accentColor": "#fde047",
+      "baseDamage": 14,
+      "cooldownSec": 1.24,
+      "range": 255,
+      "knockback": 230,
+      "critChance": 0.12,
+      "price": 22,
+      "visualLength": 28,
+      "projectileCount": 4,
+      "spreadRad": 0.48,
+      "projectileSpeed": 540,
+      "pierce": 1,
+      "projectileShape": "orb",
+      "evolutionT3": "6发炽焰重散弹+击退",
+      "evolutionT4": "8发烈焰扇弹+炎爆浪",
+      "description": "沉重后坐力扇形炽焰散弹，贴脸瞬间焚穿强敌。"
+    },
+    "smg": {
+      "id": "smg",
+      "name": "赛博微冲",
+      "style": "ranged",
+      "tags": [
+        "gun",
+        "swift"
+      ],
+      "element": "thunder",
+      "color": "#2dd4bf",
+      "accentColor": "#fef08a",
+      "baseDamage": 9,
+      "cooldownSec": 0.27,
+      "range": 310,
+      "knockback": 75,
+      "critChance": 0.14,
+      "price": 19,
+      "visualLength": 26,
+      "projectileCount": 1,
+      "spreadRad": 0.16,
+      "projectileSpeed": 680,
+      "pierce": 1,
+      "projectileShape": "bolt",
+      "evolutionT3": "双发磁暴曳光连射",
+      "evolutionT4": "高穿磁暴风暴弹幕",
+      "description": "超高射速高频倾泻磁暴霓虹弹雨，压制力拉满。"
+    },
+    "thunder_bomb": {
+      "id": "thunder_bomb",
+      "name": "雷鸣手雷",
+      "style": "ranged",
+      "tags": [
+        "thunder",
+        "gun"
+      ],
+      "element": "thunder",
+      "color": "#facc15",
+      "accentColor": "#fb923c",
+      "baseDamage": 30,
+      "cooldownSec": 1.38,
+      "range": 310,
+      "knockback": 290,
+      "critChance": 0.14,
+      "price": 24,
+      "visualLength": 24,
+      "projectileCount": 1,
+      "spreadRad": 0.04,
+      "projectileSpeed": 420,
+      "pierce": 1,
+      "explosiveRadius": 88,
+      "projectileShape": "orb",
+      "evolutionT3": "爆裂半径+35%且分裂2子雷",
+      "evolutionT4": "巨型等离子雷暴+3子雷",
+      "description": "投射不稳定高压雷球，命中触发大范围雷暴溅射！"
+    },
+    "wand": {
+      "id": "wand",
+      "name": "紫晶法杖",
+      "style": "ranged",
+      "tags": [
+        "arcane"
+      ],
+      "element": "ice",
+      "color": "#c084fc",
+      "accentColor": "#f0abfc",
+      "baseDamage": 22,
+      "cooldownSec": 0.88,
+      "range": 360,
+      "knockback": 160,
+      "critChance": 0.14,
+      "price": 20,
+      "visualLength": 32,
+      "projectileCount": 2,
+      "spreadRad": 0.18,
+      "projectileSpeed": 490,
+      "pierce": 1,
+      "projectileShape": "orb",
+      "evolutionT3": "3发追踪霜星彗星",
+      "evolutionT4": "5发追踪星陨+奥术冰爆",
+      "description": "发射自动追踪冰霜星陨彗星，命中绽放六芒星环。"
+    },
+    "chakram": {
+      "id": "chakram",
+      "name": "星环飞刃",
+      "style": "ranged",
+      "tags": [
+        "arcane",
+        "swift"
+      ],
+      "element": "fire",
+      "color": "#e879f9",
+      "accentColor": "#67e8f9",
+      "baseDamage": 19,
+      "cooldownSec": 0.8,
+      "range": 350,
+      "knockback": 120,
+      "critChance": 0.2,
+      "price": 21,
+      "visualLength": 24,
+      "projectileCount": 1,
+      "spreadRad": 0.04,
+      "projectileSpeed": 540,
+      "pierce": 4,
+      "projectileShape": "chakram",
+      "evolutionT3": "双刃烈焰星环齐发",
+      "evolutionT4": "三向灼烧星环风暴",
+      "description": "掷出高速旋转灼烧星环，连续贯穿成排妖灵！"
+    },
+    "laser_prism": {
+      "id": "laser_prism",
+      "name": "聚能激光柱",
+      "style": "ranged",
+      "tags": [
+        "arcane",
+        "thunder"
+      ],
+      "element": "thunder",
+      "color": "#67e8f9",
+      "accentColor": "#c084fc",
+      "baseDamage": 11,
+      "cooldownSec": 0.85,
+      "range": 420,
+      "knockback": 150,
+      "critChance": 0.2,
+      "price": 25,
+      "visualLength": 34,
+      "projectileCount": 1,
+      "spreadRad": 0,
+      "projectileSpeed": 960,
+      "pierce": 5,
+      "projectileShape": "beam",
+      "evolutionT3": "双束持续棱镜激光",
+      "evolutionT4": "三束星穹扫射激光",
+      "description": "发射持续 1.25 秒的追踪扫射磁暴激光，优先锁定首领与精英，三阶双束/神阶三束齐扫！"
+    }
+  },
+  "tiers": {
+    "1": {
+      "label": "一阶",
+      "color": "#e2e8f0",
+      "dmgMult": 1,
+      "cdMult": 1,
+      "priceMult": 1
+    },
+    "2": {
+      "label": "二阶",
+      "color": "#38bdf8",
+      "dmgMult": 1.38,
+      "cdMult": 0.92,
+      "priceMult": 1.95
+    },
+    "3": {
+      "label": "三阶",
+      "color": "#c084fc",
+      "dmgMult": 1.85,
+      "cdMult": 0.85,
+      "priceMult": 3.6
+    },
+    "4": {
+      "label": "神阶",
+      "color": "#fbbf24",
+      "dmgMult": 2.45,
+      "cdMult": 0.78,
+      "priceMult": 6.4
+    }
+  },
+  "items": [
+    {
+      "id": "catnip",
+      "name": "超频猫薄荷",
+      "icon": "🌿",
+      "price": 18,
+      "description": "全武器攻速 +15%",
+      "effects": {
+        "attackSpeedPct": 0.15
+      }
+    },
+    {
+      "id": "whetstone",
+      "name": "星陨磨刀石",
+      "icon": "💎",
+      "price": 20,
+      "description": "全武器伤害 +16%",
+      "effects": {
+        "damagePct": 0.16
+      }
+    },
+    {
+      "id": "boots",
+      "name": "疾风忍足",
+      "icon": "👟",
+      "price": 15,
+      "description": "移动速度 +12%，拾取范围 +20%",
+      "effects": {
+        "moveSpeedPct": 0.12,
+        "pickupRangePct": 0.2
+      }
+    },
+    {
+      "id": "heart",
+      "name": "灵猫心核",
+      "icon": "❤️",
+      "price": 16,
+      "description": "生命上限 +20 并立即回复",
+      "effects": {
+        "maxHp": 20
+      }
+    },
+    {
+      "id": "fang",
+      "name": "赤霄灵牙",
+      "icon": "🩸",
+      "price": 24,
+      "description": "攻击暴击命中回复 2 生命",
+      "effects": {
+        "lifesteal": 2
+      }
+    },
+    {
+      "id": "lucky_bell",
+      "name": "招财金铃",
+      "icon": "🔔",
+      "price": 19,
+      "description": "全武器暴击率 +10%",
+      "effects": {
+        "critPct": 0.1
+      }
+    },
+    {
+      "id": "plate",
+      "name": "玄铁护肩",
+      "icon": "🛡️",
+      "price": 17,
+      "description": "护甲 +2（固定减免伤害）",
+      "effects": {
+        "armor": 2
+      }
+    },
+    {
+      "id": "magnet_core",
+      "name": "星涡磁环",
+      "icon": "🧲",
+      "price": 14,
+      "description": "金币与回血包吸附范围 +45%",
+      "effects": {
+        "pickupRangePct": 0.45
+      }
+    },
+    {
+      "id": "chrono_chip",
+      "name": "时序冷却芯片",
+      "icon": "⏱️",
+      "price": 20,
+      "description": "专属主动技冷却 -15%，攻速 +6%",
+      "effects": {
+        "skillCdPct": 0.15,
+        "attackSpeedPct": 0.06
+      }
+    },
+    {
+      "id": "dodge_cloak",
+      "name": "影雾斗篷",
+      "icon": "🧥",
+      "price": 18,
+      "description": "闪避率 +8%，移速 +6%",
+      "effects": {
+        "dodgePct": 0.08,
+        "moveSpeedPct": 0.06
+      }
+    },
+    {
+      "id": "gold_magnet",
+      "name": "鎏金招财猫",
+      "icon": "🐱",
+      "price": 19,
+      "description": "击败金币收益 +22%",
+      "effects": {
+        "goldBonusPct": 0.22
+      }
+    },
+    {
+      "id": "berserk_core",
+      "name": "狂怒过载核",
+      "icon": "🔥",
+      "price": 22,
+      "description": "全武器伤害 +28%，但生命上限 -15",
+      "effects": {
+        "damagePct": 0.28,
+        "maxHp": -15
+      }
+    },
+    {
+      "id": "vamp_ring",
+      "name": "绯月指环",
+      "icon": "💍",
+      "price": 25,
+      "description": "暴击回血 +2，暴击率 +6%",
+      "effects": {
+        "lifesteal": 2,
+        "critPct": 0.06
+      }
+    },
+    {
+      "id": "overclock_battery",
+      "name": "量子超频电池",
+      "icon": "🔋",
+      "price": 24,
+      "description": "攻速 +22%，移速 +6%",
+      "effects": {
+        "attackSpeedPct": 0.22,
+        "moveSpeedPct": 0.06
+      }
+    },
+    {
+      "id": "titan_shell",
+      "name": "泰坦重装外甲",
+      "icon": "🦾",
+      "price": 23,
+      "description": "生命上限 +35，护甲 +2",
+      "effects": {
+        "maxHp": 35,
+        "armor": 2
+      }
+    },
+    {
+      "id": "prism_lens",
+      "name": "折射棱镜",
+      "icon": "🔍",
+      "price": 23,
+      "description": "全远程弹道穿透 +1，暴击率 +8%",
+      "effects": {
+        "bonusPierce": 1,
+        "critPct": 0.08
+      }
+    },
+    {
+      "id": "greed_coin",
+      "name": "星穹红利券",
+      "icon": "🎫",
+      "price": 16,
+      "description": "每波通关额外获得 +12 金币",
+      "effects": {
+        "waveBonusGold": 12
+      }
+    },
+    {
+      "id": "frost_amulet",
+      "name": "玄冰护符",
+      "icon": "❄️",
+      "price": 21,
+      "description": "护甲 +3，闪避率 +5%",
+      "effects": {
+        "armor": 3,
+        "dodgePct": 0.05
+      }
+    },
+    {
+      "id": "storm_capacitor",
+      "name": "风暴电容器",
+      "icon": "🌩️",
+      "price": 22,
+      "description": "全武器伤害 +14%，主动技冷却 -10%",
+      "effects": {
+        "damagePct": 0.14,
+        "skillCdPct": 0.1
+      }
+    },
+    {
+      "id": "ninja_scroll",
+      "name": "暗影忍法卷",
+      "icon": "📜",
+      "price": 21,
+      "description": "移速 +14%，暴击率 +10%",
+      "effects": {
+        "moveSpeedPct": 0.14,
+        "critPct": 0.1
+      }
+    }
+  ],
+  "blessings": [
+    {
+      "id": "blessing_burn",
+      "name": "烈焰爆裂",
+      "tag": "暴击质变",
+      "color": "#fb923c",
+      "description": "暴击命中引爆 76px 范围炎爆，额外造成 45% 火焰溅射伤害",
+      "effects": {
+        "burnOnCrit": true,
+        "critPct": 0.06
+      }
+    },
+    {
+      "id": "blessing_echo",
+      "name": "星刃回响",
+      "tag": "技能循环",
+      "color": "#38bdf8",
+      "description": "每次释放主动技回复 12 生命，且主动技冷却 -18%",
+      "effects": {
+        "healOnSkill": 12,
+        "skillCdPct": 0.18
+      }
+    },
+    {
+      "id": "blessing_greed",
+      "name": "黄金律动",
+      "tag": "续航经济",
+      "color": "#fbbf24",
+      "description": "拾取金币回复 1 点生命，击败金币收益 +25%",
+      "effects": {
+        "healOnGold": true,
+        "goldBonusPct": 0.25
+      }
+    },
+    {
+      "id": "blessing_overdrive",
+      "name": "极限超频",
+      "tag": "攻速暴击",
+      "color": "#34d399",
+      "description": "全武器攻速 +24%，暴击率 +10%",
+      "effects": {
+        "attackSpeedPct": 0.24,
+        "critPct": 0.1
+      }
+    },
+    {
+      "id": "blessing_aegis",
+      "name": "量子圣盾",
+      "tag": "重装防御",
+      "color": "#67e8f9",
+      "description": "生命上限 +40 并立即回复，护甲 +3，闪避 +8%",
+      "effects": {
+        "maxHp": 40,
+        "armor": 3,
+        "dodgePct": 0.08
+      }
+    },
+    {
+      "id": "blessing_titan",
+      "name": "泰坦破军",
+      "tag": "暴力增伤",
+      "color": "#f43f5e",
+      "description": "全武器与技能伤害 +30%",
+      "effects": {
+        "damagePct": 0.3
+      }
+    },
+    {
+      "id": "blessing_magnet",
+      "name": "星海虹吸",
+      "tag": "机动拾取",
+      "color": "#a78bfa",
+      "description": "拾取吸附范围 +80%，移动速度 +15%",
+      "effects": {
+        "pickupRangePct": 0.8,
+        "moveSpeedPct": 0.15
+      }
+    },
+    {
+      "id": "blessing_vamp",
+      "name": "绯红契约",
+      "tag": "续航站场",
+      "color": "#fb7185",
+      "description": "暴击回血 +3（暴击命中回复 3 点生命），生命上限 +25",
+      "effects": {
+        "lifesteal": 3,
+        "maxHp": 25
+      }
+    },
+    {
+      "id": "blessing_pierce",
+      "name": "破甲穿云",
+      "tag": "弹幕清屏",
+      "color": "#c084fc",
+      "description": "全远程穿透 +2，全武器伤害 +18%",
+      "effects": {
+        "bonusPierce": 2,
+        "damagePct": 0.18
+      }
+    }
+  ],
+  "relics": [
+    {
+      "id": "endless_phase_shield",
+      "name": "相位护盾",
+      "tag": "无尽·免伤盾",
+      "color": "#38bdf8",
+      "maxStacks": 3,
+      "description": "每波开局获得 1 层相位护盾，完全抵挡 1 次受击伤害（每波自动充能，最多叠加 3 层）",
+      "effects": {
+        "phaseShieldStacks": 1
+      }
+    },
+    {
+      "id": "endless_gold_bastion",
+      "name": "黄金壁垒",
+      "tag": "无尽·经济转血",
+      "color": "#fbbf24",
+      "maxStacks": 2,
+      "description": "生命上限 +12；每持有 40 枚未花费金币动态提供 +1 最大生命（单层上限 +60，最多叠加 2 层）",
+      "effects": {
+        "maxHp": 12,
+        "goldToHpRate": 1
+      }
+    },
+    {
+      "id": "endless_blood_core",
+      "name": "星核铸体",
+      "tag": "无尽·生命转伤",
+      "color": "#fb7185",
+      "maxStacks": 2,
+      "description": "生命上限 +15；将自身最大生命的 3.5% 转化为全武器基础伤害（最多叠加 2 层，与黄金壁垒联动）",
+      "effects": {
+        "maxHp": 15,
+        "hpToDamageRatio": 0.035
+      }
+    },
+    {
+      "id": "endless_armor_pierce",
+      "name": "穿甲重击",
+      "tag": "无尽·首领特攻",
+      "color": "#c084fc",
+      "maxStacks": 3,
+      "description": "对首领与精英造成伤害 +15%（基于自身面板），全武器暴击率 +5%（最多叠加 3 层）",
+      "effects": {
+        "bossDamagePct": 0.15,
+        "critPct": 0.05
+      }
+    },
+    {
+      "id": "endless_blood_oath",
+      "name": "无尽狂契",
+      "tag": "无尽·高危爆发",
+      "color": "#f43f5e",
+      "maxStacks": 3,
+      "description": "全武器伤害 +20%，全武器攻速 +10%，但受到伤害 +15%（最多叠加 3 层）",
+      "effects": {
+        "damagePct": 0.2,
+        "attackSpeedPct": 0.1,
+        "damageTakenPct": 0.15
+      }
+    }
+  ],
+  "heroes": {
+    "star_cat": {
+      "id": "star_cat",
+      "name": "星刃猫侠",
+      "title": "第一版经典赛博猫忍",
+      "tagline": "刀弩双修 · 灵动瞬步全能战士",
+      "rarity": "初始",
+      "defaultSkinId": "star_cat_cyber",
+      "starterWeapons": [
+        {
+          "defId": "katana",
+          "tier": 1
+        },
+        {
+          "defId": "crossbow",
+          "tier": 1
+        }
+      ],
+      "statBonuses": {},
+      "statBadges": [
+        "刀弩均衡",
+        "双环星阵"
+      ],
+      "skill": {
+        "kind": "dash_slash",
+        "icon": "⚡",
+        "name": "瞬步斩",
+        "cooldownSec": 7.5,
+        "description": "高速闪现并劈出大弧星刃斩，触发无敌帧与重击顿帧"
+      },
+      "unlock": {
+        "free": true,
+        "progressLabel": "初始免费拥有"
+      }
+    },
+    "flame_fox": {
+      "id": "flame_fox",
+      "name": "赤焰狐忍",
+      "title": "烈火双刃疾风妖狐",
+      "tagline": "高移速高暴击 · 持续 4 秒焚天炎轮灼烧路径",
+      "rarity": "进阶",
+      "defaultSkinId": "flame_fox_default",
+      "starterWeapons": [
+        {
+          "defId": "dagger",
+          "tier": 1
+        },
+        {
+          "defId": "chakram",
+          "tier": 1
+        }
+      ],
+      "statBonuses": {
+        "moveSpeedPct": 0.15,
+        "critPct": 0.12,
+        "attackSpeedPct": 0.08
+      },
+      "statBadges": [
+        "移速 +15%",
+        "暴击 +12%",
+        "双刃+飞刃"
+      ],
+      "skill": {
+        "kind": "flame_whirlwind",
+        "icon": "🔥",
+        "name": "焚天炎轮",
+        "cooldownSec": 6.5,
+        "description": "开启 4 秒护体炎轮并疾风加速 +35%，持续横扫周身并沿途留下爆燃火痕（结束后开始冷却）"
+      },
+      "unlock": {
+        "killsRequired": 50,
+        "adWatchesRequired": 1,
+        "progressLabel": "累计击败 50 只"
+      }
+    },
+    "mecha_cat": {
+      "id": "mecha_cat",
+      "name": "雷霆机甲猫",
+      "title": "重装浮游炮盾战甲",
+      "tagline": "高血高护甲 · 持续 5.2 秒大范围天降落雷轰炸",
+      "rarity": "强力",
+      "defaultSkinId": "mecha_cat_default",
+      "starterWeapons": [
+        {
+          "defId": "shotgun",
+          "tier": 1
+        },
+        {
+          "defId": "spear",
+          "tier": 1
+        }
+      ],
+      "statBonuses": {
+        "maxHp": 30,
+        "armor": 3,
+        "pickupRangePct": 0.2
+      },
+      "statBadges": [
+        "生命 +30",
+        "护甲 +3",
+        "雷铳+雷枪"
+      ],
+      "skill": {
+        "kind": "emp_shockwave",
+        "icon": "🌩️",
+        "name": "天雷劫域",
+        "cooldownSec": 9.5,
+        "description": "召唤 320px 雷暴领域持续 5.2 秒，不断从天劈下密集落雷轰击范围内妖群并附带麻痹（结束后开始冷却）"
+      },
+      "unlock": {
+        "waveRequired": 4,
+        "adWatchesRequired": 1,
+        "progressLabel": "抵达第 4 波"
+      }
+    },
+    "shadow_king": {
+      "id": "shadow_king",
+      "name": "影皇灵猫",
+      "title": "渊紫星穹双阶王者",
+      "tagline": "开局双二阶神器 · 瞬步起终点双影阵连闪绝狱",
+      "rarity": "稀有",
+      "defaultSkinId": "shadow_king_default",
+      "starterWeapons": [
+        {
+          "defId": "katana",
+          "tier": 2
+        },
+        {
+          "defId": "wand",
+          "tier": 2
+        }
+      ],
+      "statBonuses": {
+        "damagePct": 0.2,
+        "lifesteal": 2,
+        "critPct": 0.08
+      },
+      "statBadges": [
+        "伤害 +20%",
+        "暴击回血 +2",
+        "开局双二阶"
+      ],
+      "skill": {
+        "kind": "shadow_twin_slash",
+        "icon": "🌌",
+        "name": "影界绝狱",
+        "cooldownSec": 6,
+        "description": "瞬步并在起点与终点各布下 3.5 秒虚空引力影阵连续次元斩（至多共存 4 座，超限引爆旧阵终结斩；释放即进冷却）"
+      },
+      "unlock": {
+        "clearsRequired": 1,
+        "adWatchesRequired": 2,
+        "progressLabel": "通关第 1 章击败 Boss"
+      }
+    },
+    "frost_blade": {
+      "id": "frost_blade",
+      "name": "霜月剑猫",
+      "title": "寒冰领域控场剑姬",
+      "tagline": "镰刀法杖双修 · 4.5 秒极寒暴风雪领域与终焉碎冰爆",
+      "rarity": "进阶",
+      "defaultSkinId": "frost_blade_default",
+      "starterWeapons": [
+        {
+          "defId": "scythe",
+          "tier": 1
+        },
+        {
+          "defId": "wand",
+          "tier": 1
+        }
+      ],
+      "statBonuses": {
+        "critPct": 0.1,
+        "armor": 2,
+        "dodgePct": 0.08
+      },
+      "statBadges": [
+        "暴击 +10%",
+        "闪避 +8%",
+        "镰刀+法杖"
+      ],
+      "skill": {
+        "kind": "frost_nova",
+        "icon": "❄️",
+        "name": "极寒冰域",
+        "cooldownSec": 8,
+        "description": "展开 260px 暴风雪领域持续 4.5 秒，持续霜刃切割与 70% 减速，结束时引爆巨额碎冰核爆（结束后开始冷却）"
+      },
+      "unlock": {
+        "killsRequired": 120,
+        "adWatchesRequired": 1,
+        "progressLabel": "累计击败 120 只"
+      }
+    },
+    "cyber_rabbit": {
+      "id": "cyber_rabbit",
+      "name": "星穹双枪兔",
+      "title": "高频弹幕过载射手",
+      "tagline": "超高攻速穿透 · 3.6 秒螺旋星弹狂潮 + 超频狂射",
+      "rarity": "强力",
+      "defaultSkinId": "cyber_rabbit_default",
+      "starterWeapons": [
+        {
+          "defId": "smg",
+          "tier": 1
+        },
+        {
+          "defId": "crossbow",
+          "tier": 1
+        }
+      ],
+      "statBonuses": {
+        "attackSpeedPct": 0.22,
+        "moveSpeedPct": 0.1,
+        "bonusPierce": 1
+      },
+      "statBadges": [
+        "攻速 +22%",
+        "穿透 +1",
+        "微冲+灵弩"
+      ],
+      "skill": {
+        "kind": "bullet_barrage",
+        "icon": "🔫",
+        "name": "星穹狂潮",
+        "cooldownSec": 7.5,
+        "description": "进入 3.6 秒狂射超频（攻速 +65%），浮游炮持续向四周螺旋倾泻穿透星弹雨（结束后开始冷却）"
+      },
+      "unlock": {
+        "waveRequired": 7,
+        "adWatchesRequired": 2,
+        "progressLabel": "抵达第 7 波"
+      }
+    }
+  },
+  "enemies": {
+    "slime": {
+      "kind": "slime",
+      "name": "弹跳史莱姆",
+      "baseHp": 32,
+      "speed": 78,
+      "damage": 10,
+      "radius": 15,
+      "goldDrop": 2,
+      "color": "#34d399",
+      "accent": "#a7f3d0"
+    },
+    "bat": {
+      "kind": "bat",
+      "name": "折翼机械蝠",
+      "baseHp": 20,
+      "speed": 124,
+      "damage": 10,
+      "radius": 13,
+      "goldDrop": 2,
+      "color": "#a855f7",
+      "accent": "#f0abfc"
+    },
+    "samurai": {
+      "kind": "samurai",
+      "name": "机甲武士",
+      "baseHp": 48,
+      "speed": 100,
+      "damage": 15,
+      "radius": 16,
+      "goldDrop": 3,
+      "color": "#e2e8f0",
+      "accent": "#38bdf8"
+    },
+    "wolf": {
+      "kind": "wolf",
+      "name": "暗影妖狼",
+      "baseHp": 54,
+      "speed": 128,
+      "damage": 17,
+      "radius": 17,
+      "goldDrop": 3,
+      "color": "#fb7185",
+      "accent": "#fde047"
+    },
+    "mage": {
+      "kind": "mage",
+      "name": "紫晶秘术师",
+      "baseHp": 42,
+      "speed": 74,
+      "damage": 13,
+      "radius": 15,
+      "goldDrop": 3,
+      "color": "#c084fc",
+      "accent": "#fef08a"
+    },
+    "golem": {
+      "kind": "golem",
+      "name": "晶石巨傀",
+      "baseHp": 155,
+      "speed": 62,
+      "damage": 24,
+      "radius": 25,
+      "goldDrop": 5,
+      "color": "#64748b",
+      "accent": "#38bdf8"
+    },
+    "parasol": {
+      "kind": "parasol",
+      "name": "纸伞妖灵",
+      "baseHp": 72,
+      "speed": 96,
+      "damage": 17,
+      "radius": 17,
+      "goldDrop": 3,
+      "color": "#f43f5e",
+      "accent": "#fecdd3"
+    },
+    "lantern": {
+      "kind": "lantern",
+      "name": "幽火自爆灯",
+      "baseHp": 38,
+      "speed": 138,
+      "damage": 24,
+      "radius": 14,
+      "goldDrop": 3,
+      "color": "#fb923c",
+      "accent": "#fef08a"
+    },
+    "turret": {
+      "kind": "turret",
+      "name": "脉冲激光塔",
+      "baseHp": 68,
+      "speed": 64,
+      "damage": 16,
+      "radius": 16,
+      "goldDrop": 4,
+      "color": "#38bdf8",
+      "accent": "#f43f5e"
+    },
+    "splitter": {
+      "kind": "splitter",
+      "name": "分裂数据体",
+      "baseHp": 60,
+      "speed": 102,
+      "damage": 15,
+      "radius": 17,
+      "goldDrop": 3,
+      "color": "#c084fc",
+      "accent": "#67e8f9"
+    },
+    "assassin": {
+      "kind": "assassin",
+      "name": "虚空瞬影刺客",
+      "baseHp": 56,
+      "speed": 132,
+      "damage": 20,
+      "radius": 14,
+      "goldDrop": 4,
+      "color": "#a855f7",
+      "accent": "#f43f5e"
+    },
+    "frost_archer": {
+      "kind": "frost_archer",
+      "name": "霜缚游侠",
+      "baseHp": 52,
+      "speed": 118,
+      "damage": 15,
+      "radius": 15,
+      "goldDrop": 3,
+      "color": "#38bdf8",
+      "accent": "#e0f2fe"
+    },
+    "boss": {
+      "kind": "boss",
+      "name": "终焉双刃机皇",
+      "baseHp": 9500,
+      "speed": 98,
+      "damage": 34,
+      "radius": 40,
+      "goldDrop": 65,
+      "color": "#9f1239",
+      "accent": "#fbbf24",
+      "isBoss": true
+    },
+    "boss_samurai": {
+      "kind": "boss_samurai",
+      "name": "竹林影武者",
+      "baseHp": 8400,
+      "speed": 108,
+      "damage": 34,
+      "radius": 40,
+      "goldDrop": 75,
+      "color": "#0f766e",
+      "accent": "#34d399",
+      "isBoss": true
+    },
+    "boss_fox": {
+      "kind": "boss_fox",
+      "name": "九尾炎灵狐",
+      "baseHp": 10800,
+      "speed": 114,
+      "damage": 38,
+      "radius": 42,
+      "goldDrop": 90,
+      "color": "#be123c",
+      "accent": "#fbbf24",
+      "isBoss": true
+    },
+    "boss_catgod": {
+      "kind": "boss_catgod",
+      "name": "零号机械猫神",
+      "baseHp": 14200,
+      "speed": 102,
+      "damage": 42,
+      "radius": 46,
+      "goldDrop": 110,
+      "color": "#6d28d9",
+      "accent": "#67e8f9",
+      "isBoss": true
+    }
+  },
+  "chapters": {
+    "bamboo": {
+      "id": "bamboo",
+      "index": 1,
+      "name": "夜竹幽林",
+      "code": "CH.01",
+      "difficultyLabel": "普通",
+      "difficultyStars": "★",
+      "subtitle": "12波 · 霓虹竹影 · 竹林影武者",
+      "accentColor": "#34d399",
+      "unlockLabel": "初始解锁",
+      "hpMult": 1,
+      "dmgMult": 1.15,
+      "bossKind": "boss_samurai",
+      "bossName": "竹林影武者",
+      "waves": [
+        {
+          "wave": 1,
+          "title": "夜竹初试",
+          "waveType": "normal",
+          "durationSec": 22,
+          "spawnIntervalSec": 0.58,
+          "maxAlive": 24,
+          "pool": [
+            "slime",
+            "bat"
+          ]
+        },
+        {
+          "wave": 2,
+          "title": "机甲巡林",
+          "waveType": "normal",
+          "durationSec": 24,
+          "spawnIntervalSec": 0.45,
+          "maxAlive": 34,
+          "pool": [
+            "slime",
+            "bat",
+            "samurai"
+          ]
+        },
+        {
+          "wave": 3,
+          "title": "金冠先锋",
+          "waveType": "elite",
+          "durationSec": 28,
+          "spawnIntervalSec": 0.29,
+          "maxAlive": 56,
+          "pool": [
+            "bat",
+            "samurai",
+            "wolf"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 4,
+          "title": "啸月霜影",
+          "waveType": "normal",
+          "durationSec": 30,
+          "spawnIntervalSec": 0.27,
+          "maxAlive": 62,
+          "pool": [
+            "slime",
+            "samurai",
+            "wolf",
+            "frost_archer"
+          ]
+        },
+        {
+          "wave": 5,
+          "title": "妖林狂潮",
+          "waveType": "horde",
+          "durationSec": 32,
+          "spawnIntervalSec": 0.17,
+          "maxAlive": 82,
+          "pool": [
+            "slime",
+            "bat",
+            "wolf",
+            "samurai"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 6,
+          "title": "精英围猎",
+          "waveType": "elite",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.24,
+          "maxAlive": 70,
+          "pool": [
+            "samurai",
+            "wolf",
+            "frost_archer",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 7,
+          "title": "巨傀压境",
+          "waveType": "normal",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.22,
+          "maxAlive": 74,
+          "pool": [
+            "assassin",
+            "samurai",
+            "wolf",
+            "mage",
+            "golem"
+          ]
+        },
+        {
+          "wave": 8,
+          "title": "暗影突袭",
+          "waveType": "normal",
+          "durationSec": 35,
+          "spawnIntervalSec": 0.21,
+          "maxAlive": 78,
+          "pool": [
+            "bat",
+            "assassin",
+            "wolf",
+            "mage",
+            "frost_archer"
+          ]
+        },
+        {
+          "wave": 9,
+          "title": "幽林双煞",
+          "waveType": "elite",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.21,
+          "maxAlive": 76,
+          "pool": [
+            "frost_archer",
+            "assassin",
+            "wolf",
+            "mage",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 2,
+          "eliteStagger": true
+        },
+        {
+          "wave": 10,
+          "title": "铁甲合围",
+          "waveType": "normal",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.19,
+          "maxAlive": 82,
+          "pool": [
+            "samurai",
+            "assassin",
+            "frost_archer",
+            "mage",
+            "golem"
+          ]
+        },
+        {
+          "wave": 11,
+          "title": "百妖狂潮",
+          "waveType": "horde",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.15,
+          "maxAlive": 92,
+          "pool": [
+            "bat",
+            "wolf",
+            "samurai",
+            "assassin",
+            "frost_archer"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 12,
+          "title": "竹林影武者",
+          "waveType": "boss",
+          "durationSec": 80,
+          "spawnIntervalSec": 0.3,
+          "maxAlive": 58,
+          "pool": [
+            "samurai",
+            "assassin",
+            "frost_archer"
+          ],
+          "bossKind": "boss_samurai"
+        }
+      ]
+    },
+    "shrine": {
+      "id": "shrine",
+      "index": 2,
+      "name": "霓虹神殿",
+      "code": "CH.02",
+      "difficultyLabel": "困难",
+      "difficultyStars": "★★",
+      "subtitle": "15波 · 绯红鸟居 · 九尾炎灵狐（推荐星魂强化）",
+      "accentColor": "#fb7185",
+      "unlockRequirement": "bamboo",
+      "unlockLabel": "通关第 1 章解锁",
+      "hpMult": 1.85,
+      "dmgMult": 1.62,
+      "bossKind": "boss_fox",
+      "bossName": "九尾炎灵狐",
+      "waves": [
+        {
+          "wave": 1,
+          "title": "鸟居试炼",
+          "waveType": "normal",
+          "durationSec": 22,
+          "spawnIntervalSec": 0.56,
+          "maxAlive": 26,
+          "pool": [
+            "bat",
+            "parasol"
+          ]
+        },
+        {
+          "wave": 2,
+          "title": "幽火游灯",
+          "waveType": "normal",
+          "durationSec": 24,
+          "spawnIntervalSec": 0.44,
+          "maxAlive": 36,
+          "pool": [
+            "parasol",
+            "lantern",
+            "samurai"
+          ]
+        },
+        {
+          "wave": 3,
+          "title": "神殿金冠",
+          "waveType": "elite",
+          "durationSec": 28,
+          "spawnIntervalSec": 0.28,
+          "maxAlive": 58,
+          "pool": [
+            "parasol",
+            "lantern",
+            "wolf"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 4,
+          "title": "绯伞霜阵",
+          "waveType": "normal",
+          "durationSec": 30,
+          "spawnIntervalSec": 0.26,
+          "maxAlive": 64,
+          "pool": [
+            "parasol",
+            "samurai",
+            "frost_archer"
+          ]
+        },
+        {
+          "wave": 5,
+          "title": "妖灯狂潮",
+          "waveType": "horde",
+          "durationSec": 32,
+          "spawnIntervalSec": 0.16,
+          "maxAlive": 84,
+          "pool": [
+            "bat",
+            "parasol",
+            "lantern",
+            "wolf"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 6,
+          "title": "炎妖精英",
+          "waveType": "elite",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.23,
+          "maxAlive": 72,
+          "pool": [
+            "parasol",
+            "lantern",
+            "frost_archer",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 7,
+          "title": "爆燃暗影",
+          "waveType": "normal",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.22,
+          "maxAlive": 74,
+          "pool": [
+            "lantern",
+            "assassin",
+            "mage",
+            "parasol"
+          ]
+        },
+        {
+          "wave": 8,
+          "title": "妖狐仪仗",
+          "waveType": "normal",
+          "durationSec": 35,
+          "spawnIntervalSec": 0.21,
+          "maxAlive": 78,
+          "pool": [
+            "parasol",
+            "lantern",
+            "assassin",
+            "frost_archer"
+          ]
+        },
+        {
+          "wave": 9,
+          "title": "绯夜双煞",
+          "waveType": "elite",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.2,
+          "maxAlive": 78,
+          "pool": [
+            "parasol",
+            "lantern",
+            "assassin",
+            "frost_archer",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 2,
+          "eliteStagger": true
+        },
+        {
+          "wave": 10,
+          "title": "业火围城",
+          "waveType": "normal",
+          "durationSec": 36,
+          "spawnIntervalSec": 0.19,
+          "maxAlive": 82,
+          "pool": [
+            "parasol",
+            "lantern",
+            "mage",
+            "golem"
+          ]
+        },
+        {
+          "wave": 11,
+          "title": "炽魂突袭",
+          "waveType": "normal",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.18,
+          "maxAlive": 84,
+          "pool": [
+            "lantern",
+            "assassin",
+            "frost_archer",
+            "mage",
+            "golem"
+          ]
+        },
+        {
+          "wave": 12,
+          "title": "神殿狂潮",
+          "waveType": "horde",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.14,
+          "maxAlive": 94,
+          "pool": [
+            "bat",
+            "parasol",
+            "lantern",
+            "wolf",
+            "assassin"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 13,
+          "title": "双冠围猎",
+          "waveType": "elite",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.18,
+          "maxAlive": 82,
+          "pool": [
+            "parasol",
+            "lantern",
+            "assassin",
+            "mage",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 2,
+          "eliteStagger": false
+        },
+        {
+          "wave": 14,
+          "title": "终焉仪阵",
+          "waveType": "normal",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.17,
+          "maxAlive": 88,
+          "pool": [
+            "parasol",
+            "lantern",
+            "assassin",
+            "frost_archer",
+            "mage",
+            "golem"
+          ]
+        },
+        {
+          "wave": 15,
+          "title": "九尾炎灵狐",
+          "waveType": "boss",
+          "durationSec": 85,
+          "spawnIntervalSec": 0.29,
+          "maxAlive": 60,
+          "pool": [
+            "parasol",
+            "lantern",
+            "assassin"
+          ],
+          "bossKind": "boss_fox"
+        }
+      ]
+    },
+    "void": {
+      "id": "void",
+      "index": 3,
+      "name": "赛博虚空",
+      "code": "CH.03",
+      "difficultyLabel": "噩梦",
+      "difficultyStars": "★★★",
+      "subtitle": "15波 · 深空矩阵 · 零号机械猫神（终极试炼）",
+      "accentColor": "#c084fc",
+      "unlockRequirement": "shrine",
+      "unlockLabel": "通关第 2 章解锁",
+      "hpMult": 2.9,
+      "dmgMult": 2.1,
+      "bossKind": "boss_catgod",
+      "bossName": "零号机械猫神",
+      "waves": [
+        {
+          "wave": 1,
+          "title": "数据侵入",
+          "waveType": "normal",
+          "durationSec": 22,
+          "spawnIntervalSec": 0.52,
+          "maxAlive": 28,
+          "pool": [
+            "splitter",
+            "bat"
+          ]
+        },
+        {
+          "wave": 2,
+          "title": "脉冲阵列",
+          "waveType": "normal",
+          "durationSec": 24,
+          "spawnIntervalSec": 0.42,
+          "maxAlive": 38,
+          "pool": [
+            "splitter",
+            "turret",
+            "wolf"
+          ]
+        },
+        {
+          "wave": 3,
+          "title": "矩阵精英",
+          "waveType": "elite",
+          "durationSec": 28,
+          "spawnIntervalSec": 0.27,
+          "maxAlive": 60,
+          "pool": [
+            "splitter",
+            "turret",
+            "parasol"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 4,
+          "title": "激光霜封",
+          "waveType": "normal",
+          "durationSec": 30,
+          "spawnIntervalSec": 0.25,
+          "maxAlive": 66,
+          "pool": [
+            "turret",
+            "frost_archer",
+            "lantern"
+          ]
+        },
+        {
+          "wave": 5,
+          "title": "脉冲狂潮",
+          "waveType": "horde",
+          "durationSec": 32,
+          "spawnIntervalSec": 0.15,
+          "maxAlive": 86,
+          "pool": [
+            "bat",
+            "splitter",
+            "wolf",
+            "parasol"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 6,
+          "title": "虚空金冠",
+          "waveType": "elite",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.22,
+          "maxAlive": 74,
+          "pool": [
+            "splitter",
+            "turret",
+            "golem",
+            "lantern"
+          ],
+          "hasElite": true,
+          "eliteCount": 1
+        },
+        {
+          "wave": 7,
+          "title": "分裂暗影",
+          "waveType": "normal",
+          "durationSec": 34,
+          "spawnIntervalSec": 0.21,
+          "maxAlive": 76,
+          "pool": [
+            "splitter",
+            "assassin",
+            "turret",
+            "frost_archer"
+          ]
+        },
+        {
+          "wave": 8,
+          "title": "全息重压",
+          "waveType": "normal",
+          "durationSec": 35,
+          "spawnIntervalSec": 0.2,
+          "maxAlive": 80,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin",
+            "lantern",
+            "mage"
+          ]
+        },
+        {
+          "wave": 9,
+          "title": "双核奇点",
+          "waveType": "elite",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.19,
+          "maxAlive": 80,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 2,
+          "eliteStagger": true
+        },
+        {
+          "wave": 10,
+          "title": "防火墙阵",
+          "waveType": "normal",
+          "durationSec": 36,
+          "spawnIntervalSec": 0.18,
+          "maxAlive": 84,
+          "pool": [
+            "turret",
+            "frost_archer",
+            "parasol",
+            "golem"
+          ]
+        },
+        {
+          "wave": 11,
+          "title": "过载突围",
+          "waveType": "normal",
+          "durationSec": 38,
+          "spawnIntervalSec": 0.17,
+          "maxAlive": 86,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin",
+            "lantern",
+            "golem"
+          ]
+        },
+        {
+          "wave": 12,
+          "title": "矩阵狂潮",
+          "waveType": "horde",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.14,
+          "maxAlive": 94,
+          "pool": [
+            "bat",
+            "splitter",
+            "wolf",
+            "assassin",
+            "lantern"
+          ],
+          "isHorde": true
+        },
+        {
+          "wave": 13,
+          "title": "虚空双子",
+          "waveType": "elite",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.17,
+          "maxAlive": 84,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin",
+            "frost_archer",
+            "golem"
+          ],
+          "hasElite": true,
+          "eliteCount": 2,
+          "eliteStagger": false
+        },
+        {
+          "wave": 14,
+          "title": "终极协议",
+          "waveType": "normal",
+          "durationSec": 40,
+          "spawnIntervalSec": 0.16,
+          "maxAlive": 90,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin",
+            "frost_archer",
+            "lantern",
+            "golem"
+          ]
+        },
+        {
+          "wave": 15,
+          "title": "零号机械猫神",
+          "waveType": "boss",
+          "durationSec": 88,
+          "spawnIntervalSec": 0.28,
+          "maxAlive": 62,
+          "pool": [
+            "splitter",
+            "turret",
+            "assassin"
+          ],
+          "bossKind": "boss_catgod"
+        }
+      ]
+    }
+  },
+  "talents": {
+    "vitality": {
+      "id": "vitality",
+      "name": "强韧心核",
+      "icon": "❤️",
+      "maxLevel": 12,
+      "baseCost": 35,
+      "costStep": 18,
+      "perLevelValue": 8,
+      "unitLabel": "生命",
+      "description": "永久提升开局最大生命上限",
+      "costs": [
+        35,
+        70,
+        105,
+        155,
+        215,
+        290,
+        395,
+        535,
+        725,
+        985,
+        1345,
+        1855
+      ],
+      "total": 6710
+    },
+    "might": {
+      "id": "might",
+      "name": "星钢锻造",
+      "icon": "⚔️",
+      "maxLevel": 12,
+      "baseCost": 40,
+      "costStep": 20,
+      "perLevelValue": 0.04,
+      "unitLabel": "%伤害",
+      "description": "永久提升全武器与主动技基础伤害",
+      "costs": [
+        40,
+        75,
+        120,
+        175,
+        245,
+        330,
+        450,
+        605,
+        820,
+        1120,
+        1535,
+        2115
+      ],
+      "total": 7630
+    },
+    "agility": {
+      "id": "agility",
+      "name": "灵猫疾步",
+      "icon": "💨",
+      "maxLevel": 10,
+      "baseCost": 35,
+      "costStep": 18,
+      "perLevelValue": 0.025,
+      "unitLabel": "%移速",
+      "description": "永久提升悬浮移动速度与走位手感",
+      "costs": [
+        35,
+        70,
+        105,
+        155,
+        215,
+        290,
+        395,
+        535,
+        725,
+        985
+      ],
+      "total": 3510
+    },
+    "fortune": {
+      "id": "fortune",
+      "name": "招财嗅觉",
+      "icon": "🪙",
+      "maxLevel": 10,
+      "baseCost": 32,
+      "costStep": 16,
+      "perLevelValue": 3,
+      "unitLabel": "初始金币",
+      "description": "永久提升开局军械库启动金币（每级 +3 金）",
+      "costs": [
+        30,
+        60,
+        95,
+        140,
+        195,
+        265,
+        360,
+        485,
+        655,
+        895
+      ],
+      "total": 3180
+    },
+    "focus": {
+      "id": "focus",
+      "name": "暴击直觉",
+      "icon": "🎯",
+      "maxLevel": 10,
+      "baseCost": 42,
+      "costStep": 22,
+      "perLevelValue": 0.02,
+      "unitLabel": "%暴击",
+      "description": "永久提升全武器基础暴击率",
+      "costs": [
+        40,
+        80,
+        130,
+        185,
+        260,
+        350,
+        475,
+        645,
+        870,
+        1185
+      ],
+      "total": 4220
+    },
+    "haste": {
+      "id": "haste",
+      "name": "瞬步充能",
+      "icon": "⚡",
+      "maxLevel": 10,
+      "baseCost": 45,
+      "costStep": 24,
+      "perLevelValue": 0.03,
+      "unitLabel": "%冷却缩减",
+      "description": "永久缩短所有英雄专属主动技冷却时间",
+      "costs": [
+        45,
+        90,
+        140,
+        200,
+        280,
+        380,
+        515,
+        690,
+        935,
+        1270
+      ],
+      "total": 4545
+    }
+  },
+  "totalTalentCost": 29795,
+  "mastery": {
+    "thresholds": [
+      0,
+      25,
+      75,
+      160,
+      300
+    ],
+    "costs": [
+      45,
+      90,
+      150,
+      240
+    ]
+  },
+  "prices": [
+    {
+      "wave": 1,
+      "item20": 20,
+      "core43": 43
+    },
+    {
+      "wave": 5,
+      "item20": 38,
+      "core43": 73
+    },
+    {
+      "wave": 10,
+      "item20": 67,
+      "core43": 122
+    },
+    {
+      "wave": 15,
+      "item20": 116,
+      "core43": 204
+    },
+    {
+      "wave": 20,
+      "item20": 184,
+      "core43": 321
+    },
+    {
+      "wave": 30,
+      "item20": 413,
+      "core43": 708
+    },
+    {
+      "wave": 40,
+      "item20": 841,
+      "core43": 1430
+    },
+    {
+      "wave": 60,
+      "item20": 3021,
+      "core43": 5088
+    },
+    {
+      "wave": 80,
+      "item20": 9771,
+      "core43": 16377
+    },
+    {
+      "wave": 100,
+      "item20": 29783,
+      "core43": 49769
+    },
+    {
+      "wave": 120,
+      "item20": 87385,
+      "core43": 145726
+    },
+    {
+      "wave": 150,
+      "item20": 418731,
+      "core43": 696841
+    }
+  ]
+}

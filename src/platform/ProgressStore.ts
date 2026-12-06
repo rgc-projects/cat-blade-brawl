@@ -68,6 +68,11 @@ export interface ProgressSnapshot {
   totalKills: number;
   bestWave: number;
   totalClears: number;
+  bestComboEver: number;
+  bestOverclockEver: number;
+  achievedSixSynergy: boolean;
+  achievedSixT4: boolean;
+  noReviveHighClear: boolean;
   stardust: number;
   talents: TalentLevels;
   daily: DailyProgressState;
@@ -282,6 +287,11 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     totalKills: 0,
     bestWave: 0,
     totalClears: 0,
+    bestComboEver: 0,
+    bestOverclockEver: 0,
+    achievedSixSynergy: false,
+    achievedSixT4: false,
+    noReviveHighClear: false,
     stardust: 0,
     talents: {},
     daily: createFreshDaily(dateKey),
@@ -483,6 +493,11 @@ export class ProgressStore {
         totalKills: Math.max(0, Number(parsed.totalKills) || 0),
         bestWave: Math.max(0, Number(parsed.bestWave) || 0),
         totalClears: Math.max(0, Number(parsed.totalClears) || 0),
+        bestComboEver: Math.max(0, Math.floor(Number(parsed.bestComboEver) || 0), daily.bestComboToday),
+        bestOverclockEver: Math.max(0, Math.floor(Number(parsed.bestOverclockEver) || 0)),
+        achievedSixSynergy: Boolean(parsed.achievedSixSynergy),
+        achievedSixT4: Boolean(parsed.achievedSixT4),
+        noReviveHighClear: Boolean(parsed.noReviveHighClear),
         stardust: Math.max(0, Math.floor(Number(parsed.stardust) || 0)),
         talents,
         daily,
@@ -967,6 +982,9 @@ export class ProgressStore {
         case 'total_kills':
           current = this.data.totalKills;
           break;
+        case 'best_combo_ever':
+          current = this.data.bestComboEver;
+          break;
         case 'clear_bamboo':
           current = this.data.clearedChapters.includes('bamboo') ? 1 : 0;
           break;
@@ -976,11 +994,32 @@ export class ProgressStore {
         case 'clear_void':
           current = this.data.clearedChapters.includes('void') ? 1 : 0;
           break;
+        case 'total_clears':
+          current = this.data.totalClears;
+          break;
+        case 'no_revive_high_clear':
+          current = this.data.noReviveHighClear ? 1 : 0;
+          break;
+        case 'achieved_six_synergy':
+          current = this.data.achievedSixSynergy ? 1 : 0;
+          break;
+        case 'achieved_six_t4':
+          current = this.data.achievedSixT4 ? 1 : 0;
+          break;
         case 'endless_wave':
           current = this.data.bestEndlessWave;
           break;
+        case 'best_overclock_ever':
+          current = this.data.bestOverclockEver;
+          break;
         case 'codex_weapons':
           current = this.data.codex.weapons.length;
+          break;
+        case 'codex_enemies':
+          current = this.data.codex.enemies.length;
+          break;
+        case 'codex_blessings':
+          current = this.data.codex.blessings.length;
           break;
         case 'unlocked_heroes':
           current = this.data.unlockedHeroIds.length;
@@ -1086,6 +1125,12 @@ export class ProgressStore {
     if (rule.killsRequired !== undefined && this.data.totalKills >= rule.killsRequired) return true;
     if (rule.waveRequired !== undefined && this.data.bestWave >= rule.waveRequired) return true;
     if (rule.clearsRequired !== undefined && this.data.totalClears >= rule.clearsRequired) return true;
+    if (rule.chapterClearRequired !== undefined && this.data.clearedChapters.includes(rule.chapterClearRequired)) {
+      return true;
+    }
+    if (rule.endlessWaveRequired !== undefined && this.data.bestEndlessWave >= rule.endlessWaveRequired) {
+      return true;
+    }
     return false;
   }
 
@@ -1093,6 +1138,27 @@ export class ProgressStore {
     const adNeeded = rule.adWatchesRequired ?? 0;
     if (unlocked || rule.free) {
       return { unlocked: true, ratio: 1, statusText: '已解锁', adDone, adNeeded };
+    }
+    if (rule.chapterClearRequired !== undefined) {
+      const done = this.data.clearedChapters.includes(rule.chapterClearRequired);
+      const ch = CHAPTERS[rule.chapterClearRequired];
+      return {
+        unlocked: false,
+        ratio: done ? 1 : 0,
+        statusText: `通关 ${ch.code}「${ch.name}」`,
+        adDone,
+        adNeeded,
+      };
+    }
+    if (rule.endlessWaveRequired !== undefined) {
+      const cur = Math.min(this.data.bestEndlessWave, rule.endlessWaveRequired);
+      return {
+        unlocked: false,
+        ratio: cur / rule.endlessWaveRequired,
+        statusText: `无尽 ${cur}/${rule.endlessWaveRequired} 层`,
+        adDone,
+        adNeeded,
+      };
     }
     if (rule.killsRequired !== undefined) {
       const cur = Math.min(this.data.totalKills, rule.killsRequired);
@@ -1199,6 +1265,11 @@ export class ProgressStore {
       incremental?: boolean;
       stardustAlreadyAwarded?: number;
       totalRunKillsForStardust?: number;
+      /** V1.30 技巧与构筑成就统计字段 */
+      revivedThisRun?: boolean;
+      maxSynergyLevel?: number;
+      t4WeaponCount?: number;
+      maxOverclockLevel?: number;
     },
   ): RunUnlockResult {
     this.ensureToday();
@@ -1208,11 +1279,24 @@ export class ProgressStore {
 
     this.data.totalKills += kills;
     this.data.bestWave = Math.max(this.data.bestWave, wave);
+    this.data.bestComboEver = Math.max(this.data.bestComboEver, combo);
+    if (runMeta?.maxOverclockLevel && runMeta.maxOverclockLevel > this.data.bestOverclockEver) {
+      this.data.bestOverclockEver = Math.floor(runMeta.maxOverclockLevel);
+    }
+    if ((runMeta?.maxSynergyLevel ?? 0) >= 6) {
+      this.data.achievedSixSynergy = true;
+    }
+    if ((runMeta?.t4WeaponCount ?? 0) >= 6) {
+      this.data.achievedSixT4 = true;
+    }
     if (cleared) {
       this.data.totalClears += 1;
       const cid = runMeta?.chapterId ?? 'bamboo';
       if (!this.data.clearedChapters.includes(cid)) {
         this.data.clearedChapters.push(cid);
+      }
+      if (!runMeta?.revivedThisRun && (cid === 'shrine' || cid === 'void')) {
+        this.data.noReviveHighClear = true;
       }
     }
 

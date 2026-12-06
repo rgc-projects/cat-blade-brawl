@@ -1,0 +1,21 @@
+{
+  "root": "E:/AI/google/cat-blade-brawl",
+  "createdAt": "2026-12-05T08:30:42.036Z",
+  "gitHead": "4fc5a24c329d05c0f5ac1b6bebe6d1869ebca401",
+  "gitStatus": " M public/audio/bgm/bamboo_boss_p1.mp3\n M public/audio/bgm/bamboo_boss_p2.mp3\n M public/audio/bgm/bamboo_boss_p3.mp3\n M public/audio/bgm/bamboo_combat_p1.mp3\n M public/audio/bgm/bamboo_menu_p1.mp3\n M public/audio/bgm/endless_boss_p1.mp3\n M public/audio/bgm/endless_boss_p2.mp3\n M public/audio/bgm/endless_boss_p3.mp3\n M public/audio/bgm/endless_combat_p1.mp3\n M public/audio/bgm/endless_menu_p1.mp3\n M public/audio/bgm/shrine_boss_p1.mp3\n M public/audio/bgm/shrine_boss_p2.mp3\n M public/audio/bgm/shrine_boss_p3.mp3\n M public/audio/bgm/shrine_combat_p1.mp3\n M public/audio/bgm/shrine_menu_p1.mp3\n M public/audio/bgm/void_boss_p1.mp3\n M public/audio/bgm/void_boss_p2.mp3\n M public/audio/bgm/void_boss_p3.mp3\n M public/audio/bgm/void_combat_p1.mp3\n M public/audio/bgm/void_menu_p1.mp3\n M src/main.ts\n M src/render/SoundEngine.ts\n M tests/engine.test.ts\n",
+  "files": {
+    "src/core/catalog.ts": "e494e91b90ad62ff5b1bea17eb65b9f109f4ebbf1367a99c78229a37a6fde84b",
+    "src/core/chapters.ts": "c5d70158c6a9a748219cec7fc6b75b860dad6c2016def3d1e993e6dc07c10771",
+    "src/core/GameEngine.ts": "d4d96436951a8f9f61f7d702b223ad1af4251235f0f95675fdee3d1f70a1cb49",
+    "src/core/heroes.ts": "146b072c75183ad1ec224913e0fbfe33208a40a454b242831333ae2135ccaaf9",
+    "src/core/ik.ts": "b6dd7af0c1628841280ec9a74d8de0bf50b14e361f4742612327503a584aee59",
+    "src/core/meta.ts": "8ea9e527967cf60ca2652880cc451ed72d36bb8f894412e7ccc01ea3923b2565",
+    "src/core/types.ts": "327deb9ce85452140b10434a067ab44fc005aed358d1caa8e7ad9d09f36e9704",
+    "src/platform/AdManager.ts": "b070d59756c3923f6525635657ed85ede35a216635799d815eea8b410df7fdc8",
+    "src/platform/ProgressStore.ts": "6ea4a35c1ddda07cee52a77a30fb73c085ac287fd3d51aa308c400d9071d162a",
+    "src/platform/TapPlatform.ts": "c667036b9dbc005538d6fa5271dabd3159746c75a74668ff6311d5ec45787567",
+    "AGENTS.md": "46576c323e2fe44d38e41922e82016c0aeed7c78a08584dc9d73a8137778be31",
+    "docs/HANDOVER.md": "61b29b04cbd0987aff029d57bb43ba9a480677ad8df1cb00f5a5bf98eb9ee001",
+    "package.json": "deac41f968db7eb688bf0e0a5af6811c1258568fe73786f776f4723818ec17c1"
+  }
+}

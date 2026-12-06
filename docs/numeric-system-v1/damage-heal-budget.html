@@ -1,0 +1,69 @@
+<div id="cbb-numeric-budget-v1">
+  <style>
+    #cbb-numeric-budget-v1 { display: grid; gap: calc(var(--font-size-base) * 1); color: var(--foreground); }
+    #cbb-numeric-budget-v1 .budget-controls { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: calc(var(--font-size-base) * 1); }
+    #cbb-numeric-budget-v1 .budget-control { display: grid; gap: calc(var(--font-size-base) * 0.25); }
+    #cbb-numeric-budget-v1 .budget-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: calc(var(--font-size-base) * 0.5); }
+    @media (max-width: 480px) { #cbb-numeric-budget-v1 .budget-controls { grid-template-columns: 1fr; } }
+  </style>
+  <h3>伤害与恢复预算 · 设计示例</h3>
+  <div class="text-small text-muted">生命 1000 · 基伤 100 · 目标减伤 50% · 直接武器命中</div>
+  <div class="budget-controls">
+    <div class="budget-control">
+      <div class="budget-label"><label class="form-label" for="cbb-bonus">全局增伤</label><output id="cbb-bonus-value" class="tabular-nums">100%</output></div>
+      <input class="form-range" id="cbb-bonus" type="range" min="0" max="500" step="10" value="100">
+    </div>
+    <div class="budget-control">
+      <div class="budget-label"><label class="form-label" for="cbb-crit">暴击率</label><output id="cbb-crit-value" class="tabular-nums">50%</output></div>
+      <input class="form-range" id="cbb-crit" type="range" min="0" max="100" step="5" value="50">
+    </div>
+    <div class="budget-control">
+      <div class="budget-label"><label class="form-label" for="cbb-heal">每次暴击回复</label><output id="cbb-heal-value" class="tabular-nums">8 HP</output></div>
+      <input class="form-range" id="cbb-heal" type="range" min="0" max="40" step="1" value="8">
+    </div>
+    <div class="budget-control">
+      <div class="budget-label"><label class="form-label" for="cbb-hits">有效命中频率</label><output id="cbb-hits-value" class="tabular-nums">30 次/秒</output></div>
+      <input class="form-range" id="cbb-hits" type="range" min="1" max="100" step="1" value="30">
+    </div>
+  </div>
+  <div class="viz-grid" aria-live="polite">
+    <div class="card viz-stat"><div class="text-muted">平均单次承伤</div><div class="viz-stat-value tabular-nums" id="cbb-damage-result">150 HP</div><div class="text-small text-muted">未计 Boss 限伤与阶段锁血</div></div>
+    <div class="card viz-stat"><div class="text-muted">无限制理论暴击回复</div><div class="viz-stat-value tabular-nums" id="cbb-old-heal-result">120 HP/秒</div><div class="text-small text-muted">忽略过量治疗</div></div>
+    <div class="card viz-stat"><div class="text-muted">候选规则回复上界</div><div class="viz-stat-value tabular-nums" id="cbb-new-heal-result">22 HP/秒</div><div class="text-small text-muted">实际值还受命中时序与缺血量影响</div></div>
+  </div>
+  <script>
+    (() => {
+      const root = document.getElementById('cbb-numeric-budget-v1');
+      const ids = ['bonus','crit','heal','hits'];
+      const fields = Object.fromEntries(ids.map(id => [id,root.querySelector('#cbb-'+id)]));
+      const values = Object.fromEntries(ids.map(id => [id,root.querySelector('#cbb-'+id+'-value')]));
+      const number = x => new Intl.NumberFormat('zh-CN',{maximumFractionDigits:1}).format(x);
+      const bound = (x,min,max) => Math.max(min,Math.min(max,x));
+      function current() { return Object.fromEntries(ids.map(id => [id,Number(fields[id].value)])); }
+      function render() {
+        const s = current(),chance = s.crit/100;
+        values.bonus.textContent=s.bonus+'%'; values.crit.textContent=s.crit+'%';
+        values.heal.textContent=s.heal+' HP'; values.hits.textContent=s.hits+' 次/秒';
+        root.querySelector('#cbb-damage-result').textContent=number(100*(1+s.bonus/100)*(1+chance)*.5)+' HP';
+        const theoretical=s.hits*chance*s.heal;
+        root.querySelector('#cbb-old-heal-result').textContent=number(theoretical)+' HP/秒';
+        root.querySelector('#cbb-new-heal-result').textContent=number(Math.min(theoretical,22,10*s.heal))+' HP/秒';
+      }
+      function restore(s) {
+        if(!s||s.kind!=='cbb-numeric-budget-v1')return;
+        for(const id of ids)if(Number.isFinite(s[id]))fields[id].value=String(bound(s[id],Number(fields[id].min),Number(fields[id].max)));
+        render();
+      }
+      for(const id of ids)fields[id].addEventListener('input',()=>{
+        render();
+        if(window.openai&&window.openai.setWidgetState)window.openai.setWidgetState({modelContent:{kind:'cbb-numeric-budget-v1',...current()},privateContent:null}).catch(()=>{});
+      });
+      render();
+      if(window.openai)restore(window.openai.widgetState&&window.openai.widgetState.modelContent||window.openai.widgetState);
+      window.addEventListener('openai:set_globals',event=>{
+        const s=event.detail&&event.detail.globals&&event.detail.globals.widgetState;
+        restore(s&&s.modelContent||s);
+      });
+    })();
+  </script>
+</div>

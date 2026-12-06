@@ -1,0 +1,422 @@
+[
+  {
+    "wave": 1,
+    "item20": 20,
+    "oldItem20": 20,
+    "coreForPrice20AtLevel0": 43,
+    "coreAtLevel10": 60,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 1,
+      "role": "normal",
+      "hp": 48,
+      "damage": 17,
+      "unroundedHpAnchor": 48,
+      "unroundedDamageAnchor": 17.25
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 1,
+      "role": "normal",
+      "hp": 10800,
+      "damage": 44,
+      "unroundedHpAnchor": 10800,
+      "unroundedDamageAnchor": 43.699999999999996
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 1,
+      "role": "normal",
+      "hp": 14200,
+      "damage": 48,
+      "unroundedHpAnchor": 14200,
+      "unroundedDamageAnchor": 48.3
+    }
+  },
+  {
+    "wave": 5,
+    "item20": 38,
+    "oldItem20": 38,
+    "coreForPrice20AtLevel0": 73,
+    "coreAtLevel10": 102,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 5,
+      "role": "normal",
+      "hp": 136,
+      "damage": 25,
+      "unroundedHpAnchor": 135.6074039921602,
+      "unroundedDamageAnchor": 24.8124
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 5,
+      "role": "normal",
+      "hp": 31363,
+      "damage": 63,
+      "unroundedHpAnchor": 31363.200000000008,
+      "unroundedDamageAnchor": 62.85807999999999
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 5,
+      "role": "normal",
+      "hp": 41237,
+      "damage": 69,
+      "unroundedHpAnchor": 41236.80000000001,
+      "unroundedDamageAnchor": 69.47471999999999
+    }
+  },
+  {
+    "wave": 10,
+    "item20": 67,
+    "oldItem20": 67,
+    "coreForPrice20AtLevel0": 122,
+    "coreAtLevel10": 171,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 10,
+      "role": "normal",
+      "hp": 406,
+      "damage": 38,
+      "unroundedHpAnchor": 405.50639689757077,
+      "unroundedDamageAnchor": 38.2536
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 10,
+      "role": "normal",
+      "hp": 75924,
+      "damage": 97,
+      "unroundedHpAnchor": 75924,
+      "unroundedDamageAnchor": 96.90912
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 10,
+      "role": "normal",
+      "hp": 99826,
+      "damage": 107,
+      "unroundedHpAnchor": 99825.99999999999,
+      "unroundedDamageAnchor": 107.11008
+    }
+  },
+  {
+    "wave": 15,
+    "item20": 116,
+    "oldItem20": 116,
+    "coreForPrice20AtLevel0": 204,
+    "coreAtLevel10": 286,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 15,
+      "role": "normal",
+      "hp": 853,
+      "damage": 46,
+      "unroundedHpAnchor": 852.9342428975344,
+      "unroundedDamageAnchor": 45.6918
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 15,
+      "role": "normal",
+      "hp": 139277,
+      "damage": 116,
+      "unroundedHpAnchor": 139276.8,
+      "unroundedDamageAnchor": 115.75256
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 15,
+      "role": "normal",
+      "hp": 183123,
+      "damage": 128,
+      "unroundedHpAnchor": 183123.2,
+      "unroundedDamageAnchor": 127.93704000000001
+    }
+  },
+  {
+    "wave": 20,
+    "item20": 184,
+    "oldItem20": 184,
+    "coreForPrice20AtLevel0": 321,
+    "coreAtLevel10": 449,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 20,
+      "role": "normal",
+      "hp": 2046,
+      "damage": 62,
+      "unroundedHpAnchor": 2046.4064568949634,
+      "unroundedDamageAnchor": 62.19254117536138
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 20,
+      "role": "normal",
+      "hp": 303367,
+      "damage": 158,
+      "unroundedHpAnchor": 303366.781152149,
+      "unroundedDamageAnchor": 157.55443764424882
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 20,
+      "role": "normal",
+      "hp": 398871,
+      "damage": 174,
+      "unroundedHpAnchor": 398871.1381815293,
+      "unroundedDamageAnchor": 174.13911529101185
+    }
+  },
+  {
+    "wave": 30,
+    "item20": 413,
+    "oldItem20": 413,
+    "coreForPrice20AtLevel0": 708,
+    "coreAtLevel10": 991,
+    "minimumGrossReward": 0,
+    "normal": {
+      "kind": "samurai",
+      "n": 30,
+      "role": "normal",
+      "hp": 8766,
+      "damage": 109,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 30,
+      "role": "normal",
+      "hp": 1136978,
+      "damage": 276,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 30,
+      "role": "normal",
+      "hp": 1494916,
+      "damage": 305,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 40,
+    "item20": 516,
+    "oldItem20": 841,
+    "coreForPrice20AtLevel0": 885,
+    "coreAtLevel10": 1239,
+    "minimumGrossReward": 258,
+    "normal": {
+      "kind": "samurai",
+      "n": 40,
+      "role": "normal",
+      "hp": 15584,
+      "damage": 173,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 40,
+      "role": "normal",
+      "hp": 2333990,
+      "damage": 438,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 40,
+      "role": "normal",
+      "hp": 3068764,
+      "damage": 484,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 60,
+    "item20": 723,
+    "oldItem20": 3021,
+    "coreForPrice20AtLevel0": 1239,
+    "coreAtLevel10": 1735,
+    "minimumGrossReward": 362,
+    "normal": {
+      "kind": "samurai",
+      "n": 60,
+      "role": "normal",
+      "hp": 35064,
+      "damage": 331,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 60,
+      "role": "normal",
+      "hp": 6431719,
+      "damage": 838,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 60,
+      "role": "normal",
+      "hp": 8456519,
+      "damage": 926,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 80,
+    "item20": 929,
+    "oldItem20": 9771,
+    "coreForPrice20AtLevel0": 1593,
+    "coreAtLevel10": 2230,
+    "minimumGrossReward": 465,
+    "normal": {
+      "kind": "samurai",
+      "n": 80,
+      "role": "normal",
+      "hp": 62335,
+      "damage": 524,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 80,
+      "role": "normal",
+      "hp": 13203038,
+      "damage": 1327,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 80,
+      "role": "normal",
+      "hp": 17359551,
+      "damage": 1467,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 100,
+    "item20": 1136,
+    "oldItem20": 29783,
+    "coreForPrice20AtLevel0": 1947,
+    "coreAtLevel10": 2726,
+    "minimumGrossReward": 568,
+    "normal": {
+      "kind": "samurai",
+      "n": 100,
+      "role": "normal",
+      "hp": 97399,
+      "damage": 749,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 100,
+      "role": "normal",
+      "hp": 23064759,
+      "damage": 1897,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 100,
+      "role": "normal",
+      "hp": 30325887,
+      "damage": 2097,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 120,
+    "item20": 1342,
+    "oldItem20": 87385,
+    "coreForPrice20AtLevel0": 2301,
+    "coreAtLevel10": 3221,
+    "minimumGrossReward": 671,
+    "normal": {
+      "kind": "samurai",
+      "n": 120,
+      "role": "normal",
+      "hp": 140255,
+      "damage": 1002,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 120,
+      "role": "normal",
+      "hp": 36383296,
+      "damage": 2539,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 120,
+      "role": "normal",
+      "hp": 47837296,
+      "damage": 2807,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  },
+  {
+    "wave": 150,
+    "item20": 1652,
+    "oldItem20": 418731,
+    "coreForPrice20AtLevel0": 2832,
+    "coreAtLevel10": 3965,
+    "minimumGrossReward": 826,
+    "normal": {
+      "kind": "samurai",
+      "n": 150,
+      "role": "normal",
+      "hp": 219148,
+      "damage": 1433,
+      "unroundedHpAnchor": 8765.926142044655,
+      "unroundedDamageAnchor": 109.08002904883199
+    },
+    "bossFox": {
+      "kind": "boss_fox",
+      "n": 150,
+      "role": "normal",
+      "hp": 63559002,
+      "damage": 3629,
+      "unroundedHpAnchor": 1136977.989436777,
+      "unroundedDamageAnchor": 276.3360735903744
+    },
+    "bossCatgod": {
+      "kind": "boss_catgod",
+      "n": 150,
+      "role": "normal",
+      "hp": 83568317,
+      "damage": 4011,
+      "unroundedHpAnchor": 1494915.5046298367,
+      "unroundedDamageAnchor": 305.4240813367296
+    }
+  }
+]

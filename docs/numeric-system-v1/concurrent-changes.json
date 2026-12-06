@@ -1,0 +1,6 @@
+{
+  "methods": [
+    "updateEnemies"
+  ],
+  "notice": "External workflow changes after snapshot, never overwritten. Final integration must reread current source."
+}

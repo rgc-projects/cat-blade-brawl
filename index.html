@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>猫刃突围 — 程序化骨骼动作割草</title>
+    <title>猫刃突围 · 星穹动作肉鸽</title>
   </head>
   <body>
     <div id="stage-root">
@@ -59,7 +59,7 @@
         </div>
 
         <div id="hud-ftue-tip" class="ftue-combat-tip hidden">
-          <span>新手引导：武器会自动瞄准攻击，只需 <strong>WASD / 左手摇杆</strong> 走位，按 <strong>空格 / 右下键</strong> 释放专属大招！</span>
+          <span>战斗提示：武器会自动索敌攻击，控制走位躲避弹幕，按 <strong>空格 / 大招键</strong> 释放专属奥义！</span>
           <button id="btn-dismiss-ftue" class="ftue-close" type="button">知道了</button>
         </div>
 
@@ -91,35 +91,43 @@
 
       <div id="overlay-root"></div>
 
-      <div id="cyber-splash" class="cyber-splash" role="button" tabindex="0" aria-label="点击屏幕开启猫刃突围">
+      <div id="cyber-splash" class="cyber-splash" role="button" tabindex="0" aria-label="点击屏幕开始猫刃突围">
+        <div class="splash-top-bar">
+          <span class="splash-ver-pill">V1.31</span>
+        </div>
         <div class="splash-inner">
-          <div class="splash-crest" aria-hidden="true">
-            <svg viewBox="0 0 120 120" width="92" height="92" fill="none">
-              <defs>
-                <linearGradient id="sp-blade" x1="0" y1="0" x2="1" y2="1">
-                  <stop offset="0%" stop-color="#67e8f9" />
-                  <stop offset="55%" stop-color="#38bdf8" />
-                  <stop offset="100%" stop-color="#f43f5e" />
-                </linearGradient>
-              </defs>
-              <circle cx="60" cy="60" r="52" stroke="rgba(56,189,248,0.3)" stroke-width="1.5" stroke-dasharray="6 5" />
-              <circle cx="60" cy="60" r="42" fill="rgba(15,23,42,0.85)" stroke="url(#sp-blade)" stroke-width="2.2" />
-              <path d="M35 50 L44 26 L54 44 L66 44 L76 26 L85 50 C88 67 77 82 60 82 C43 82 32 67 35 50 Z" fill="#0f172a" stroke="#67e8f9" stroke-width="2.2" />
-              <path d="M46 57 L55 59 L47 62 Z" fill="#fde047" />
-              <path d="M74 57 L65 59 L73 62 Z" fill="#fde047" />
-              <path d="M22 92 L98 28" stroke="url(#sp-blade)" stroke-width="4" stroke-linecap="round" />
-              <path d="M26 96 L94 38" stroke="rgba(255,255,255,0.75)" stroke-width="1.4" stroke-linecap="round" />
-            </svg>
+          <div class="splash-crest-wrap" aria-hidden="true">
+            <div class="splash-crest-orbit"></div>
+            <div class="splash-crest">
+              <svg viewBox="0 0 120 120" width="96" height="96" fill="none">
+                <defs>
+                  <linearGradient id="sp-blade" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stop-color="#67e8f9" />
+                    <stop offset="55%" stop-color="#38bdf8" />
+                    <stop offset="100%" stop-color="#f43f5e" />
+                  </linearGradient>
+                </defs>
+                <circle cx="60" cy="60" r="52" stroke="rgba(56,189,248,0.28)" stroke-width="1.4" stroke-dasharray="6 5" />
+                <circle cx="60" cy="60" r="42" fill="rgba(15,23,42,0.88)" stroke="url(#sp-blade)" stroke-width="2.2" />
+                <path d="M35 50 L44 26 L54 44 L66 44 L76 26 L85 50 C88 67 77 82 60 82 C43 82 32 67 35 50 Z" fill="#0f172a" stroke="#67e8f9" stroke-width="2.2" />
+                <path d="M46 57 L55 59 L47 62 Z" fill="#fde047" />
+                <path d="M74 57 L65 59 L73 62 Z" fill="#fde047" />
+                <path d="M22 92 L98 28" stroke="url(#sp-blade)" stroke-width="4" stroke-linecap="round" />
+                <path d="M26 96 L94 38" stroke="rgba(255,255,255,0.78)" stroke-width="1.4" stroke-linecap="round" />
+              </svg>
+            </div>
           </div>
-          <div class="splash-kicker">CYBER BLADE // V1.28</div>
+          <div class="splash-kicker">CYBER BLADE</div>
           <h1 class="splash-title">猫刃突围</h1>
-          <div class="splash-tagline">六武器环身割草 · 刃相共鸣 · 零内购星穹肉鸽</div>
+          <div class="splash-tagline">六刃环身 · 爽快割草 · 星穹肉鸽</div>
           <div class="splash-prog-wrap">
             <div class="splash-prog-track"><div id="splash-prog-fill" class="splash-prog-fill"></div></div>
-            <div id="splash-status" class="splash-status">正在预热星穹原声与骨骼引擎...</div>
+            <div id="splash-status" class="splash-status">正在载入星穹战场...</div>
           </div>
-          <div id="btn-splash-enter" class="splash-cta-btn">点击屏幕 · 开启突围</div>
-          <div class="splash-audio-note">♫ 轻触即刻唤醒 192kbps 立体声原创原声</div>
+          <div id="btn-splash-enter" class="splash-cta-btn">
+            <span class="splash-cta-text">点击开始游戏</span>
+          </div>
+          <div class="splash-audio-note">🎧 建议开启声音以获得更佳战斗体验</div>
         </div>
         <div class="splash-health-notice">抵制不良游戏，拒绝盗版游戏。注意自我保护，谨防受骗上当。适度游戏益脑，沉迷游戏伤身。合理安排时间，享受健康生活。</div>
       </div>

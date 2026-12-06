@@ -1,0 +1,27 @@
+{
+ "status":"design acceptance targets, not passed gameplay results",
+ "cohorts":["new: talents0/mastery1", "mid: all talents4/mastery3", "max: all talents max/mastery5", "real progression: earned rewards spent in sequence"],
+ "mandatoryContexts":["no ads/no revive", "optional ads/revive separately", "6 heroes", "balanced/offense/survival/economy policies", "manual aim and auto aim separately", "fixed seed set; surviving-run statistics separate from reach rate"],
+ "experienceTargets":[
+  {"stage":"normal chapter early", "normalMobTtkSec":[0.3,1], "eliteTtkSec":[5,12], "bossTtkSec":[25,60]},
+  {"stage":"normal chapter formed", "normalMobTtkSec":[0.2,0.8], "eliteTtkSec":[5,15], "bossTtkSec":[35,75]},
+  {"stage":"endless30to60", "normalMobTtkSec":[0.3,1.2], "eliteTtkSec":[6,18], "bossTtkSec":[45,90]},
+  {"stage":"endless80to120", "normalMobTtkSec":[0.4,1.5], "eliteTtkSec":[8,22], "bossTtkSec":[45,105]}
+ ],
+ "targetInterpretation":"P50 comparable reachable build and specified positioning; not every weapon or player must meet all bands; strong P90 builds may beat Boss in20to60sec, weak builds may fail",
+ "survivalTargets":{"normalNonHealingHitsToDeath":[8,12], "bossNonHealingHitsToDeath":[3,5], "fullyStationaryNoSkillsNotReliablePast80":true, "normalChapterCannotRequireMaxMeta":true},
+ "contentTargets":{"eachHeroAtLeastTwoViableBuildDirections":true,"atLeastFourWeaponArchetypesAcrossViable100plusBuilds":true,"noSingleWeaponOrRelicRequiredInAllViable100plusBuilds":true,"noPermanentHeroRarityPowerLadder":true},
+ "minimumReportedMetrics":["seed count and interval uncertainty", "layer reach rate", "boss duration by boss kind", "observation-limit censoring", "effective damage and overkill", "direct/derived/dot attribution", "healing attempts/effective/overheal/budget-limited", "invulnerable time by source", "boss CC occupancy and attack opportunities", "gold sources/sinks and purchasing cadence", "purchase and blessing path", "items that give no effective marginal gain", "meta spending and unlock pace"],
+ "negativeControls":["no shop", "no skill", "stationary from start with no skill", "same legitimate build stationary/no skills from31", "no crit healing", "no hp-to-damage relic"],
+ "experimentStages":[
+  {"id":"P0","change":"freeze latest content and add observation only","gate":"replay and result equivalence; record existing mismatches"},
+  {"id":"P1a","change":"pure percent armor bug fix","gate":"armor probes and low-meta chapter survival"},
+  {"id":"P1b","change":"root trigger permission and healing budgets","gate":"multi-hit/proc stress and stationary negative control"},
+  {"id":"P1c","change":"CDR shared budget and absolute recast floor","gate":"skill rhythm, invulnerability and sustained-ult blocking"},
+  {"id":"P2","change":"canonical additive buckets, target amp, DoT/derived semantics, speed/pickup rules","gate":"damage category regression and role benchmark; explicit before/after deltas"},
+  {"id":"P3","change":"endless prices/overclock surcharge/top-up","gate":"gross income ledger, upgrade cadence, reroll/lock no arbitrage"},
+  {"id":"P4","change":"role-based endless curves and pylon budgets","gate":"100plus reachability and Boss TTK distributions across heroes"},
+  {"id":"P5","change":"independent rotating elite roster","gate":"HP/gold budget normalized, affix safety and arena readability"}
+ ],
+ "rolloutRule":"Only data on final integrated version can certify gameplay. Algebra checks, old snapshot runs and inherited numeric hypotheses are labeled separately. Full game saves and package keys remain stable."
+}

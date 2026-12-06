@@ -16,8 +16,16 @@ import {
 import { BLESSINGS, CHAPTER_LIST, CHAPTERS, getWavePreviewInfo } from '@core/chapters';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
-import { formatTalentBonus, getTalentUpgradeCost, TalentId, TALENT_LIST } from '@core/meta';
-import { ChapterId, EnemyKind, HeroId, ItemDef, WeaponTier } from '@core/types';
+import {
+  formatTalentBonus,
+  getTalentUpgradeCost,
+  MILESTONE_CATEGORY_META,
+  MILESTONE_TIER_META,
+  MilestoneCategory,
+  TalentId,
+  TALENT_LIST,
+} from '@core/meta';
+import { ChapterId, ElementType, EnemyKind, HeroId, ItemDef, WeaponTag, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
 import {
   DAILY_HERO_TRIAL_LIMIT,
@@ -38,7 +46,15 @@ import {
   tapPlatform,
 } from '@platform/TapPlatform';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
-import { BgmMode, BgmTheme, listAllBgmTrackSpecs, MUSIC_CATALOG, SoundEngine } from '@render/SoundEngine';
+import {
+  BgmMode,
+  BgmTheme,
+  BONUS_COMBAT_CATALOG,
+  ENDLESS_COMBAT_RADIO_POOL,
+  listAllBgmTrackSpecs,
+  MUSIC_CATALOG,
+  SoundEngine,
+} from '@render/SoundEngine';
 import { TouchJoystick } from '@render/TouchJoystick';
 import {
   getBlessingIconSvg,
@@ -250,18 +266,35 @@ const input: InputState = {
 
 type LobbyTab = 'heroes' | 'talents' | 'quests' | 'codex';
 type CodexSubTab = 'weapons' | 'enemies' | 'blessings' | 'music';
+type CodexWeaponFilter = 'all' | 'melee' | 'ranged' | 'fire' | 'ice' | 'thunder';
+type CodexEnemyFilter = 'all' | 'melee' | 'special' | 'boss';
+type CodexBlessingFilter = 'all' | 'offense' | 'defense' | 'utility';
+type CodexMusicFilter = 'all' | 'chapter' | 'endless';
+type SettingsTab = 'graphics' | 'audio' | 'controls' | 'account';
+type PauseSettingsTab = 'graphics' | 'audio' | 'controls';
 type QuestSubTab = 'daily' | 'milestones' | 'endless';
 let lobbyTab: LobbyTab = 'heroes';
 let codexSubTab: CodexSubTab = 'weapons';
+let codexWeaponFilter: CodexWeaponFilter = 'all';
+let codexEnemyFilter: CodexEnemyFilter = 'all';
+let codexBlessingFilter: CodexBlessingFilter = 'all';
+let codexMusicFilter: CodexMusicFilter = 'all';
 let questSubTab: QuestSubTab = 'daily';
+let milestoneCategoryFilter: 'all' | MilestoneCategory = 'all';
+let endlessRadioDeck: BgmTheme[] = [...ENDLESS_COMBAT_RADIO_POOL];
+let lastAnnouncedBgmKey = '';
+let bgmToastTimer: number | null = null;
 let jukeboxPreview: { theme: BgmTheme; mode: Exclude<BgmMode, 'silent'>; bossPhase: 1 | 2 | 3 } | null = null;
 let settingsOpen = false;
+let settingsTab: SettingsTab = 'graphics';
 let pauseView: 'dps' | 'settings' | 'confirm_quit' = 'dps';
+let pauseSettingsTab: PauseSettingsTab = 'graphics';
 let legalModal: 'age' | 'privacy' | null = null;
 let loadoutPickerSlot: 0 | 1 | null = null;
 let inspectedEnemyKind: EnemyKind | null = null;
 let inspectedWeaponId: string | null = null;
 let resonanceGuideOpen = false;
+let resonanceGuideTab: 'elements' | 'synergies' = 'elements';
 let mobileDrawer: 'heroes' | 'skins' | 'chapters' | null = null;
 let shopStatsOpen = false;
 let selectedSellUid: number | null = null;
@@ -309,13 +342,65 @@ function syncTopHudButtons(): void {
 }
 syncTopHudButtons();
 
+function shuffleEndlessRadioDeck(): void {
+  const pool = [...ENDLESS_COMBAT_RADIO_POOL];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  endlessRadioDeck = pool;
+  lastAnnouncedBgmKey = '';
+}
+
+function showBgmTrackToast(title: string, bpm: number, badge = '正在播放'): void {
+  if (!sound.isBgmEnabled() || sound.isMuted()) return;
+  let el = document.getElementById('bgm-now-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'bgm-now-toast';
+    el.className = 'bgm-now-toast';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = `<span class="bgm-toast-badge">♪ ${badge}</span> · <strong class="bgm-toast-title">《${title}》</strong> <span class="bgm-toast-bpm">${bpm} BPM</span>`;
+  el.classList.add('visible');
+  if (bgmToastTimer !== null) window.clearTimeout(bgmToastTimer);
+  bgmToastTimer = window.setTimeout(() => {
+    el?.classList.remove('visible');
+  }, 2800);
+}
+
+function resolveCombatBgmTheme(): BgmTheme {
+  if (engine.endlessMode) {
+    // V1.30 无尽智能 5 波轮播电台：每 5 层不重复切一首战曲（6 首高燃战曲随机洗牌轮播）
+    const block = Math.floor(Math.max(0, engine.waveIndex) / 5);
+    return endlessRadioDeck[block % endlessRadioDeck.length] ?? 'endless';
+  }
+  const spec = engine.getCurrentWaveSpec();
+  const isClimaxWave = spec.isHorde || (engine.chapterId === 'bamboo' ? engine.waveIndex >= 7 : engine.waveIndex >= 8);
+  if (isClimaxWave) {
+    return engine.chapterId === 'shrine' ? 'crimson_storm' : 'neon_rush';
+  }
+  return engine.chapterId;
+}
+
+function resolveBossBgmTheme(bossKind?: EnemyKind): BgmTheme {
+  if (!engine.endlessMode) return engine.chapterId;
+  // 无尽 Boss 按实际降临的首领匹配专属主题曲，并每第 4 轮 Boss 插入《星穹霸主》
+  const bossCycle = Math.floor(Math.max(0, engine.waveIndex) / 5);
+  if (bossCycle % 4 === 3) return 'endless';
+  if (bossKind === 'boss_samurai') return 'bamboo';
+  if (bossKind === 'boss_fox') return 'shrine';
+  if (bossKind === 'boss_catgod') return 'void';
+  return 'endless';
+}
+
 function syncMusicMode(): void {
   if (engine.phase === 'menu' && jukeboxPreview !== null) {
     sound.setMusicState(jukeboxPreview.theme, jukeboxPreview.mode, jukeboxPreview.bossPhase);
     return;
   }
 
-  const activeTheme =
+  const menuTheme: BgmTheme =
     engine.phase === 'menu'
       ? selectedEndless
         ? 'endless'
@@ -326,34 +411,52 @@ function syncMusicMode(): void {
 
   if (engine.phase === 'combat') {
     if (engine.paused) {
-      sound.setMusicState(activeTheme, 'silent');
+      sound.setMusicState(menuTheme, 'silent');
     } else {
       const boss = engine.getActiveBoss();
       if (boss !== null) {
-        sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
+        const bTheme = resolveBossBgmTheme(boss.kind);
+        const key = `${bTheme}:boss`;
+        sound.setMusicState(bTheme, 'boss', boss.bossPhase ?? 1);
+        if (key !== lastAnnouncedBgmKey) {
+          lastAnnouncedBgmKey = key;
+          showBgmTrackToast(sound.getCurrentTrackTitle(), sound.getCurrentBpm(), '首领决战');
+        }
       } else {
-        sound.setMusicState(activeTheme, 'combat');
+        const cTheme = resolveCombatBgmTheme();
+        const key = `${cTheme}:combat`;
+        sound.setMusicState(cTheme, 'combat');
+        if (key !== lastAnnouncedBgmKey) {
+          lastAnnouncedBgmKey = key;
+          showBgmTrackToast(
+            sound.getCurrentTrackTitle(),
+            sound.getCurrentBpm(),
+            engine.endlessMode ? '无尽轮播' : '战斗配乐',
+          );
+        }
       }
     }
   } else if (engine.phase === 'blessing' && engine.blessingReturnPhase === 'combat') {
     // 战斗中途拾取精英宝箱三选一祝福：保持当前战斗/Boss 曲不断流，避免切回大厅曲 2 秒后再从头重播战斗曲
     const boss = engine.getActiveBoss();
     if (boss !== null) {
-      sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
+      sound.setMusicState(resolveBossBgmTheme(boss.kind), 'boss', boss.bossPhase ?? 1);
     } else {
-      sound.setMusicState(activeTheme, 'combat');
+      sound.setMusicState(resolveCombatBgmTheme(), 'combat');
     }
   } else {
-    sound.setMusicState(activeTheme, 'menu');
-    // 预拉取当前地图的大厅与战斗静态 MP3 字节流，首触毫秒级出声、开战 0ms 秒切
-    sound.warmUpStaticTrack(activeTheme, 'menu');
-    sound.warmUpStaticTrack(activeTheme, 'combat');
+    sound.setMusicState(menuTheme, 'menu');
+    // 预拉取当前地图的大厅与下一波战斗静态 MP3 字节流，首触毫秒级出声、开战 0ms 秒切
+    sound.warmUpStaticTrack(menuTheme, 'menu');
+    const nextCombatTheme = engine.phase === 'menu' ? menuTheme : resolveCombatBgmTheme();
+    sound.warmUpStaticTrack(nextCombatTheme, 'combat');
     // 若商店/祝福界面下一波就是首领战（如无尽第 5/10/15 层或主线关底），提前预载 Boss P1/P2 确保进场 0ms 无缝接轨
     if (engine.phase === 'shop' || engine.phase === 'blessing') {
       const nextSpec = engine.getNextWaveSpec();
       if (nextSpec.bossKind) {
-        sound.warmUpStaticTrack(activeTheme, 'boss', 1);
-        sound.warmUpStaticTrack(activeTheme, 'boss', 2);
+        const nextBossTheme = resolveBossBgmTheme(nextSpec.bossKind);
+        sound.warmUpStaticTrack(nextBossTheme, 'boss', 1);
+        sound.warmUpStaticTrack(nextBossTheme, 'boss', 2);
       }
     }
   }
@@ -577,6 +680,7 @@ function launchRunWith(heroId: HeroId, skinId: string, isTrial = false): void {
   mobileDrawer = null;
   jukeboxPreview = null;
 
+  shuffleEndlessRadioDeck();
   engine.startNewRun(finalHero, finalSkin, progressStore.getTalentLevels(), {
     chapterId: selectedChapterId,
     endless: selectedEndless && progressStore.isEndlessUnlocked(),
@@ -1075,53 +1179,162 @@ function resetOverlayScrollKeys(): void {
   lastOverlayModalKey = '';
 }
 
-/** 共享「属性刃相共鸣 & 武器羁绊」速查弹窗（大厅图鉴与局内星穹军械库均可一键打开） */
+/** 共享「属性刃相共鸣 & 武器羁绊」速查弹窗（大厅图鉴与局内星穹军械库均可一键打开，局内自动实时点亮已激活构筑） */
 function buildResonanceGuideModalHtml(): string {
   if (!resonanceGuideOpen) return '';
+  const inRun = engine.phase === 'shop' || engine.phase === 'combat';
+  const equippedWeaponIds = new Set(inRun ? engine.weapons.map((w) => w.defId) : []);
+  const elemCounts: Record<ElementType, number> = { fire: 0, ice: 0, thunder: 0 };
+  if (inRun) {
+    for (const w of engine.weapons) {
+      const el = WEAPONS[w.defId]?.element;
+      if (el) elemCounts[el] += 1;
+    }
+  }
+  const synCounts = new Map<WeaponTag, { count: number; activeLevel: number }>();
+  if (inRun) {
+    for (const s of engine.getSynergyStates()) {
+      synCounts.set(s.def.tag, { count: s.count, activeLevel: s.activeLevel });
+    }
+  }
+
+  const readyResCount = inRun
+    ? RESONANCE_RECIPES.filter((r) => elemCounts[r.elements[0]] > 0 && elemCounts[r.elements[1]] > 0).length
+    : 0;
+  const activeSynCount = inRun
+    ? Array.from(synCounts.values()).filter((s) => s.activeLevel > 0).length
+    : 0;
+
+  const liveElemStripHtml = inRun
+    ? `
+      <div class="res-live-strip">
+        <span class="res-live-label">当前已装配属性</span>
+        <div class="res-live-pills">
+          ${(['fire', 'ice', 'thunder'] as ElementType[])
+            .map((el) => {
+              const meta = ELEMENT_META[el];
+              const cnt = elemCounts[el];
+              return `<span class="res-live-elem ${cnt > 0 ? 'owned' : ''}" style="--el-col:${meta.color};--el-bg:${meta.bg}">${meta.short}·${meta.label} <strong>×${cnt}</strong></span>`;
+            })
+            .join('')}
+        </div>
+      </div>
+    `
+    : '';
+
   const recipesHtml = RESONANCE_RECIPES.map((r) => {
     const e1 = ELEMENT_META[r.elements[0]];
     const e2 = ELEMENT_META[r.elements[1]];
+    const has1 = elemCounts[r.elements[0]] > 0;
+    const has2 = elemCounts[r.elements[1]] > 0;
+    const isReady = inRun && has1 && has2;
+    const statusBadge = !inRun
+      ? ''
+      : isReady
+        ? `<span class="res-status-pill ready">✓ 已可触发</span>`
+        : has1 || has2
+          ? `<span class="res-status-pill partial">差 ${has1 ? `${e2.short}·${e2.label}` : `${e1.short}·${e1.label}`}</span>`
+          : `<span class="res-status-pill idle">未配齐</span>`;
+    const relatedWeapons = WEAPON_LIST.filter(
+      (w) => w.element === r.elements[0] || w.element === r.elements[1],
+    );
+    const weaponChipsHtml = relatedWeapons
+      .map((w) => {
+        const wEl = w.element ? ELEMENT_META[w.element] : null;
+        const owned = equippedWeaponIds.has(w.id);
+        return `<span class="res-weapon-chip ${owned ? 'owned' : ''}" style="--w-col:${wEl?.color ?? w.color}">${owned ? '✓ ' : ''}${w.name}</span>`;
+      })
+      .join('');
     return `
-      <div class="resonance-recipe-card" style="--res-col:${r.color}">
+      <div class="resonance-recipe-card ${isReady ? 'is-ready' : ''}" style="--res-col:${r.color}">
         <div class="resonance-recipe-head">
           <div class="resonance-formula">
-            <span class="elem-chip" style="color:${e1.color};background:${e1.bg};border-color:${e1.color}55">${e1.short}·${e1.label}</span>
+            <span class="elem-chip ${has1 ? 'owned' : ''}" style="color:${e1.color};background:${e1.bg};border-color:${e1.color}${has1 ? 'cc' : '55'}">${e1.short}·${e1.label}</span>
             <span class="formula-op">+</span>
-            <span class="elem-chip" style="color:${e2.color};background:${e2.bg};border-color:${e2.color}55">${e2.short}·${e2.label}</span>
-            <span class="formula-op">→</span>
-            <strong class="resonance-result-badge" style="color:${r.color}">${r.badge}</strong>
+            <span class="elem-chip ${has2 ? 'owned' : ''}" style="color:${e2.color};background:${e2.bg};border-color:${e2.color}${has2 ? 'cc' : '55'}">${e2.short}·${e2.label}</span>
           </div>
+          ${statusBadge}
+        </div>
+        <div class="resonance-result-row">
+          <strong class="resonance-result-badge" style="color:${r.color}">${r.badge}</strong>
         </div>
         <div class="resonance-summary">${r.summary}</div>
         <div class="resonance-detail">${r.detail}</div>
         <div class="resonance-tip">💡 ${r.tip}</div>
+        <div class="res-weapons-wrap">
+          <span class="res-weapons-label">适配武器</span>
+          <div class="res-weapons-list">${weaponChipsHtml}</div>
+        </div>
       </div>
     `;
   }).join('');
 
-  const synRowsHtml = SYNERGY_LIST.map(
-    (s) => `
-      <div class="resonance-syn-row">
-        <span class="resonance-syn-name" style="color:${s.color}">${getSynergyIconSvg(s.tag, 14)} ${s.name}</span>
-        <span class="resonance-syn-tiers">${s.tiers.map((t) => `${t.threshold}件：${t.summary}`).join(' · ')}</span>
+  const synCardsHtml = SYNERGY_LIST.map((s) => {
+    const live = synCounts.get(s.tag);
+    const count = live?.count ?? 0;
+    const activeLv = live?.activeLevel ?? 0;
+    const synWeapons = WEAPON_LIST.filter((w) => w.tags.includes(s.tag));
+    const synHeaderBadge = inRun
+      ? `<span class="res-syn-count ${activeLv > 0 ? 'active' : ''}" style="--syn-col:${s.color}">${count}/6${activeLv > 0 ? ' · 已激活' : ''}</span>`
+      : `<span class="res-syn-count" style="--syn-col:${s.color}">2 / 4 / 6 件</span>`;
+    const tierRowsHtml = s.tiers
+      .map((t) => {
+        const tierOn = inRun && count >= t.threshold;
+        return `
+          <div class="res-tier-row ${tierOn ? 'active' : ''}" style="--syn-col:${s.color}">
+            <span class="res-tier-badge">${tierOn ? '✓ ' : ''}${t.threshold}件</span>
+            <span class="res-tier-desc">${t.summary}</span>
+          </div>
+        `;
+      })
+      .join('');
+    const synWeaponChips = synWeapons
+      .map((w) => {
+        const owned = equippedWeaponIds.has(w.id);
+        return `<span class="res-weapon-chip ${owned ? 'owned' : ''}" style="--w-col:${s.color}">${owned ? '✓ ' : ''}${w.name}</span>`;
+      })
+      .join('');
+    return `
+      <div class="res-syn-card ${activeLv > 0 ? 'is-active' : ''}" style="--syn-col:${s.color}">
+        <div class="res-syn-card-head">
+          <span class="resonance-syn-name" style="color:${s.color}">${getSynergyIconSvg(s.tag, 15)} ${s.name}</span>
+          ${synHeaderBadge}
+        </div>
+        <div class="res-tier-list">${tierRowsHtml}</div>
+        <div class="res-weapons-list res-syn-weapons">${synWeaponChips}</div>
       </div>
-    `,
-  ).join('');
+    `;
+  }).join('');
 
   return `
     <div class="modal-backdrop" id="resonance-guide-backdrop" style="z-index:54;">
       <div class="modal-card resonance-guide-modal">
-        <div class="modal-header">
-          <div>
+        <div class="modal-header resonance-guide-header">
+          <div class="resonance-guide-title-col">
             <div class="brand-title" style="font-size:19px;">⚡ 刃相共鸣与羁绊速查</div>
-            <div class="brand-code">装备不同属性武器交替命中即可触发共鸣（单怪冷却 0.55 秒）</div>
+            <div class="resonance-guide-sub">${
+              resonanceGuideTab === 'elements'
+                ? '不同属性武器交替命中目标即可触发共鸣（单怪冷却 0.55 秒）'
+                : '装配同标签武器凑齐 2 / 4 / 6 件解锁阶梯质变效果'
+            }</div>
           </div>
-          <button id="btn-close-resonance-guide" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+          <button id="btn-close-resonance-guide" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;flex-shrink:0;" type="button">关闭</button>
         </div>
-        <div class="resonance-recipe-list">${recipesHtml}</div>
-        <div class="resonance-syn-box">
-          <div class="enemy-detail-label" style="margin-bottom:4px;">五大武器羁绊阈值（2 / 4 / 6 件激活）</div>
-          <div class="resonance-syn-list">${synRowsHtml}</div>
+        <div class="settings-tabs resonance-guide-tabs" role="tablist" aria-label="速查分类">
+          <button class="settings-tab-btn ${resonanceGuideTab === 'elements' ? 'active' : ''}" type="button" role="tab" aria-selected="${resonanceGuideTab === 'elements'}" data-resonance-tab="elements">
+            ⚡ 元素共鸣 (${inRun ? `${readyResCount}/3 就绪` : '3'})
+          </button>
+          <button class="settings-tab-btn ${resonanceGuideTab === 'synergies' ? 'active' : ''}" type="button" role="tab" aria-selected="${resonanceGuideTab === 'synergies'}" data-resonance-tab="synergies">
+            ⚔️ 武器羁绊 (${inRun ? `${activeSynCount}/5 激活` : '5'})
+          </button>
+        </div>
+        ${resonanceGuideTab === 'elements' ? liveElemStripHtml : ''}
+        <div class="resonance-guide-body">
+          ${
+            resonanceGuideTab === 'elements'
+              ? `<div class="resonance-recipe-grid">${recipesHtml}</div>`
+              : `<div class="resonance-syn-grid">${synCardsHtml}</div>`
+          }
         </div>
       </div>
     </div>
@@ -1129,6 +1342,13 @@ function buildResonanceGuideModalHtml(): string {
 }
 
 function bindResonanceGuideClose(rerender: () => void): void {
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-resonance-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      resonanceGuideTab = btn.dataset.resonanceTab === 'synergies' ? 'synergies' : 'elements';
+      rerender();
+    });
+  });
   document.getElementById('btn-close-resonance-guide')?.addEventListener('click', () => {
     sound.playUiClick();
     resonanceGuideOpen = false;
@@ -1147,16 +1367,16 @@ function bindResonanceGuideClose(rerender: () => void): void {
 function renderLobbyOverlay(): void {
   const lobbyPageKey =
     lobbyTab === 'codex'
-      ? `lobby:codex:${codexSubTab}`
+      ? `lobby:codex:${codexSubTab}:${codexSubTab === 'weapons' ? codexWeaponFilter : codexSubTab === 'enemies' ? codexEnemyFilter : codexSubTab === 'blessings' ? codexBlessingFilter : codexMusicFilter}`
       : lobbyTab === 'quests'
         ? `lobby:quests:${questSubTab}`
         : `lobby:${lobbyTab}`;
   const lobbyModalKey = legalModal
     ? `legal:${legalModal}`
     : resonanceGuideOpen
-      ? 'resonance-guide'
+      ? `resonance-guide:${resonanceGuideTab}`
       : settingsOpen
-        ? 'settings'
+        ? `settings:${settingsTab}`
         : loadoutPickerSlot !== null
           ? `loadout:${loadoutPickerSlot}`
           : inspectedEnemyKind !== null
@@ -1477,21 +1697,43 @@ function renderLobbyOverlay(): void {
     })
     .join('');
 
-  const sortedMilestones = [...milestoneItems].sort((a, b) => {
+  const filteredMilestones =
+    milestoneCategoryFilter === 'all'
+      ? milestoneItems
+      : milestoneItems.filter((m) => m.def.category === milestoneCategoryFilter);
+
+  const sortedMilestones = [...filteredMilestones].sort((a, b) => {
     const score = (m: typeof a) => (m.completed && !m.claimed ? 0 : !m.claimed ? 1 : 2);
     const diff = score(a) - score(b);
     if (diff !== 0) return diff;
     return b.current / b.def.target - a.current / a.def.target;
   });
 
+  const milestoneFilterBarHtml = `
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;">
+      <button class="btn ${milestoneCategoryFilter === 'all' ? 'btn-cyan' : 'btn-ghost'}" style="padding:4px 10px;font-size:11.5px;" type="button" data-ms-cat="all">全部 (${milestoneCompletedCount}/${milestoneItems.length})</button>
+      ${(['combat', 'challenge', 'endless', 'collection'] as MilestoneCategory[])
+        .map((cat) => {
+          const meta = MILESTONE_CATEGORY_META[cat];
+          const inCat = milestoneItems.filter((m) => m.def.category === cat);
+          const doneCat = inCat.filter((m) => m.completed).length;
+          return `<button class="btn ${milestoneCategoryFilter === cat ? 'btn-cyan' : 'btn-ghost'}" style="padding:4px 10px;font-size:11.5px;" type="button" data-ms-cat="${cat}">${meta.icon} ${meta.label} (${doneCat}/${inCat.length})</button>`;
+        })
+        .join('')}
+    </div>
+  `;
+
   const milestonesHtml = sortedMilestones
     .map((m) => {
       const pct = Math.round((m.current / m.def.target) * 100);
+      const tierMeta = MILESTONE_TIER_META[m.def.tier];
+      const catMeta = MILESTONE_CATEGORY_META[m.def.category];
       return `
         <div class="quest-card milestone-card ${m.completed && !m.claimed ? 'ready' : ''} ${m.claimed ? 'claimed' : ''}">
           <div class="quest-info">
             <div class="quest-title" style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-              <span class="milestone-tag">${m.claimed ? '已达成' : m.completed ? '可领取' : '永久成就'}</span>
+              <span class="milestone-tag" style="color:${tierMeta.color};border-color:${tierMeta.color}66;background:${tierMeta.color}18;">${tierMeta.label}</span>
+              <span style="font-size:11px;color:#94a3b8;">${catMeta.icon} ${catMeta.label}</span>
               <span>${m.def.title}</span>
             </div>
             <div class="milestone-desc">${m.def.desc}</div>
@@ -1529,10 +1771,116 @@ function renderLobbyOverlay(): void {
   const codexBlessingsCount = snap.codex.blessings.length;
   const codexTotalDiscovered = codexWeaponsCount + codexEnemiesCount + codexBlessingsCount;
   const codexTotalAll = WEAPON_LIST.length + codexEnemyKeys.length + BLESSINGS.length;
+  const codexPct = codexTotalAll > 0 ? Math.round((codexTotalDiscovered / codexTotalAll) * 100) : 0;
+
+  const isWeaponMelee = (w: (typeof WEAPON_LIST)[number]): boolean => w.style === 'slash' || w.style === 'thrust';
+  const getEnemyCategory = (kind: EnemyKind): Exclude<CodexEnemyFilter, 'all'> => {
+    if (ENEMIES[kind].isBoss) return 'boss';
+    if (kind === 'mage' || kind === 'parasol' || kind === 'lantern' || kind === 'turret' || kind === 'splitter' || kind === 'frost_archer') {
+      return 'special';
+    }
+    return 'melee';
+  };
+  const getBlessingCategory = (id: string): Exclude<CodexBlessingFilter, 'all'> => {
+    if (id === 'blessing_aegis' || id === 'blessing_vamp' || id === 'blessing_greed') return 'defense';
+    if (id === 'blessing_echo' || id === 'blessing_magnet') return 'utility';
+    return 'offense';
+  };
+
+  const filteredCodexWeapons = WEAPON_LIST.filter((w) => {
+    if (codexWeaponFilter === 'all') return true;
+    if (codexWeaponFilter === 'melee') return isWeaponMelee(w);
+    if (codexWeaponFilter === 'ranged') return !isWeaponMelee(w);
+    return w.element === codexWeaponFilter;
+  });
+
+  const filteredCodexEnemies = codexEnemyKeys.filter((k) => {
+    if (codexEnemyFilter === 'all') return true;
+    return getEnemyCategory(k as EnemyKind) === codexEnemyFilter;
+  });
+
+  const filteredCodexBlessings = BLESSINGS.filter((b) => {
+    if (codexBlessingFilter === 'all') return true;
+    return getBlessingCategory(b.id) === codexBlessingFilter;
+  });
+
+  const codexFilterBarHtml =
+    codexSubTab === 'weapons'
+      ? `
+        <div class="codex-filter-bar" role="group" aria-label="武器分类筛选">
+          ${(
+            [
+              { id: 'all', label: `全部 (${WEAPON_LIST.length})` },
+              { id: 'melee', label: `⚔️ 近战 (${WEAPON_LIST.filter(isWeaponMelee).length})` },
+              { id: 'ranged', label: `🏹 远程 (${WEAPON_LIST.filter((w) => !isWeaponMelee(w)).length})` },
+              { id: 'fire', label: `🔥 灼烧 (${WEAPON_LIST.filter((w) => w.element === 'fire').length})` },
+              { id: 'ice', label: `❄️ 冰缓 (${WEAPON_LIST.filter((w) => w.element === 'ice').length})` },
+              { id: 'thunder', label: `⚡ 磁暴 (${WEAPON_LIST.filter((w) => w.element === 'thunder').length})` },
+            ] as const
+          )
+            .map(
+              (f) =>
+                `<button class="codex-filter-chip ${codexWeaponFilter === f.id ? 'active' : ''}" type="button" data-codex-weapon-filter="${f.id}">${f.label}</button>`,
+            )
+            .join('')}
+        </div>
+      `
+      : codexSubTab === 'enemies'
+        ? `
+          <div class="codex-filter-bar" role="group" aria-label="妖灵分类筛选">
+            ${(
+              [
+                { id: 'all', label: `全部 (${codexEnemyKeys.length})` },
+                { id: 'melee', label: `⚔️ 近战突袭 (${codexEnemyKeys.filter((k) => getEnemyCategory(k as EnemyKind) === 'melee').length})` },
+                { id: 'special', label: `🔮 远程机制 (${codexEnemyKeys.filter((k) => getEnemyCategory(k as EnemyKind) === 'special').length})` },
+                { id: 'boss', label: `👑 关底首领 (${codexEnemyKeys.filter((k) => getEnemyCategory(k as EnemyKind) === 'boss').length})` },
+              ] as const
+            )
+              .map(
+                (f) =>
+                  `<button class="codex-filter-chip ${codexEnemyFilter === f.id ? 'active' : ''}" type="button" data-codex-enemy-filter="${f.id}">${f.label}</button>`,
+              )
+              .join('')}
+          </div>
+        `
+        : codexSubTab === 'blessings'
+          ? `
+            <div class="codex-filter-bar" role="group" aria-label="祝福分类筛选">
+              ${(
+                [
+                  { id: 'all', label: `全部 (${BLESSINGS.length})` },
+                  { id: 'offense', label: `🔥 输出爆发 (${BLESSINGS.filter((b) => getBlessingCategory(b.id) === 'offense').length})` },
+                  { id: 'defense', label: `🛡️ 生存续航 (${BLESSINGS.filter((b) => getBlessingCategory(b.id) === 'defense').length})` },
+                  { id: 'utility', label: `⚡ 技能机动 (${BLESSINGS.filter((b) => getBlessingCategory(b.id) === 'utility').length})` },
+                ] as const
+              )
+                .map(
+                  (f) =>
+                    `<button class="codex-filter-chip ${codexBlessingFilter === f.id ? 'active' : ''}" type="button" data-codex-blessing-filter="${f.id}">${f.label}</button>`,
+                )
+                .join('')}
+            </div>
+          `
+          : `
+            <div class="codex-filter-bar" role="group" aria-label="原声分类筛选">
+              ${(
+                [
+                  { id: 'all', label: `全部专辑 (${MUSIC_CATALOG.length + BONUS_COMBAT_CATALOG.length})` },
+                  { id: 'chapter', label: `🗺️ 章节主题 (${MUSIC_CATALOG.length})` },
+                  { id: 'endless', label: `🔥 激燃战曲 (${BONUS_COMBAT_CATALOG.length})` },
+                ] as const
+              )
+                .map(
+                  (f) =>
+                    `<button class="codex-filter-chip ${codexMusicFilter === f.id ? 'active' : ''}" type="button" data-codex-music-filter="${f.id}">${f.label}</button>`,
+                )
+                .join('')}
+            </div>
+          `;
 
   const codexCardsHtml =
     codexSubTab === 'weapons'
-      ? WEAPON_LIST.map((w) => {
+      ? filteredCodexWeapons.map((w) => {
           const seen = snap.codex.weapons.includes(w.id);
           const elem = w.element ? ELEMENT_META[w.element] : null;
           return `
@@ -1551,17 +1899,19 @@ function renderLobbyOverlay(): void {
           `;
         }).join('')
       : codexSubTab === 'enemies'
-        ? codexEnemyKeys
+        ? filteredCodexEnemies
             .map((k) => {
               const kind = k as EnemyKind;
               const def = ENEMIES[kind];
               const meta = ENEMY_CODEX_META[kind];
               const seen = snap.codex.enemies.includes(k);
+              const cat = getEnemyCategory(kind);
+              const badgeTxt = cat === 'boss' ? '首领' : cat === 'special' ? '机制' : '突袭';
               return `
                 <div class="codex-card codex-enemy-card ${seen ? '' : 'undiscovered'} ${def.isBoss ? 'is-boss' : ''}" role="button" tabindex="0" data-inspect-enemy="${kind}">
                   <div class="codex-enemy-art">
                     <canvas class="codex-enemy-canvas" data-enemy-thumb="${kind}" data-enemy-seen="${seen ? '1' : '0'}" data-w="76" data-h="56"></canvas>
-                    <span class="codex-enemy-badge ${def.isBoss ? 'boss' : ''}">${def.isBoss ? 'BOSS' : '普通'}</span>
+                    <span class="codex-enemy-badge ${def.isBoss ? 'boss' : ''}">${badgeTxt}</span>
                     ${!seen ? `<span class="codex-enemy-lock" aria-hidden="true">?</span>` : ''}
                   </div>
                   <div class="codex-title" style="color:${seen ? def.color : '#94a3b8'}">
@@ -1578,7 +1928,7 @@ function renderLobbyOverlay(): void {
               `;
             })
             .join('')
-        : BLESSINGS.map((b) => {
+        : filteredCodexBlessings.map((b) => {
             const seen = snap.codex.blessings.includes(b.id);
             return `
               <div class="codex-card ${seen ? '' : 'undiscovered'}" style="border-color:${seen ? b.color : 'rgba(148,163,184,0.18)'}">
@@ -1739,13 +2089,14 @@ function renderLobbyOverlay(): void {
                 <button class="nav-tab ${codexSubTab === 'weapons' ? 'active' : ''}" type="button" data-codex-tab="weapons">武器 (${codexWeaponsCount}/${WEAPON_LIST.length})</button>
                 <button class="nav-tab ${codexSubTab === 'enemies' ? 'active' : ''}" type="button" data-codex-tab="enemies">妖灵 (${codexEnemiesCount}/${codexEnemyKeys.length})</button>
                 <button class="nav-tab ${codexSubTab === 'blessings' ? 'active' : ''}" type="button" data-codex-tab="blessings">祝福 (${codexBlessingsCount}/${BLESSINGS.length})</button>
-                <button class="nav-tab ${codexSubTab === 'music' ? 'active' : ''}" type="button" data-codex-tab="music">${ICONS.music(12)} 原声 (12)</button>
+                <button class="nav-tab ${codexSubTab === 'music' ? 'active' : ''}" type="button" data-codex-tab="music">${ICONS.music(12)} 原声 (${MUSIC_CATALOG.length * 3 + BONUS_COMBAT_CATALOG.length})</button>
               </div>
               <div class="codex-bar-right">
                 <button id="btn-open-resonance-guide" class="btn btn-cyan codex-guide-btn" type="button">⚡ 共鸣配方</button>
-                <span class="pill">图鉴 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong></span>
+                <span class="pill codex-progress-pill">收录 <strong>${codexTotalDiscovered}/${codexTotalAll}</strong> <span class="codex-pct-tag">${codexPct}%</span></span>
               </div>
             </div>
+            ${codexFilterBarHtml}
             ${
               codexSubTab === 'music'
                 ? (() => {
@@ -1760,7 +2111,9 @@ function renderLobbyOverlay(): void {
                         : curMode === 'combat'
                           ? '战斗'
                           : '大厅';
-                    const cards = MUSIC_CATALOG.map((entry) => {
+                    const cards = codexMusicFilter === 'endless'
+                      ? ''
+                      : MUSIC_CATALOG.map((entry) => {
                       const accent =
                         entry.theme === 'endless' ? '#fbbf24' : CHAPTERS[entry.theme].accentColor;
                       const btn = (
@@ -1799,15 +2152,40 @@ function renderLobbyOverlay(): void {
                         </div>
                       `;
                     }).join('');
+                    const bonusCards = codexMusicFilter === 'chapter'
+                      ? ''
+                      : BONUS_COMBAT_CATALOG.map((bt) => {
+                      const isPlaying = curTheme === bt.theme && curMode === 'combat';
+                      return `
+                        <div class="jukebox-card ${isPlaying ? 'active' : ''}" style="--jb-accent:${bt.accentColor}">
+                          <div class="jukebox-head">
+                            <span class="jukebox-emblem" style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:10px;background:${bt.accentColor}22;border:1px solid ${bt.accentColor}66;font-size:18px;">🎧</span>
+                            <div class="jukebox-meta">
+                              <div class="jukebox-title-row">
+                                <strong class="jukebox-map">${bt.title}</strong>
+                                <span class="jukebox-style" style="color:${bt.accentColor};border-color:${bt.accentColor}55">${bt.styleTag}</span>
+                              </div>
+                              <div class="jukebox-inst">${bt.instruments}</div>
+                            </div>
+                          </div>
+                          <div class="jukebox-boss-note">
+                            <strong style="color:${bt.accentColor}">★ ${bt.subtitle}</strong>：${bt.desc}
+                          </div>
+                          <div class="jukebox-btn-row">
+                            <button class="btn ${isPlaying ? 'btn-cyan' : 'btn-ghost'} jukebox-track-btn ${isPlaying ? 'playing' : ''}" type="button" data-preview-theme="${bt.theme}" data-preview-mode="combat" data-preview-phase="1">${isPlaying ? '▶ ' : ''}试听 · ${bt.title}</button>
+                          </div>
+                        </div>
+                      `;
+                    }).join('');
                     return `
                       <div class="jukebox-now-bar">
                         <div class="jukebox-now-info">
                           <span class="jukebox-now-dot"></span>
-                          <span>正在播放：<strong style="color:#fef08a;">《${curTitle}》</strong> · ${modeTag} · <span style="font-family:var(--font-mono);color:#67e8f9;">${curBpm} BPM</span></span>
+                          <span>正在播放：<strong style="color:#fef08a;">《${curTitle}》</strong> · ${modeTag} · <span style="font-family:var(--font-mono);color:#67e8f9;">${curBpm} BPM</span> · <span style="color:#94a3b8;font-size:11px;">无尽模式每 5 层自动切换战曲</span></span>
                         </div>
-                        <button id="btn-jukebox-reset" class="btn btn-ghost" style="padding:5px 11px;font-size:11.5px;" type="button">恢复默认大厅原声</button>
+                        <button id="btn-jukebox-reset" class="btn btn-ghost" style="padding:5px 11px;font-size:11.5px;" type="button">恢复默认大厅音乐</button>
                       </div>
-                      <div class="jukebox-grid">${cards}</div>
+                      <div class="jukebox-grid">${cards}${bonusCards}</div>
                     `;
                   })()
                 : `<div class="codex-grid">${codexCardsHtml}</div>`
@@ -1820,7 +2198,7 @@ function renderLobbyOverlay(): void {
                   每日悬赏 (${dailyCompletedCount}/${questItems.length})${dailyUnclaimedCount > 0 ? `<span class="tab-dot">${dailyUnclaimedCount}</span>` : ''}
                 </button>
                 <button class="nav-tab ${questSubTab === 'milestones' ? 'active' : ''}" type="button" data-quest-tab="milestones">
-                  成就里程碑 (${milestoneCompletedCount}/${milestoneItems.length})${milestoneUnclaimedCount > 0 ? `<span class="tab-dot">${milestoneUnclaimedCount}</span>` : ''}
+                  成就 (${milestoneCompletedCount}/${milestoneItems.length})${milestoneUnclaimedCount > 0 ? `<span class="tab-dot">${milestoneUnclaimedCount}</span>` : ''}
                 </button>
                 <button class="nav-tab ${questSubTab === 'endless' ? 'active' : ''}" type="button" data-quest-tab="endless">
                   无尽榜
@@ -1833,7 +2211,7 @@ function renderLobbyOverlay(): void {
               questSubTab === 'daily'
                 ? `${dailyChestHtml}<div class="quest-list">${questsHtml}</div>`
                 : questSubTab === 'milestones'
-                  ? `<div class="quest-list milestone-list">${milestonesHtml}</div>`
+                  ? `${milestoneFilterBarHtml}<div class="quest-list milestone-list">${milestonesHtml}</div>`
                   : `
                     <div class="lb-panel" style="flex:1;">
                       <div class="side-section-title" style="margin-bottom:4px;">ENDLESS LEADERBOARD // 无尽突围榜</div>
@@ -1856,125 +2234,199 @@ function renderLobbyOverlay(): void {
   const bgmPct = Math.round(sound.getBgmVolume() * 100);
   const sfxPct = Math.round(sound.getSfxVolume() * 100);
 
-  const settingsModalHtml = settingsOpen
-    ? `
-      <div class="modal-backdrop">
-        <div class="modal-card" style="width:min(500px,94%);">
-          <div class="modal-header">
-            <div class="brand-title" style="font-size:20px;">游戏设置与合规</div>
-            <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;">关闭</button>
+  const settingsPaneHtml =
+    settingsTab === 'graphics'
+      ? `
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">画面品质</div>
+            <div class="setting-sub">低功耗或发热设备可切换流畅模式</div>
           </div>
-          <div class="setting-row">
-            <span>画面渲染清晰度（低端机推荐省电）</span>
-            <button id="btn-toggle-quality" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;">
-              ${snap.qualityMode === 'eco' ? '省电流畅 (1×)' : '高清画质 (1080P)'}
-            </button>
+          <button id="btn-toggle-quality" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;" type="button">
+            ${snap.qualityMode === 'eco' ? '流畅省电' : '高清画质'}
+          </button>
+        </div>
+        <div class="setting-row setting-row-stack">
+          <div class="setting-meta">
+            <div class="setting-name">帧率上限</div>
+            <div class="setting-sub">按屏幕刷新率选择更跟手的画面帧率</div>
           </div>
-          <div class="setting-row">
-            <span>帧率上限（最高 120 帧 · 防浏览器过载）</span>
-            <div class="fps-seg-group" role="group" aria-label="帧率上限">
-              ${([60, 90, 120] as const)
-                .map(
-                  (fps) =>
-                    `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-set-fps="${fps}">${fps}帧</button>`,
-                )
-                .join('')}
+          <div class="fps-seg-group" role="group" aria-label="帧率上限">
+            ${([60, 90, 120] as const)
+              .map(
+                (fps) =>
+                  `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-set-fps="${fps}">${fps}帧</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">伤害数字显示</div>
+            <div class="setting-sub">关闭后视野更清爽，仍保留共鸣与技能提示</div>
+          </div>
+          <button id="btn-toggle-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;" type="button">
+            ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
+          </button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">打击镜头震动</div>
+            <div class="setting-sub">暴击、大招与重武器命中时的镜头反馈</div>
+          </div>
+          <button id="btn-toggle-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;" type="button">
+            ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+          </button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">显示实时帧率</div>
+            <div class="setting-sub">战斗界面右上角显示当前帧率状态</div>
+          </div>
+          <button id="btn-toggle-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;" type="button">
+            ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
+          </button>
+        </div>
+      `
+      : settingsTab === 'audio'
+        ? `
+          <div class="setting-row setting-row-stack">
+            <div class="setting-meta">
+              <div class="setting-name">背景音乐（<strong id="val-bgm-pct">${bgmPct}%</strong>）</div>
+              <div class="setting-sub">大厅、关卡战斗与首领战专属配乐</div>
             </div>
-          </div>
-          <div class="setting-row">
-            <span>战斗伤害数字飘字（关闭更丝滑）</span>
-            <button id="btn-toggle-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
-              ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
-            </button>
-          </div>
-          <div class="setting-row">
-            <span>镜头震动与重武器后坐反馈</span>
-            <button id="btn-toggle-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
-              ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
-            </button>
-          </div>
-          <div class="setting-row">
-            <span>移动端轻触觉震动（大招/升阶/破盾）</span>
-            <button id="btn-toggle-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
-              ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
-            </button>
-          </div>
-          <div class="setting-row">
-            <span>大招按键热区（竖屏拇指自适应）</span>
-            <button id="btn-toggle-skill-hand" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;">
-              ${progressStore.getSkillHand() === 'left' ? '左手热区（左）' : '右手热区（右）'}
-            </button>
-          </div>
-          <div class="setting-row">
-            <span>实时帧率与实体监控角标</span>
-            <button id="btn-toggle-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
-              ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
-            </button>
-          </div>
-          <div class="setting-row">
-            <span>背景音乐音量（<strong id="val-bgm-pct">${bgmPct}%</strong>）</span>
             <div class="vol-control">
               <input id="slider-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
-              <button id="btn-setting-bgm" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">
+              <button id="btn-setting-bgm" class="btn ${sound.isBgmEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;" type="button">
                 ${sound.isBgmEnabled() ? '开启' : '关闭'}
               </button>
             </div>
           </div>
-          <div class="setting-row">
-            <span>游戏音效音量（<strong id="val-sfx-pct">${sfxPct}%</strong>）</span>
+          <div class="setting-row setting-row-stack">
+            <div class="setting-meta">
+              <div class="setting-name">战斗与界面音效（<strong id="val-sfx-pct">${sfxPct}%</strong>）</div>
+              <div class="setting-sub">挥砍打击、元素共鸣、拾取金币与点击反馈</div>
+            </div>
             <div class="vol-control">
               <input id="slider-sfx" class="vol-slider" type="range" min="0" max="100" step="5" value="${sfxPct}" />
-              <button id="btn-setting-sfx" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">
+              <button id="btn-setting-sfx" class="btn ${sound.isMuted() ? 'btn-ghost' : 'btn-cyan'}" style="padding:5px 10px;font-size:11.5px;" type="button">
                 ${sound.isMuted() ? '静音' : '开启'}
               </button>
             </div>
           </div>
-          <div class="setting-row">
-            <span>适龄提示与隐私合规</span>
-            <div style="display:flex;gap:6px;">
-              <button id="btn-open-age-from-settings" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;">12+ 说明</button>
-              <button id="btn-open-privacy" class="btn btn-cyan" style="padding:5px 10px;font-size:11.5px;">查看《隐私政策》</button>
+        `
+        : settingsTab === 'controls'
+          ? `
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-name">大招按键位置</div>
+                <div class="setting-sub">适配左手或右手拇指点击习惯</div>
+              </div>
+              <button id="btn-toggle-skill-hand" class="btn btn-cyan" style="padding:6px 12px;font-size:12px;" type="button">
+                ${progressStore.getSkillHand() === 'left' ? '左手区域（左）' : '右手区域（右）'}
+              </button>
             </div>
-          </div>
-          <div class="setting-row">
-            <span>存档备份与迁移（换机存档码）</span>
-            <div style="display:flex;gap:6px;">
-              <button id="btn-export-save-code" class="btn ${saveCodePanelMode === 'export' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;">导出存档码</button>
-              <button id="btn-import-save-code-open" class="btn ${saveCodePanelMode === 'import' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;">导入存档码</button>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-name">触觉震动反馈</div>
+                <div class="setting-sub">移动端释放大招、武器升阶与破盾轻震</div>
+              </div>
+              <button id="btn-toggle-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;" type="button">
+                ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
+              </button>
             </div>
-          </div>
-          ${
-            saveCodePanelMode === 'export'
-              ? `
-            <div class="save-code-panel">
-              <div class="save-code-hint">复制下方存档码并妥善保存（如备忘录），换手机或清缓存后可随时导入恢复全部局外进度：</div>
-              <textarea id="save-code-export-box" class="save-code-textarea" readonly rows="3">${progressStore.exportSaveCode()}</textarea>
-              <div class="save-code-actions">
-                <button id="btn-copy-save-code" class="btn btn-cyan" type="button" style="padding:6px 12px;font-size:12px;">一键复制存档码</button>
-                <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">收起</button>
+            <div class="setting-controls-card">
+              <div class="setting-controls-title">操作说明</div>
+              <div class="setting-controls-grid">
+                <div><strong>键鼠 / 桌面端</strong><span>WASD 或方向键走位 · 空格释放奥义 · Esc 暂停</span></div>
+                <div><strong>触屏 / 移动端</strong><span>单指滑动摇杆走位 · 点击大招键释放奥义</span></div>
               </div>
             </div>
           `
-              : saveCodePanelMode === 'import'
+          : `
+            <div class="setting-row setting-row-stack">
+              <div class="setting-meta">
+                <div class="setting-name">存档备份与恢复</div>
+                <div class="setting-sub">通过存档码在换机或清缓存后找回全部进度</div>
+              </div>
+              <div class="setting-btn-group">
+                <button id="btn-export-save-code" class="btn ${saveCodePanelMode === 'export' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;" type="button">导出存档码</button>
+                <button id="btn-import-save-code-open" class="btn ${saveCodePanelMode === 'import' ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 10px;font-size:11.5px;" type="button">导入存档码</button>
+              </div>
+            </div>
+            ${
+              saveCodePanelMode === 'export'
                 ? `
-            <div class="save-code-panel">
-              <div class="save-code-hint">粘贴以 <code>CBB1:</code> 开头的完整存档码，校验通过后将覆盖当前本地存档：</div>
-              <textarea id="save-code-import-box" class="save-code-textarea" rows="3" placeholder="在此粘贴 CBB1:... 存档码"></textarea>
-              <div class="save-code-actions">
-                <button id="btn-apply-save-code" class="btn btn-primary" type="button" style="padding:6px 12px;font-size:12px;">校验并导入</button>
-                <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">取消</button>
+              <div class="save-code-panel">
+                <div class="save-code-hint">复制下方存档码并妥善保存（如备忘录），换设备后可随时导入恢复进度：</div>
+                <textarea id="save-code-export-box" class="save-code-textarea" readonly rows="3">${progressStore.exportSaveCode()}</textarea>
+                <div class="save-code-actions">
+                  <button id="btn-copy-save-code" class="btn btn-cyan" type="button" style="padding:6px 12px;font-size:12px;">一键复制存档码</button>
+                  <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">收起</button>
+                </div>
+              </div>
+            `
+                : saveCodePanelMode === 'import'
+                  ? `
+              <div class="save-code-panel">
+                <div class="save-code-hint">粘贴以 <code>CBB1:</code> 开头的完整存档码，校验通过后将覆盖当前进度：</div>
+                <textarea id="save-code-import-box" class="save-code-textarea" rows="3" placeholder="在此粘贴 CBB1:... 存档码"></textarea>
+                <div class="save-code-actions">
+                  <button id="btn-apply-save-code" class="btn btn-primary" type="button" style="padding:6px 12px;font-size:12px;">校验并导入</button>
+                  <button id="btn-close-save-code" class="btn btn-ghost" type="button" style="padding:6px 10px;font-size:12px;">取消</button>
+                </div>
+              </div>
+            `
+                  : ''
+            }
+            <div class="setting-row setting-row-stack">
+              <div class="setting-meta">
+                <div class="setting-name">适龄提示与隐私协议</div>
+                <div class="setting-sub">猫刃突围 V1.31 · 本地进度自动保护</div>
+              </div>
+              <div class="setting-btn-group">
+                <button id="btn-open-age-from-settings" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;" type="button">12+ 说明</button>
+                <button id="btn-open-privacy" class="btn btn-cyan" style="padding:5px 10px;font-size:11.5px;" type="button">隐私政策</button>
               </div>
             </div>
-          `
-                : ''
-          }
-          <div class="setting-row">
-            <span>本地进度存档（${tapPlatform.isMiniGameEnv() ? 'TapTap 小游戏' : 'Web 本地'} · 双槽防损）</span>
-            <button id="btn-reset-save" class="btn ${confirmResetPending ? 'btn-primary' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;">
-              ${confirmResetPending ? '再次点击确认清空' : '重置存档'}
-            </button>
+            <div class="setting-row setting-danger-row">
+              <div class="setting-meta">
+                <div class="setting-name" style="color:#fecdd3;">重置本地进度</div>
+                <div class="setting-sub">清空所有英雄、天赋、图鉴与通关记录（不可撤销）</div>
+              </div>
+              <button id="btn-reset-save" class="btn ${confirmResetPending ? 'btn-danger' : 'btn-ghost'}" style="padding:6px 12px;font-size:12px;flex-shrink:0;" type="button">
+                ${confirmResetPending ? '再次点击确认清空' : '重置存档'}
+              </button>
+            </div>
+            <div class="health-notice">${HEALTH_GAME_NOTICE}</div>
+          `;
+
+  const settingsModalHtml = settingsOpen
+    ? `
+      <div class="modal-backdrop">
+        <div class="modal-card settings-modal-card">
+          <div class="modal-header">
+            <div class="brand-title" style="font-size:20px;">游戏设置</div>
+            <button id="btn-close-settings" class="btn btn-ghost" style="padding:6px 12px;" type="button">关闭</button>
           </div>
-          <div class="health-notice">${HEALTH_GAME_NOTICE}</div>
+          <div class="settings-tabs" role="tablist" aria-label="设置分类">
+            ${(
+              [
+                { id: 'graphics', label: '🖥️ 画面' },
+                { id: 'audio', label: '🔊 音频' },
+                { id: 'controls', label: '🎮 操控' },
+                { id: 'account', label: '💾 存档' },
+              ] as const
+            )
+              .map(
+                (t) =>
+                  `<button class="settings-tab-btn ${settingsTab === t.id ? 'active' : ''}" type="button" role="tab" aria-selected="${settingsTab === t.id}" data-settings-tab="${t.id}">${t.label}</button>`,
+              )
+              .join('')}
+          </div>
+          <div class="settings-pane">
+            ${settingsPaneHtml}
+          </div>
         </div>
       </div>
     `
@@ -2372,7 +2824,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">CYBER BLADE // V1.28</span>
+          <span class="brand-code">CYBER BLADE // V1.31</span>
         </div>
 
         <div class="nav-tabs lobby-nav-desktop">
@@ -2390,7 +2842,7 @@ function renderLobbyOverlay(): void {
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
           <span class="pill gold-pill topbar-best-wave">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
           <button id="btn-cadpa-badge" class="cadpa-badge" type="button" title="CADPA 适龄提示 12+">12+</button>
-          <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置与合规">${ICONS.settings(14)}</button>
+          <button id="btn-open-settings" class="hud-btn" type="button" title="游戏设置">${ICONS.settings(14)}</button>
         </div>
       </div>
 
@@ -2610,6 +3062,47 @@ function renderLobbyOverlay(): void {
     });
   });
 
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-weapon-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      codexWeaponFilter = (btn.dataset.codexWeaponFilter as CodexWeaponFilter) ?? 'all';
+      renderLobbyOverlay();
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-enemy-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      codexEnemyFilter = (btn.dataset.codexEnemyFilter as CodexEnemyFilter) ?? 'all';
+      renderLobbyOverlay();
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-blessing-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      codexBlessingFilter = (btn.dataset.codexBlessingFilter as CodexBlessingFilter) ?? 'all';
+      renderLobbyOverlay();
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-codex-music-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      codexMusicFilter = (btn.dataset.codexMusicFilter as CodexMusicFilter) ?? 'all';
+      renderLobbyOverlay();
+    });
+  });
+
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-settings-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      settingsTab = (btn.dataset.settingsTab as SettingsTab) ?? 'graphics';
+      confirmResetPending = false;
+      renderLobbyOverlay();
+    });
+  });
+
   document.getElementById('btn-open-resonance-guide')?.addEventListener('click', () => {
     sound.playUiClick();
     resonanceGuideOpen = true;
@@ -2721,7 +3214,7 @@ function renderLobbyOverlay(): void {
     sound.playUiClick();
     jukeboxPreview = null;
     syncMusicMode();
-    showToast('已恢复当前选中地图的大厅原声');
+    showToast('已恢复默认大厅音乐');
     renderLobbyOverlay();
   });
 
@@ -2790,7 +3283,7 @@ function renderLobbyOverlay(): void {
     sound.playUiClick();
     const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
     applyQualityMode(next);
-    showToast(next === 'eco' ? '已切换至省电流畅 (1× 渲染)' : '已切换至高清画质 (1080P 像素预算)');
+    showToast(next === 'eco' ? '已切换为流畅省电画质' : '已切换为高清画质');
     renderLobbyOverlay();
   });
 
@@ -2802,7 +3295,7 @@ function renderLobbyOverlay(): void {
       progressStore.setTargetFps(next);
       targetFps = next;
       nextFrameAt = performance.now();
-      showToast(`帧率上限已锁定为 ${next} FPS`);
+      showToast(`帧率上限已切换为 ${next} 帧`);
       renderLobbyOverlay();
     });
   });
@@ -2856,7 +3349,7 @@ function renderLobbyOverlay(): void {
     progressStore.setShowPerfOverlay(next);
     showPerfOverlay = next;
     perfPillEl.classList.toggle('hidden', !next || engine.phase !== 'combat');
-    showToast(next ? '已开启实时 FPS 与实体数监控' : '已关闭性能监控角标');
+    showToast(next ? '已开启实时帧率显示' : '已关闭实时帧率显示');
     renderLobbyOverlay();
   });
 
@@ -3071,6 +3564,14 @@ function renderLobbyOverlay(): void {
     });
   });
 
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-ms-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      milestoneCategoryFilter = (btn.dataset.msCat as 'all' | MilestoneCategory) || 'all';
+      renderLobbyOverlay();
+    });
+  });
+
   overlayRoot.querySelectorAll<HTMLElement>('[data-select-hero]').forEach((card) => {
     card.addEventListener('click', () => {
       sound.playUiClick();
@@ -3219,7 +3720,7 @@ function renderShopOverlay(): void {
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
         const evoLine = willOverclock
-          ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">✦ 超限突破：武器基伤 +8% · 攻速 +2.5% · 暴击 +1.5%</div>`
+          ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">✦ 超限突破：武器基伤 +15% · 攻速 +2.5% · 暴击 +1.5%</div>`
           : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
@@ -3483,7 +3984,7 @@ function renderShopOverlay(): void {
           </div>
           <div class="side-section-title" style="margin-bottom:2px;">SYNERGY // 武器羁绊</div>
           <div class="side-syn-list">${sideSynHtml}</div>
-          <div class="side-section-title" style="margin-top:6px;margin-bottom:2px;">TELEMETRY // 战力属性</div>
+          <div class="side-section-title" style="margin-top:6px;margin-bottom:2px;">战力属性</div>
           <div class="stats-grid">
             <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
             <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
@@ -3598,30 +4099,32 @@ function renderShopOverlay(): void {
         </div>
 
         <div class="armory-side">
-          <div>
-            <div class="side-section-title">SYNERGY // 武器羁绊</div>
-            <div class="side-syn-list">${sideSynHtml}</div>
-          </div>
-
-          <div>
-            <div class="side-section-title">TELEMETRY // 战力属性</div>
-            <div class="stats-grid">
-              <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
-              <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
-              <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
-              <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
-              <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor} (${Math.round(engine.getEffectiveArmorReductionPct() * 100)}%)</strong></div>
-              <div class="stat-cell"><span>闪避</span><strong>${Math.round(engine.getEffectiveDodgeChance() * 100)}%</strong></div>
+          <div class="armory-side-scroll">
+            <div>
+              <div class="side-section-title">武器羁绊</div>
+              <div class="side-syn-list">${sideSynHtml}</div>
             </div>
-          </div>
 
-          <div class="next-wave-preview type-${nextWavePreview.waveType}" style="--nw-accent:${nextWavePreview.accentColor}">
-            <div class="nw-head">
-              <span class="nw-badge">${nextWaveIcon} ${nextWavePreview.badgeText}</span>
-              <span class="nw-code">${nextWaveCode}</span>
+            <div>
+              <div class="side-section-title">战力属性</div>
+              <div class="stats-grid">
+                <div class="stat-cell"><span>生命</span><strong>${engine.stats.maxHp}</strong></div>
+                <div class="stat-cell"><span>总伤</span><strong>×${engine.getEffectiveTotalDamageMult().toFixed(2)}</strong></div>
+                <div class="stat-cell"><span>攻速</span><strong>×${engine.stats.attackSpeedMult.toFixed(2)}</strong></div>
+                <div class="stat-cell"><span>暴击</span><strong>+${Math.round(engine.getEffectiveCritBonus() * 100)}%</strong></div>
+                <div class="stat-cell"><span>护甲</span><strong>${engine.stats.armor} (${Math.round(engine.getEffectiveArmorReductionPct() * 100)}%)</strong></div>
+                <div class="stat-cell"><span>闪避</span><strong>${Math.round(engine.getEffectiveDodgeChance() * 100)}%</strong></div>
+              </div>
             </div>
-            <div class="nw-title">${nextWaveSpec.title}</div>
-            <div class="nw-desc">${nextWavePreview.detailText}</div>
+
+            <div class="next-wave-preview type-${nextWavePreview.waveType}" style="--nw-accent:${nextWavePreview.accentColor}">
+              <div class="nw-head">
+                <span class="nw-badge">${nextWaveIcon} ${nextWavePreview.badgeText}</span>
+                <span class="nw-code">${nextWaveCode}</span>
+              </div>
+              <div class="nw-title">${nextWaveSpec.title}</div>
+              <div class="nw-desc">${nextWavePreview.detailText}</div>
+            </div>
           </div>
 
           <button id="btn-next-wave" class="btn btn-primary" data-next-wave="1" style="width:100%;padding:13px 16px;font-size:15px;">
@@ -3725,7 +4228,7 @@ function renderShopOverlay(): void {
       const res = engine.buyShopOffer(offerId);
       if (res === 'overclocked' && offer) {
         const def = WEAPONS[offer.defId];
-        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +8%！`);
+        showToast(`⚡ 超限锻造成功！「${def?.name ?? '武器'}」基础伤害 +15%！`);
       }
       persistCurrentRunCheckpoint();
       renderShopOverlay();
@@ -3878,7 +4381,10 @@ function renderBlessingOverlay(): void {
 
 // ===== 4. 暂停面板（实时 DPS + 局内快捷设置 + 放弃返回大厅二次确认） =====
 function renderPauseOverlay(): void {
-  const restoreScroll = beginOverlayRender(`pause:${pauseView}`, `pause:${pauseView}`);
+  const restoreScroll = beginOverlayRender(
+    `pause:${pauseView}:${pauseSettingsTab}`,
+    `pause:${pauseView}:${pauseSettingsTab}`,
+  );
   const snap = progressStore.getSnapshot();
   const bgmPct = Math.round(sound.getBgmVolume() * 100);
   const sfxPct = Math.round(sound.getSfxVolume() * 100);
@@ -3921,73 +4427,125 @@ function renderPauseOverlay(): void {
           .join('')
       : `<div style="font-size:12px;color:#64748b;text-align:center;padding:12px 0;">尚无伤害记录，继续作战即可查看实时输出占比</div>`;
 
+  const pauseSettingsPaneHtml =
+    pauseSettingsTab === 'graphics'
+      ? `
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">画面品质</div>
+            <div class="setting-sub">低功耗设备可随时切换流畅模式</div>
+          </div>
+          <button id="btn-pause-quality" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
+            ${snap.qualityMode === 'eco' ? '流畅省电' : '高清画质'}
+          </button>
+        </div>
+        <div class="setting-row setting-row-stack">
+          <div class="setting-meta">
+            <div class="setting-name">帧率上限</div>
+            <div class="setting-sub">按屏幕刷新率选择画面流畅度</div>
+          </div>
+          <div class="fps-seg-group" role="group" aria-label="帧率上限">
+            ${([60, 90, 120] as const)
+              .map(
+                (fps) =>
+                  `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-pause-fps="${fps}">${fps}帧</button>`,
+              )
+              .join('')}
+          </div>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">伤害数字显示</div>
+            <div class="setting-sub">关闭后战斗视野更清爽</div>
+          </div>
+          <button id="btn-pause-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+            ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
+          </button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">打击镜头震动</div>
+            <div class="setting-sub">重击与大招时的镜头反馈</div>
+          </div>
+          <button id="btn-pause-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+            ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
+          </button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-meta">
+            <div class="setting-name">显示实时帧率</div>
+            <div class="setting-sub">右上角显示当前画面帧率</div>
+          </div>
+          <button id="btn-pause-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+            ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
+          </button>
+        </div>
+      `
+      : pauseSettingsTab === 'audio'
+        ? `
+          <div class="setting-row setting-row-stack">
+            <div class="setting-meta">
+              <div class="setting-name">背景音乐（<strong id="val-pause-bgm">${bgmPct}%</strong>）</div>
+              <div class="setting-sub">战斗与首领战背景配乐</div>
+            </div>
+            <div class="vol-control">
+              <input id="slider-pause-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
+              <button id="btn-pause-bgm" class="btn ${sound.isBgmEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:4px 9px;font-size:11.5px;" type="button">
+                ${sound.isBgmEnabled() ? '开启' : '关闭'}
+              </button>
+            </div>
+          </div>
+          <div class="setting-row setting-row-stack">
+            <div class="setting-meta">
+              <div class="setting-name">战斗音效（<strong id="val-pause-sfx">${sfxPct}%</strong>）</div>
+              <div class="setting-sub">打击、技能与拾取音效</div>
+            </div>
+            <div class="vol-control">
+              <input id="slider-pause-sfx" class="vol-slider" type="range" min="0" max="100" step="5" value="${sfxPct}" />
+              <button id="btn-pause-sfx" class="btn ${sound.isMuted() ? 'btn-ghost' : 'btn-cyan'}" style="padding:4px 9px;font-size:11.5px;" type="button">
+                ${sound.isMuted() ? '静音' : '开启'}
+              </button>
+            </div>
+          </div>
+        `
+        : `
+          <div class="setting-row">
+            <div class="setting-meta">
+              <div class="setting-name">大招按键位置</div>
+              <div class="setting-sub">切换左手或右手大招热区</div>
+            </div>
+            <button id="btn-pause-skill-hand" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
+              ${progressStore.getSkillHand() === 'left' ? '左手区域（左）' : '右手区域（右）'}
+            </button>
+          </div>
+          <div class="setting-row">
+            <div class="setting-meta">
+              <div class="setting-name">触觉震动反馈</div>
+              <div class="setting-sub">移动端大招、升阶与破盾轻震</div>
+            </div>
+            <button id="btn-pause-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
+              ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
+            </button>
+          </div>
+        `;
+
   const pauseSettingsHtml = `
+    <div class="settings-tabs pause-settings-tabs" role="tablist" aria-label="局内设置分类">
+      ${(
+        [
+          { id: 'graphics', label: '🖥️ 画面' },
+          { id: 'audio', label: '🔊 音频' },
+          { id: 'controls', label: '🎮 操控' },
+        ] as const
+      )
+        .map(
+          (t) =>
+            `<button class="settings-tab-btn ${pauseSettingsTab === t.id ? 'active' : ''}" type="button" role="tab" aria-selected="${pauseSettingsTab === t.id}" data-pause-settings-tab="${t.id}">${t.label}</button>`,
+        )
+        .join('')}
+    </div>
     <div class="pause-settings-list">
-      <div class="setting-row">
-        <span>画面渲染清晰度</span>
-        <button id="btn-pause-quality" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
-          ${snap.qualityMode === 'eco' ? '省电流畅 (1×)' : '高清画质 (1080P)'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>帧率上限（最高 120 帧）</span>
-        <div class="fps-seg-group" role="group" aria-label="帧率上限">
-          ${([60, 90, 120] as const)
-            .map(
-              (fps) =>
-                `<button class="btn ${snap.targetFps === fps ? 'btn-cyan' : 'btn-ghost'} fps-seg-btn" type="button" data-pause-fps="${fps}">${fps}帧</button>`,
-            )
-            .join('')}
-        </div>
-      </div>
-      <div class="setting-row">
-        <span>战斗伤害数字飘字</span>
-        <button id="btn-pause-dmg-num" class="btn ${progressStore.getShowDamageNumbers() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
-          ${progressStore.getShowDamageNumbers() ? '开启' : '已关闭'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>镜头震动与重武器后坐</span>
-        <button id="btn-pause-shake" class="btn ${progressStore.getScreenShakeEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
-          ${progressStore.getScreenShakeEnabled() ? '开启' : '已关闭'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>移动端轻触觉震动</span>
-        <button id="btn-pause-haptics" class="btn ${progressStore.getHapticsEnabled() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
-          ${progressStore.getHapticsEnabled() ? '开启' : '已关闭'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>大招按键热区（竖屏拇指自适应）</span>
-        <button id="btn-pause-skill-hand" class="btn btn-cyan" style="padding:5px 11px;font-size:12px;" type="button">
-          ${progressStore.getSkillHand() === 'left' ? '左手热区（左）' : '右手热区（右）'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>实时帧率与实体监控角标</span>
-        <button id="btn-pause-perf" class="btn ${progressStore.getShowPerfOverlay() ? 'btn-cyan' : 'btn-ghost'}" style="padding:5px 11px;font-size:12px;" type="button">
-          ${progressStore.getShowPerfOverlay() ? '开启' : '已关闭'}
-        </button>
-      </div>
-      <div class="setting-row">
-        <span>背景音乐（<strong id="val-pause-bgm">${bgmPct}%</strong>）</span>
-        <div class="vol-control">
-          <input id="slider-pause-bgm" class="vol-slider" type="range" min="0" max="100" step="5" value="${bgmPct}" />
-          <button id="btn-pause-bgm" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px;" type="button">
-            ${sound.isBgmEnabled() ? '开启' : '关闭'}
-          </button>
-        </div>
-      </div>
-      <div class="setting-row">
-        <span>游戏音效（<strong id="val-pause-sfx">${sfxPct}%</strong>）</span>
-        <div class="vol-control">
-          <input id="slider-pause-sfx" class="vol-slider" type="range" min="0" max="100" step="5" value="${sfxPct}" />
-          <button id="btn-pause-sfx" class="btn btn-ghost" style="padding:4px 9px;font-size:11.5px;" type="button">
-            ${sound.isMuted() ? '静音' : '开启'}
-          </button>
-        </div>
-      </div>
+      ${pauseSettingsPaneHtml}
     </div>
   `;
 
@@ -4111,6 +4669,10 @@ function renderPauseOverlay(): void {
           incremental: recordedRunCounted,
           stardustAlreadyAwarded: recordedStardust,
           totalRunKillsForStardust: engine.totalKills,
+          revivedThisRun: engine.revivedThisRun,
+          maxSynergyLevel: Math.max(0, ...SYNERGY_LIST.map((s) => engine.getSynergyLevel(s.tag))),
+          t4WeaponCount: engine.weapons.filter((w) => w.tier >= 4).length,
+          maxOverclockLevel: engine.weapons.reduce((m, w) => Math.max(m, w.overclockLevel), 0),
         },
       );
       settledDust = res.stardustEarned;
@@ -4135,11 +4697,19 @@ function renderPauseOverlay(): void {
   });
 
   // 局内暂停设置即时生效
+  overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pause-settings-tab]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sound.playUiClick();
+      pauseSettingsTab = (btn.dataset.pauseSettingsTab as PauseSettingsTab) ?? 'graphics';
+      renderPauseOverlay();
+    });
+  });
+
   document.getElementById('btn-pause-quality')?.addEventListener('click', () => {
     sound.playUiClick();
     const next: QualityMode = progressStore.getQualityMode() === 'eco' ? 'high' : 'eco';
     applyQualityMode(next);
-    showToast(next === 'eco' ? '已切换至省电流畅 (1× 渲染)' : '已切换至高清画质 (1080P 像素预算)');
+    showToast(next === 'eco' ? '已切换为流畅省电画质' : '已切换为高清画质');
     renderPauseOverlay();
   });
 
@@ -4151,7 +4721,7 @@ function renderPauseOverlay(): void {
       progressStore.setTargetFps(next);
       targetFps = next;
       nextFrameAt = performance.now();
-      showToast(`帧率上限已锁定为 ${next} FPS`);
+      showToast(`帧率上限已切换为 ${next} 帧`);
       renderPauseOverlay();
     });
   });
@@ -4306,6 +4876,10 @@ function renderOverlay(): void {
         incremental: recordedRunCounted,
         stardustAlreadyAwarded: recordedStardust,
         totalRunKillsForStardust: engine.totalKills,
+        revivedThisRun: engine.revivedThisRun,
+        maxSynergyLevel: Math.max(0, ...SYNERGY_LIST.map((s) => engine.getSynergyLevel(s.tag))),
+        t4WeaponCount: engine.weapons.filter((w) => w.tier >= 4).length,
+        maxOverclockLevel: engine.weapons.reduce((m, w) => Math.max(m, w.overclockLevel), 0),
       },
     );
     recordedRunCounted = true;
@@ -4426,7 +5000,7 @@ function renderOverlay(): void {
           <div class="result-detail-head">
             <div>
               <div class="brand-title" style="font-size:20px;">本局完整战报</div>
-              <div class="brand-code">FINAL TELEMETRY // ${engine.getActiveHero().name} · 第 ${engine.waveIndex + 1} 波</div>
+              <div class="brand-code">战局战报 · ${engine.getActiveHero().name} · 第 ${engine.waveIndex + 1} 波</div>
             </div>
             <button id="btn-close-result-details-top" class="btn btn-ghost" type="button" style="padding:5px 11px;font-size:12px;">✕ 关闭</button>
           </div>
@@ -4530,7 +5104,7 @@ function renderOverlay(): void {
         }
         ${
           unlockedLabels.length > 0
-            ? `<div class="unlock-banner result-compact-banner">免费解锁：${unlockedLabels.join('、')}</div>`
+            ? `<div class="unlock-banner result-compact-banner">新解锁：${unlockedLabels.join('、')}</div>`
             : ''
         }
       </div>
@@ -4734,7 +5308,7 @@ requestAnimationFrame(loop);
     if (fillEl) fillEl.style.width = '100%';
   });
   window.setTimeout(() => {
-    if (statusEl) statusEl.textContent = '星穹矩阵已就绪 · 全骨骼 120FPS 引擎待命';
+    if (statusEl) statusEl.textContent = '准备就绪 · 点击任意位置进入';
     ctaEl?.classList.add('ready');
   }, 420);
 

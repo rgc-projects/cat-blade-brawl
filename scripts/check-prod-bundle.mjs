@@ -4,9 +4,13 @@ import { join } from 'node:path';
 const DIST_DIR = join(process.cwd(), 'dist');
 const FORBIDDEN_PATTERNS = [
   'DevVfxLab',
+  'DevBalanceLab',
+  'BalanceSimulator',
   'dev-vfx-lab',
   'dev-lab-fab',
+  'dev-bal-telemetry-dock',
   '实机特效图书馆',
+  '无尽多波压测报告',
   '视觉版本混搭器',
   'registerDevPixelfxPack',
   'sword_slash',

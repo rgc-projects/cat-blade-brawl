@@ -182,20 +182,47 @@ export function getDailyQuestsForDate(dateKey: string): DailyQuestDef[] {
   return DAILY_QUEST_GROUPS.map((group, idx) => group[(hash >> idx) % group.length]);
 }
 
-// ===== 永久成就里程碑（长线目标灯塔） =====
+// ===== 永久成就里程碑（V1.30 四大分类 × 四阶品级 · 24 项高含金量长线目标） =====
+
+export type MilestoneCategory = 'combat' | 'challenge' | 'endless' | 'collection';
+export type MilestoneTier = 'bronze' | 'silver' | 'gold' | 'legend';
+
+export const MILESTONE_CATEGORY_META: Record<MilestoneCategory, { label: string; icon: string }> = {
+  combat: { label: '征战杀敌', icon: '⚔️' },
+  challenge: { label: '技巧攻坚', icon: '👑' },
+  endless: { label: '无尽深渊', icon: '∞' },
+  collection: { label: '图鉴收集', icon: '📚' },
+};
+
+export const MILESTONE_TIER_META: Record<MilestoneTier, { label: string; color: string }> = {
+  bronze: { label: '青铜', color: '#f59e0b' },
+  silver: { label: '白银', color: '#94a3b8' },
+  gold: { label: '黄金', color: '#fde047' },
+  legend: { label: '传说', color: '#c084fc' },
+};
 
 export type MilestoneMetric =
   | 'total_kills'
+  | 'best_combo_ever'
   | 'clear_bamboo'
   | 'clear_shrine'
   | 'clear_void'
+  | 'total_clears'
+  | 'no_revive_high_clear'
+  | 'achieved_six_synergy'
+  | 'achieved_six_t4'
   | 'endless_wave'
+  | 'best_overclock_ever'
   | 'codex_weapons'
+  | 'codex_enemies'
+  | 'codex_blessings'
   | 'unlocked_heroes'
   | 'heirloom_weapons';
 
 export interface MilestoneDef {
   id: string;
+  category: MilestoneCategory;
+  tier: MilestoneTier;
   title: string;
   desc: string;
   metric: MilestoneMetric;
@@ -204,14 +231,35 @@ export interface MilestoneDef {
 }
 
 export const MILESTONES: MilestoneDef[] = [
-  { id: 'ms_kills_300', title: '初露锋芒', desc: '累计击败 300 只妖灵', metric: 'total_kills', target: 300, rewardStardust: 110 },
-  { id: 'ms_kills_1500', title: '千妖斩', desc: '累计击败 1,500 只妖灵', metric: 'total_kills', target: 1500, rewardStardust: 280 },
-  { id: 'ms_kills_5000', title: '万兽屠戮者', desc: '累计击败 5,000 只妖灵', metric: 'total_kills', target: 5000, rewardStardust: 650 },
-  { id: 'ms_clear_bamboo', title: '夜竹破局', desc: '通关第 1 章「夜竹幽林」', metric: 'clear_bamboo', target: 1, rewardStardust: 180 },
-  { id: 'ms_clear_shrine', title: '神殿降魔', desc: '通关第 2 章「霓虹神殿」', metric: 'clear_shrine', target: 1, rewardStardust: 340 },
-  { id: 'ms_clear_void', title: '虚空弑神', desc: '通关第 3 章「赛博虚空」', metric: 'clear_void', target: 1, rewardStardust: 580 },
-  { id: 'ms_endless_15', title: '无尽先驱', desc: '无尽突围抵达第 15 波', metric: 'endless_wave', target: 15, rewardStardust: 420 },
-  { id: 'ms_codex_weapons', title: '军械收藏家', desc: '武器图鉴收录全部 12 把武器', metric: 'codex_weapons', target: 12, rewardStardust: 300 },
-  { id: 'ms_all_heroes', title: '猫侠集结', desc: '解锁全部 6 位出战英雄', metric: 'unlocked_heroes', target: 6, rewardStardust: 450 },
-  { id: 'ms_heirloom_1', title: '传家宝宗师', desc: '任意武器熟练度达到 Lv.5 传家宝', metric: 'heirloom_weapons', target: 1, rewardStardust: 320 },
+  // ---- ⚔️ 征战杀敌（6 项：从入门到万妖破灭 + 极限连斩） ----
+  { id: 'ms_kills_300', category: 'combat', tier: 'bronze', title: '初露锋芒', desc: '累计击败 300 只妖灵', metric: 'total_kills', target: 300, rewardStardust: 110 },
+  { id: 'ms_kills_1500', category: 'combat', tier: 'silver', title: '千妖斩', desc: '累计击败 1,500 只妖灵', metric: 'total_kills', target: 1500, rewardStardust: 280 },
+  { id: 'ms_kills_5000', category: 'combat', tier: 'gold', title: '万兽屠戮者', desc: '累计击败 5,000 只妖灵', metric: 'total_kills', target: 5000, rewardStardust: 650 },
+  { id: 'ms_kills_20000', category: 'combat', tier: 'legend', title: '万妖破灭', desc: '累计击败 20,000 只妖灵', metric: 'total_kills', target: 20000, rewardStardust: 1200 },
+  { id: 'ms_combo_100', category: 'combat', tier: 'silver', title: '连斩风暴', desc: '单局最高连击数达到 100', metric: 'best_combo_ever', target: 100, rewardStardust: 240 },
+  { id: 'ms_combo_250', category: 'combat', tier: 'gold', title: '无双剑圣', desc: '单局最高连击数达到 250', metric: 'best_combo_ever', target: 250, rewardStardust: 520 },
+
+  // ---- 👑 技巧攻坚（7 项：三章通关 + 无复活硬核挑战 + 构筑流派巅峰） ----
+  { id: 'ms_clear_bamboo', category: 'challenge', tier: 'bronze', title: '夜竹破局', desc: '通关第 1 章「夜竹幽林」', metric: 'clear_bamboo', target: 1, rewardStardust: 180 },
+  { id: 'ms_clear_shrine', category: 'challenge', tier: 'silver', title: '神殿降魔', desc: '通关第 2 章「霓虹神殿」', metric: 'clear_shrine', target: 1, rewardStardust: 340 },
+  { id: 'ms_clear_void', category: 'challenge', tier: 'gold', title: '虚空弑神', desc: '通关第 3 章「赛博虚空」', metric: 'clear_void', target: 1, rewardStardust: 580 },
+  { id: 'ms_total_clears_5', category: 'challenge', tier: 'gold', title: '百战老兵', desc: '累计通关任意主线章节 5 次', metric: 'total_clears', target: 5, rewardStardust: 480 },
+  { id: 'ms_no_revive_high', category: 'challenge', tier: 'legend', title: '一命通神', desc: '不使用复活通关第 2 章或第 3 章', metric: 'no_revive_high_clear', target: 1, rewardStardust: 680 },
+  { id: 'ms_six_synergy', category: 'challenge', tier: 'gold', title: '极致羁绊', desc: '单局结算时激活任意 6 级武器羁绊', metric: 'achieved_six_synergy', target: 1, rewardStardust: 460 },
+  { id: 'ms_six_t4', category: 'challenge', tier: 'legend', title: '六神兵主', desc: '单局结算时同时装备 6 把神阶 T4 武器', metric: 'achieved_six_t4', target: 1, rewardStardust: 760 },
+
+  // ---- ∞ 无尽深渊（5 项：15 → 30 → 50 → 80 层阶梯 + 超限锻造） ----
+  { id: 'ms_endless_15', category: 'endless', tier: 'silver', title: '无尽先驱', desc: '无尽突围抵达第 15 层', metric: 'endless_wave', target: 15, rewardStardust: 420 },
+  { id: 'ms_endless_30', category: 'endless', tier: 'gold', title: '超限破壁', desc: '无尽突围抵达第 30 层', metric: 'endless_wave', target: 30, rewardStardust: 720 },
+  { id: 'ms_endless_50', category: 'endless', tier: 'legend', title: '深渊行者', desc: '无尽突围抵达第 50 层', metric: 'endless_wave', target: 50, rewardStardust: 1100 },
+  { id: 'ms_endless_80', category: 'endless', tier: 'legend', title: '星穹主宰', desc: '无尽突围抵达第 80 层', metric: 'endless_wave', target: 80, rewardStardust: 1600 },
+  { id: 'ms_overclock_5', category: 'endless', tier: 'gold', title: '核心超限', desc: '无尽模式将任意武器超限锻造至 +5', metric: 'best_overclock_ever', target: 5, rewardStardust: 580 },
+
+  // ---- 📚 图鉴收集（6 项：武器 / 妖灵 / 祝福 / 英雄 / 传家宝宗师） ----
+  { id: 'ms_codex_weapons', category: 'collection', tier: 'silver', title: '军械收藏家', desc: '武器图鉴收录全部 12 把武器', metric: 'codex_weapons', target: 12, rewardStardust: 300 },
+  { id: 'ms_codex_enemies', category: 'collection', tier: 'gold', title: '万妖图录', desc: '妖灵图鉴收录 15 种妖灵与首领', metric: 'codex_enemies', target: 15, rewardStardust: 480 },
+  { id: 'ms_codex_blessings', category: 'collection', tier: 'silver', title: '祝福大师', desc: '祝福图鉴收录全部 9 种常规祝福', metric: 'codex_blessings', target: 9, rewardStardust: 320 },
+  { id: 'ms_all_heroes', category: 'collection', tier: 'gold', title: '猫侠集结', desc: '解锁全部 6 位出战英雄', metric: 'unlocked_heroes', target: 6, rewardStardust: 450 },
+  { id: 'ms_heirloom_1', category: 'collection', tier: 'gold', title: '传家宝宗师', desc: '任意 1 把武器熟练度达到 Lv.5 传家宝', metric: 'heirloom_weapons', target: 1, rewardStardust: 320 },
+  { id: 'ms_heirloom_4', category: 'collection', tier: 'legend', title: '神兵殿堂', desc: '累计 4 把武器熟练度达到 Lv.5 传家宝', metric: 'heirloom_weapons', target: 4, rewardStardust: 950 },
 ];

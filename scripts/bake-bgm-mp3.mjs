@@ -86,7 +86,7 @@ const server = http.createServer((req, res) => {
         totalBytes += size;
         count++;
         console.log(
-          `[bake-bgm] (${String(count).padStart(2, '0')}/20) ${fileName.padEnd(24)} loop=${Number(loopDur).toFixed(3)}s -> ${(size / 1024).toFixed(1)} KB`,
+          `[bake-bgm] (${String(count).padStart(2, '0')}) ${fileName.padEnd(28)} loop=${Number(loopDur).toFixed(3)}s -> ${(size / 1024).toFixed(1)} KB`,
         );
 
         res.writeHead(200);

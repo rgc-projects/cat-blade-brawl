@@ -1,0 +1,24 @@
+{
+  "name": "cat-blade-brawl",
+  "version": "1.0.0",
+  "private": true,
+  "description": "《猫刃突围》—— 纯代码程序化骨骼动画 × 土豆兄弟式 6 武器肉鸽动作割草小游戏（面向 TapTap）",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "pack:h5": "npm run build && node scripts/pack-h5.mjs",
+    "preview": "vite preview",
+    "cf:dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy",
+    "deploy:dry": "npm run build && wrangler deploy --dry-run",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vite": "^6.0.3",
+    "vitest": "^2.1.8",
+    "wrangler": "^4.86.0"
+  }
+}
