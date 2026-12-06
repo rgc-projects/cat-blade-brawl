@@ -826,6 +826,73 @@ interface CachedBgmEntry {
 
 export const BGM_MP3_PAD_SEC = 0.25;
 const MAX_BAKED_BGM_CACHE = 8;
+/**
+ * 基于项目真实 22 首静态 MP3 的 `ffmpeg ebur128` 实测响度表（单位：Integrated LUFS）
+ * 实测发现：22 首原声跨度高达 6.0 LU（shrine/crimson_storm 战斗曲 -20.2 LUFS，void Boss P2 高达 -14.2 LUFS）；
+ * 且所有战斗曲高频（>2.5kHz）实测能量仅 -34.8 ~ -39.4 dB，比低中频（-17.8 ~ -26.4 dB）低 15 dB 以上。
+ * 因此：
+ * 1) 逐曲归一化至统一目标响度（战斗/Boss -19.5 LUFS、大厅 -20.0 LUFS @ 100% 滑块，默认 75% 约 -22.5 LUFS），彻底消除切曲忽大忽小且绝不压闷正常战斗曲；
+ * 2) SFX 总线标定 1.15（感知指数 1.2），并利用 >2.5kHz 的 15 dB 天然频谱空窗放置瞬态打击层，实现高保真透切打击感。
+ */
+const TARGET_BGM_COMBAT_LUFS = -19.5;
+const TARGET_BGM_MENU_LUFS = -20.0;
+const SFX_BUS_HEADROOM = 1.15;
+
+const MEASURED_BGM_LUFS: Record<string, number> = {
+  'bamboo:menu:1': -19.2,
+  'bamboo:combat:1': -19.2,
+  'bamboo:boss:1': -18.3,
+  'bamboo:boss:2': -17.8,
+  'bamboo:boss:3': -17.3,
+  'shrine:menu:1': -19.5,
+  'shrine:combat:1': -20.2,
+  'shrine:boss:1': -17.4,
+  'shrine:boss:2': -17.4,
+  'shrine:boss:3': -17.0,
+  'void:menu:1': -19.2,
+  'void:combat:1': -18.5,
+  'void:boss:1': -14.7,
+  'void:boss:2': -14.2,
+  'void:boss:3': -14.3,
+  'endless:menu:1': -19.2,
+  'endless:combat:1': -19.1,
+  'endless:boss:1': -16.4,
+  'endless:boss:2': -16.3,
+  'endless:boss:3': -15.7,
+  'neon_rush:combat:1': -19.1,
+  'crimson_storm:combat:1': -20.2,
+};
+
+export function getMeasuredTrackBgmGain(theme: BgmTheme, mode: BgmMode, bossPhase: 1 | 2 | 3 = 1): number {
+  if (mode === 'silent') return 0;
+  const phase: 1 | 2 | 3 = mode === 'boss' ? bossPhase : 1;
+  const key = `${theme}:${mode}:${phase}`;
+  const measured = MEASURED_BGM_LUFS[key] ?? (mode === 'boss' ? -17.0 : -19.2);
+  const target = mode === 'menu' ? TARGET_BGM_MENU_LUFS : TARGET_BGM_COMBAT_LUFS;
+  const linear = Math.pow(10, (target - measured) / 20);
+  return Math.max(0.45, Math.min(1.15, linear));
+}
+
+export type SfxPriority = 'low' | 'normal' | 'high' | 'critical';
+
+export interface AudioDebugState {
+  ctxState: string;
+  unlocked: boolean;
+  muted: boolean;
+  bgmEnabled: boolean;
+  sfxEnabled: boolean;
+  bgmVolume: number;
+  sfxVolume: number;
+  bgmMode: BgmMode;
+  bgmTheme: BgmTheme;
+  pausedMuffle: boolean;
+  targetBgmBusGain: number;
+  targetSfxBusGain: number;
+  bgmGainValue: number;
+  sfxGainValue: number;
+  masterGainValue: number;
+  bgmPlaybackEngine: 'idle' | 'static-mp3' | 'offline-baked' | 'realtime';
+}
 
 export interface StaticBgmTrackMeta {
   key: string;
@@ -877,8 +944,12 @@ export function listAllBgmTrackSpecs(): StaticBgmTrackMeta[] {
  */
 export class SoundEngine {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private sfxInputNode: AudioNode | null = null;
   private sfxGain: GainNode | null = null;
   private bgmGain: GainNode | null = null;
+  private bgmPauseFilter: BiquadFilterNode | null = null;
+  private bgmPauseGain: GainNode | null = null;
   private bgmDuckGain: GainNode | null = null;
   private realtimeGraph: BgmSynthGraph | null = null;
   private noiseBuffer: AudioBuffer | null = null;
@@ -906,10 +977,14 @@ export class SoundEngine {
 
   private muted = false;
   private bgmEnabled = true;
+  private sfxEnabled = true;
   private adMuted = false;
   private bgMuted = false;
+  private pausedMuffle = false;
   private sfxVolume = 0.85;
   private bgmVolume = 0.75;
+  private targetBgmBusGain = 0;
+  private targetSfxBusGain = 0;
   private lastAt = new Map<string, number>();
 
   private bgmMode: BgmMode = 'silent';
@@ -922,6 +997,8 @@ export class SoundEngine {
 
   private goldComboStep = 0;
   private lastGoldAt = 0;
+  private bossBurstIndex = 0;
+  private lastBossBurstAt = 0;
 
   private static detectMobileAudio(): boolean {
     if (typeof globalThis === 'undefined') return false;
@@ -950,11 +1027,40 @@ export class SoundEngine {
   }
 
   public isBgmEnabled(): boolean {
-    return this.bgmEnabled;
+    return this.bgmEnabled && !this.muted;
+  }
+
+  public isSfxEnabled(): boolean {
+    return this.sfxEnabled && !this.muted;
+  }
+
+  public isPausedMuffled(): boolean {
+    return this.pausedMuffle;
   }
 
   public isRunning(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  public getAudioDebugState(): AudioDebugState {
+    return {
+      ctxState: this.ctx?.state ?? 'uninitialized',
+      unlocked: this.unlocked,
+      muted: this.muted,
+      bgmEnabled: this.bgmEnabled,
+      sfxEnabled: this.sfxEnabled,
+      bgmVolume: this.bgmVolume,
+      sfxVolume: this.sfxVolume,
+      bgmMode: this.bgmMode,
+      bgmTheme: this.bgmTheme,
+      pausedMuffle: this.pausedMuffle,
+      targetBgmBusGain: this.targetBgmBusGain,
+      targetSfxBusGain: this.targetSfxBusGain,
+      bgmGainValue: this.bgmGain?.gain.value ?? 0,
+      sfxGainValue: this.sfxGain?.gain.value ?? 0,
+      masterGainValue: this.masterGain?.gain.value ?? 0,
+      bgmPlaybackEngine: this.bgmPlaybackEngine,
+    };
   }
 
   public getMusicMode(): BgmMode {
@@ -982,25 +1088,83 @@ export class SoundEngine {
   }
 
   public setVolumes(bgmVol: number, sfxVol: number): void {
-    this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
-    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    if (Number.isFinite(bgmVol)) {
+      this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+    }
+    if (Number.isFinite(sfxVol)) {
+      this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    }
+    if (this.ctx && !this.bgMuted && !this.adMuted && !this.muted && this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
     this.applyBusGains();
     this.syncBgmLoop();
   }
 
+  /** 设置界面滑块专用：调大/调节 BGM 音量时自动唤醒音频并即时反馈，绝不导致回战斗静音 */
+  public setBgmVolume(bgmVol: number, autoEnable = true): void {
+    if (!Number.isFinite(bgmVol)) return;
+    this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+    if (autoEnable && this.bgmVolume > 0.001) {
+      this.bgmEnabled = true;
+      if (this.muted) this.muted = false;
+      this.unlockAudio();
+    }
+    this.applyBusGains();
+    this.syncBgmLoop();
+  }
+
+  /** 设置界面滑块专用：调大/调节战斗音效音量时独立生效（绝不影响 BGM 总线） */
+  public setSfxVolume(sfxVol: number, autoEnable = true): void {
+    if (!Number.isFinite(sfxVol)) return;
+    this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    if (autoEnable && this.sfxVolume > 0.001) {
+      this.sfxEnabled = true;
+      if (this.muted) this.muted = false;
+      this.unlockAudio();
+    }
+    this.applyBusGains();
+    this.syncBgmLoop();
+  }
+
+  public setPausedMuffle(muffled: boolean): void {
+    if (this.pausedMuffle === muffled) return;
+    this.pausedMuffle = muffled;
+    this.applyBusGains();
+  }
+
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    if (!this.muted) this.unlockAudio();
     this.applyBusGains();
     this.syncBgmLoop();
     return this.muted;
   }
 
   public toggleBgm(): boolean {
-    this.bgmEnabled = !this.bgmEnabled;
+    if (this.muted) {
+      this.muted = false;
+      this.bgmEnabled = true;
+    } else {
+      this.bgmEnabled = !this.bgmEnabled;
+    }
     if (this.bgmEnabled) this.unlockAudio();
     this.applyBusGains();
     this.syncBgmLoop();
     return this.bgmEnabled;
+  }
+
+  public toggleSfx(): boolean {
+    if (this.muted) {
+      this.muted = false;
+      this.sfxEnabled = true;
+    } else {
+      this.sfxEnabled = !this.sfxEnabled;
+    }
+    if (this.sfxEnabled) this.unlockAudio();
+    this.applyBusGains();
+    this.syncBgmLoop();
+    return this.sfxEnabled;
   }
 
   public setAdMuted(flag: boolean): void {
@@ -1035,13 +1199,20 @@ export class SoundEngine {
   /**
    * 原子化设置当前 BGM 主题 / 模式 / Boss 阶段（避免分步调用产生中间态误切与瞬时爆音）
    * - 同主题 Boss 战中仅 bossPhase 演进时，自动启用拍点对齐 + 同小节同拍位置无缝衔接
+   * - 每次状态切换均强制同步全局总线增益（彻底根治切回战斗 bgmGain 停留在 0 的静音缺陷！）
    */
   public setMusicState(theme: BgmTheme, mode: BgmMode, bossPhase = 1): void {
     const clamped: 1 | 2 | 3 = mode === 'boss' ? (bossPhase >= 3 ? 3 : bossPhase === 2 ? 2 : 1) : 1;
     const sameTheme = this.bgmTheme === theme;
     const sameMode = this.bgmMode === mode;
     const samePhase = this.bossPhase === clamped;
-    if (sameTheme && sameMode && samePhase) return;
+    if (sameTheme && sameMode && samePhase) {
+      this.applyBusGains();
+      if (this.isBgmAudible() && !this.activeBgmSource && this.bgmTimer === null) {
+        this.syncBgmLoop(false);
+      }
+      return;
+    }
 
     const isSameBossPhaseAdvance = sameTheme && sameMode && mode === 'boss' && !samePhase;
     this.bgmTheme = theme;
@@ -1052,6 +1223,7 @@ export class SoundEngine {
       if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
     }
     this.syncDelayTime();
+    this.applyBusGains();
     this.syncBgmLoop(isSameBossPhaseAdvance);
   }
 
@@ -1061,16 +1233,21 @@ export class SoundEngine {
     this.bgmStep = 0;
     this.syncDelayTime();
     if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
+    this.applyBusGains();
     this.syncBgmLoop(false);
   }
 
   public setMusicMode(mode: BgmMode): void {
-    if (this.bgmMode === mode) return;
+    if (this.bgmMode === mode) {
+      this.applyBusGains();
+      return;
+    }
     this.bgmMode = mode;
     this.bgmStep = 0;
     if (mode !== 'boss') this.bossPhase = 1;
     this.syncDelayTime();
     if (this.ctx) this.nextNoteTime = this.ctx.currentTime + 0.05;
+    this.applyBusGains();
     this.syncBgmLoop(false);
   }
 
@@ -1079,6 +1256,7 @@ export class SoundEngine {
     if (this.bossPhase === clamped) return;
     this.bossPhase = clamped;
     this.syncDelayTime();
+    this.applyBusGains();
     this.syncBgmLoop(this.bgmMode === 'boss');
   }
 
@@ -1086,6 +1264,7 @@ export class SoundEngine {
   public previewTrack(theme: BgmTheme, mode: Exclude<BgmMode, 'silent'>, bossPhase: 1 | 2 | 3 = 1): void {
     if (!this.bgmEnabled) this.bgmEnabled = true;
     if (this.muted) this.muted = false;
+    this.pausedMuffle = false;
     this.bgmTheme = theme;
     this.bgmMode = mode;
     this.bossPhase = mode === 'boss' ? bossPhase : 1;
@@ -1132,24 +1311,47 @@ export class SoundEngine {
   }
 
   private applyBusGains(): void {
+    const masterActive = !this.muted && !this.adMuted && !this.bgMuted;
+    const sfxCurve = this.sfxVolume <= 0.001 ? 0 : Math.pow(this.sfxVolume, 1.2);
+    const sfxOut = masterActive && this.sfxEnabled ? sfxCurve * SFX_BUS_HEADROOM : 0;
+    const trackNormGain = getMeasuredTrackBgmGain(this.bgmTheme, this.bgmMode, this.bossPhase);
+    const bgmCurve = this.bgmVolume <= 0.001 ? 0 : Math.pow(this.bgmVolume, 1.2);
+    const bgmOut =
+      masterActive && this.bgmEnabled && this.bgmMode !== 'silent' ? bgmCurve * trackNormGain : 0;
+
+    this.targetSfxBusGain = sfxOut;
+    this.targetBgmBusGain = bgmOut;
+
     if (!this.ctx || !this.sfxGain || !this.bgmGain) return;
     const now = this.ctx.currentTime;
-    const sfxOut = this.muted || this.adMuted || this.bgMuted ? 0 : this.sfxVolume;
-    const bgmOut =
-      this.muted || this.adMuted || this.bgMuted || !this.bgmEnabled || this.bgmMode === 'silent'
-        ? 0
-        : this.bgmVolume;
-    this.sfxGain.gain.setTargetAtTime(sfxOut, now, 0.015);
-    this.bgmGain.gain.setTargetAtTime(bgmOut, now, 0.05);
+    if (this.masterGain) {
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(masterActive ? 1.0 : 0, now, 0.012);
+    }
+    this.sfxGain.gain.cancelScheduledValues(now);
+    this.sfxGain.gain.setTargetAtTime(sfxOut, now, 0.014);
+    this.bgmGain.gain.cancelScheduledValues(now);
+    this.bgmGain.gain.setTargetAtTime(bgmOut, now, 0.032);
+
+    if (this.bgmPauseGain) {
+      const pauseGain = this.pausedMuffle ? 0.48 : 1.0;
+      this.bgmPauseGain.gain.cancelScheduledValues(now);
+      this.bgmPauseGain.gain.setTargetAtTime(pauseGain, now, 0.045);
+    }
+    if (this.bgmPauseFilter) {
+      const cutoff = this.pausedMuffle ? 1150 : 20000;
+      this.bgmPauseFilter.frequency.cancelScheduledValues(now);
+      this.bgmPauseFilter.frequency.setTargetAtTime(cutoff, now, 0.05);
+    }
   }
 
-  private duckBgm(depth = 0.78, holdSec = 0.35): void {
+  private duckBgm(depth = 0.72, holdSec = 0.35, releaseTau = 0.18): void {
     if (!this.ctx || !this.bgmDuckGain) return;
     const now = this.ctx.currentTime;
     const g = this.bgmDuckGain.gain;
     g.cancelScheduledValues(now);
-    g.setTargetAtTime(Math.max(0.55, depth), now, 0.045);
-    g.setTargetAtTime(1.0, now + holdSec, 0.16);
+    g.setTargetAtTime(Math.max(0.18, Math.min(1.0, depth)), now, 0.035);
+    g.setTargetAtTime(1.0, now + holdSec, releaseTau);
   }
 
   private isBgmAudible(): boolean {
@@ -1159,9 +1361,13 @@ export class SoundEngine {
       !this.adMuted &&
       !this.bgMuted &&
       this.bgmEnabled &&
-      this.bgmVolume > 0.01 &&
+      this.bgmVolume > 0.005 &&
       this.bgmMode !== 'silent'
     );
+  }
+
+  private isSfxAudible(): boolean {
+    return !this.muted && !this.adMuted && !this.bgMuted && this.sfxEnabled && this.sfxVolume > 0.005;
   }
 
   private getOfflineAudioContextCtor():
@@ -1266,6 +1472,7 @@ export class SoundEngine {
     quantizeBossPhase = false,
   ): void {
     if (!this.bgmGain || !this.isBgmAudible()) return;
+    this.applyBusGains();
     if (this.activeBgmKey === key && this.activeBgmSource) return;
 
     this.stopRealtimeFallback();
@@ -1784,6 +1991,7 @@ export class SoundEngine {
 
   private startRealtimeFallback(ctx: AudioContext): void {
     this.stopBakedLoop(0.06);
+    this.applyBusGains();
     if (this.bgmTimer !== null) return;
     this.ensureRealtimeGraph(ctx);
     this.syncDelayTime();
@@ -3487,31 +3695,62 @@ export class SoundEngine {
     this.noiseBuffer = this.createNoiseBuffer(ctx);
     this.getSaturationCurve();
 
-    // 透明保护限幅器（阈值 -2dB，仅在 BGM + 大招 SFX 同时叠加超峰时兜底，绝不对已做完母带的静态 MP3 二次压扁！）
-    const masterTrim = ctx.createGain();
-    masterTrim.gain.setValueAtTime(1.0, ctx.currentTime);
+    // 全局主控总线（MasterGain -> 透明保护限幅器 -1.8dB -> destination）
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(1.0, ctx.currentTime);
+    this.masterGain = master;
+
     if (typeof ctx.createDynamicsCompressor === 'function') {
       const limiter = ctx.createDynamicsCompressor();
-      limiter.threshold.setValueAtTime(-2.5, ctx.currentTime);
+      limiter.threshold.setValueAtTime(-1.8, ctx.currentTime);
       limiter.knee.setValueAtTime(6, ctx.currentTime);
-      limiter.ratio.setValueAtTime(12, ctx.currentTime);
+      limiter.ratio.setValueAtTime(14, ctx.currentTime);
       limiter.attack.setValueAtTime(0.002, ctx.currentTime);
-      limiter.release.setValueAtTime(0.1, ctx.currentTime);
-      masterTrim.connect(limiter);
+      limiter.release.setValueAtTime(0.11, ctx.currentTime);
+      master.connect(limiter);
       limiter.connect(ctx.destination);
     } else {
-      masterTrim.connect(ctx.destination);
+      master.connect(ctx.destination);
     }
 
+    // SFX 独立子总线（轻压缩凝聚打击感，防止多武器叠加刺耳爆音）
     this.sfxGain = ctx.createGain();
-    this.sfxGain.connect(masterTrim);
+    this.sfxGain.connect(master);
+    if (typeof ctx.createDynamicsCompressor === 'function') {
+      const sfxGlue = ctx.createDynamicsCompressor();
+      sfxGlue.threshold.setValueAtTime(-9, ctx.currentTime);
+      sfxGlue.knee.setValueAtTime(10, ctx.currentTime);
+      sfxGlue.ratio.setValueAtTime(4, ctx.currentTime);
+      sfxGlue.attack.setValueAtTime(0.002, ctx.currentTime);
+      sfxGlue.release.setValueAtTime(0.08, ctx.currentTime);
+      sfxGlue.connect(this.sfxGain);
+      this.sfxInputNode = sfxGlue;
+    } else {
+      this.sfxInputNode = this.sfxGain;
+    }
 
+    // BGM 独立子总线：bgmGain -> bgmPauseFilter(暂停柔和低通) -> bgmPauseGain -> bgmDuckGain(动态侧链让位) -> masterGain
     this.bgmDuckGain = ctx.createGain();
     this.bgmDuckGain.gain.setValueAtTime(1.0, ctx.currentTime);
-    this.bgmDuckGain.connect(masterTrim);
+    this.bgmDuckGain.connect(master);
+
+    this.bgmPauseGain = ctx.createGain();
+    this.bgmPauseGain.gain.setValueAtTime(1.0, ctx.currentTime);
+    this.bgmPauseGain.connect(this.bgmDuckGain);
 
     this.bgmGain = ctx.createGain();
-    this.bgmGain.connect(this.bgmDuckGain);
+    if (typeof ctx.createBiquadFilter === 'function') {
+      const pauseLp = ctx.createBiquadFilter();
+      pauseLp.type = 'lowpass';
+      pauseLp.frequency.setValueAtTime(20000, ctx.currentTime);
+      pauseLp.Q.setValueAtTime(0.707, ctx.currentTime);
+      this.bgmPauseFilter = pauseLp;
+      this.bgmGain.connect(pauseLp);
+      pauseLp.connect(this.bgmPauseGain);
+    } else {
+      this.bgmPauseFilter = null;
+      this.bgmGain.connect(this.bgmPauseGain);
+    }
 
     // realtimeGraph 惰性创建：离线烘焙模式下 live AudioContext 绝不挂载任何空闲 Convolver/Delay 节点
     this.applyBusGains();
@@ -3529,9 +3768,19 @@ export class SoundEngine {
     return 1 + (Math.random() * 2 - 1) * pct;
   }
 
-  private acquireSfxSlot(): boolean {
-    const limit = this.mobileAudio ? 10 : 18;
-    if (this.activeSfxVoices >= limit) return false;
+  private acquireSfxSlot(priority: SfxPriority = 'normal'): boolean {
+    if (priority === 'critical') {
+      this.activeSfxVoices++;
+      return true;
+    }
+    const baseLimit = this.mobileAudio ? 14 : 24;
+    const cap =
+      priority === 'low'
+        ? Math.floor(baseLimit * 0.72)
+        : priority === 'normal'
+          ? Math.floor(baseLimit * 0.9)
+          : baseLimit;
+    if (this.activeSfxVoices >= cap) return false;
     this.activeSfxVoices++;
     return true;
   }
@@ -3548,11 +3797,13 @@ export class SoundEngine {
     peak: number,
     delay = 0,
     filterCutoff?: number,
+    priority: SfxPriority = 'normal',
   ): void {
+    if (!this.isSfxAudible() || peak <= 0.0005) return;
     const ctx = this.ensureCtx();
-    const out = this.sfxGain;
-    if (!ctx || !out || this.sfxVolume <= 0.01 || peak <= 0.0005) return;
-    if (!this.acquireSfxSlot()) return;
+    const out = this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out) return;
+    if (!this.acquireSfxSlot(priority)) return;
 
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
@@ -3562,7 +3813,7 @@ export class SoundEngine {
     osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.003, Math.min(0.008, dur * 0.25)));
+    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.0025, Math.min(0.007, dur * 0.22)));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     gain.gain.linearRampToValueAtTime(0, now + dur + 0.012);
 
@@ -3606,11 +3857,13 @@ export class SoundEngine {
     filterType: BiquadFilterType = 'bandpass',
     q = 1.4,
     delay = 0,
+    priority: SfxPriority = 'normal',
   ): void {
+    if (!this.isSfxAudible() || peak <= 0.0005) return;
     const ctx = this.ensureCtx();
-    const out = this.sfxGain;
-    if (!ctx || !out || !this.noiseBuffer || this.sfxVolume <= 0.01 || peak <= 0.0005) return;
-    if (!this.acquireSfxSlot()) return;
+    const out = this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out || !this.noiseBuffer) return;
+    if (!this.acquireSfxSlot(priority)) return;
 
     const now = ctx.currentTime + delay;
     const src = ctx.createBufferSource();
@@ -3625,7 +3878,7 @@ export class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.003, Math.min(0.007, dur * 0.2)));
+    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.002, Math.min(0.006, dur * 0.18)));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     gain.gain.linearRampToValueAtTime(0, now + dur + 0.012);
 
@@ -3651,85 +3904,263 @@ export class SoundEngine {
   public playUiClick(): void {
     if (this.throttle('ui_click', 40)) {
       const j = this.jitter(0.04);
-      this.tone(820 * j, 1180 * j, 0.04, 'triangle', 0.07);
-      this.noiseBurst(3800, 2400, 0.022, 0.035, 'highpass', 1.0);
+      this.tone(860 * j, 1260 * j, 0.042, 'triangle', 0.14, 0, undefined, 'high');
+      this.noiseBurst(4200, 2600, 0.022, 0.08, 'highpass', 1.0, 0, 'high');
+    }
+  }
+
+  /** 设置界面滑块实时试听反馈（拖动时清脆试音，松手时给一段干脆斩击打击反馈） */
+  public playSfxVolumePreview(strong = false): void {
+    if (!this.isSfxAudible()) return;
+    if (strong) {
+      if (this.throttle('sfx_preview_strong', 90)) {
+        const j = this.jitter(0.04);
+        this.noiseBurst(2200 * j, 4800 * j, 0.05, 0.24, 'bandpass', 2.0, 0, 'high');
+        this.tone(240 * j, 74 * j, 0.068, 'triangle', 0.28, 0.01, undefined, 'high');
+        this.tone(1318.5 * j, 1760 * j, 0.095, 'triangle', 0.18, 0.015, undefined, 'high');
+      }
+      return;
+    }
+    if (this.throttle('sfx_preview_drag', 145)) {
+      const j = this.jitter(0.05);
+      this.tone(920 * j, 1340 * j, 0.045, 'triangle', 0.16, 0, undefined, 'high');
+      this.tone(240 * j, 95 * j, 0.045, 'sine', 0.14, 0, undefined, 'high');
     }
   }
 
   public playBossWarning(): void {
-    this.duckBgm(0.68, 0.75);
+    this.duckBgm(0.54, 0.9, 0.22);
     [220, 155.56, 220, 155.56].forEach((f, idx) => {
       const d = idx * 0.24;
-      this.tone(f, f * 0.86, 0.21, 'sawtooth', 0.14, d, 1350);
-      this.tone(f * 0.5, f * 0.44, 0.22, 'sine', 0.16, d);
+      this.tone(f, f * 0.86, 0.21, 'sawtooth', 0.24, d, 1450, 'critical');
+      this.tone(f * 0.5, f * 0.44, 0.22, 'sine', 0.28, d, undefined, 'critical');
     });
   }
 
   public play(ev: SoundEvent): void {
     switch (ev) {
+      // ===== 12 类武器独立签名开火音效（高频瞬态穿透 BGM + 差异化音色 + 音高微抖防机械疲劳） =====
       case 'slash':
-        if (this.throttle('slash', 72)) {
+        if (this.throttle('slash', 65)) {
           const j = this.jitter(0.09);
-          this.noiseBurst(1350 * j, 3600 * j, 0.055, 0.14, 'bandpass', 2.1, 0);
-          this.noiseBurst(3200 * j, 780 * j, 0.08, 0.11, 'bandpass', 1.6, 0.035);
-          this.tone(1420 * j, 620 * j, 0.075, 'triangle', 0.06, 0.01);
-          this.tone(260 * j, 110 * j, 0.08, 'sine', 0.075, 0);
+          // 锐利剑风瞬态 + 金属刀鸣 + 挥臂空气下沉
+          this.noiseBurst(1600 * j, 4800 * j, 0.052, 0.28, 'bandpass', 2.2, 0, 'normal');
+          this.noiseBurst(3800 * j, 920 * j, 0.085, 0.22, 'bandpass', 1.6, 0.028, 'normal');
+          this.tone(1780 * j, 760 * j, 0.082, 'triangle', 0.16, 0.008, 4200, 'normal');
+          this.tone(285 * j, 105 * j, 0.075, 'sine', 0.2, 0, undefined, 'normal');
+        }
+        break;
+
+      case 'slash_heavy':
+        if (this.throttle('slash_heavy', 85)) {
+          const j = this.jitter(0.07);
+          // 绯月镰刀：厚重低频破空 + 金属重刃拖曳感
+          this.tone(195 * j, 58 * j, 0.15, 'sine', 0.34, 0, undefined, 'high');
+          this.tone(540 * j, 210 * j, 0.13, 'sawtooth', 0.15, 0.01, 1350, 'high');
+          this.noiseBurst(950 * j, 2900 * j, 0.08, 0.28, 'bandpass', 1.5, 0, 'high');
+          this.noiseBurst(2600 * j, 420 * j, 0.13, 0.24, 'lowpass', 1.1, 0.04, 'high');
+        }
+        break;
+
+      case 'dagger':
+        if (this.throttle('dagger', 52)) {
+          const j = this.jitter(0.11);
+          // 疾风双刃：超干脆高频快切双刃声
+          this.noiseBurst(3200 * j, 6200 * j, 0.036, 0.25, 'highpass', 1.3, 0, 'normal');
+          this.tone(2450 * j, 1180 * j, 0.05, 'triangle', 0.15, 0, 5200, 'normal');
+          this.tone(360 * j, 165 * j, 0.04, 'sine', 0.14, 0, undefined, 'normal');
         }
         break;
 
       case 'thrust':
-        if (this.throttle('thrust', 78)) {
+        if (this.throttle('thrust', 70)) {
           const j = this.jitter(0.08);
-          this.noiseBurst(2900 * j, 950 * j, 0.075, 0.14, 'bandpass', 2.4);
-          this.tone(1860 * j, 1120 * j, 0.085, 'sine', 0.085);
-          this.tone(2790 * j, 1980 * j, 0.06, 'triangle', 0.045, 0.01);
+          // 雷霆长枪：尖锐刺空 + 枪尖高音金属电颤
+          this.noiseBurst(3400 * j, 1100 * j, 0.075, 0.28, 'bandpass', 2.4, 0, 'normal');
+          this.tone(2150 * j, 1180 * j, 0.09, 'sawtooth', 0.15, 0, 4400, 'normal');
+          this.tone(3100 * j, 2100 * j, 0.065, 'triangle', 0.13, 0.012, undefined, 'normal');
+          this.tone(240 * j, 88 * j, 0.065, 'sine', 0.2, 0, undefined, 'normal');
         }
         break;
 
       case 'shoot':
-        if (this.throttle('shoot', 62)) {
+        if (this.throttle('shoot', 56)) {
           const j = this.jitter(0.1);
-          this.noiseBurst(2600 * j, 900 * j, 0.034, 0.095, 'bandpass', 1.8);
-          this.tone(920 * j, 280 * j, 0.06, 'triangle', 0.085, 0, 2200);
-          this.tone(180 * j, 75 * j, 0.045, 'sine', 0.07);
+          // 脉冲冲锋枪：紧致枪口瞬态咔脆 + 高能脉冲突击
+          this.noiseBurst(3600 * j, 1200 * j, 0.028, 0.24, 'bandpass', 1.7, 0, 'normal');
+          this.tone(1120 * j, 260 * j, 0.058, 'triangle', 0.22, 0, 3200, 'normal');
+          this.tone(210 * j, 74 * j, 0.048, 'sine', 0.22, 0, undefined, 'normal');
+        }
+        break;
+
+      case 'crossbow':
+        if (this.throttle('crossbow', 65)) {
+          const j = this.jitter(0.08);
+          // 连发十字弩：绷弦机械弹射 + 尖锐破空箭矢
+          this.tone(360 * j, 195 * j, 0.065, 'sawtooth', 0.18, 0, 1800, 'normal');
+          this.noiseBurst(4200 * j, 1800 * j, 0.045, 0.24, 'highpass', 1.4, 0.005, 'normal');
+          this.tone(1680 * j, 820 * j, 0.055, 'triangle', 0.15, 0.01, undefined, 'normal');
         }
         break;
 
       case 'shotgun':
-        if (this.throttle('shotgun', 85)) {
+        if (this.throttle('shotgun', 82)) {
           const j = this.jitter(0.06);
-          this.tone(142 * j, 36, 0.18, 'sine', 0.3);
-          this.tone(275 * j, 68, 0.13, 'triangle', 0.18, 0, 720);
-          this.noiseBurst(2200 * j, 240, 0.21, 0.25, 'lowpass', 0.9);
-          this.noiseBurst(3800 * j, 1600, 0.03, 0.14, 'bandpass', 2.2);
+          // 散射雷铳：饱满胸腔低音重锤 + 宽频爆发轰响 + 高频拉栓脆响
+          this.tone(155 * j, 34, 0.2, 'sine', 0.44, 0, undefined, 'high');
+          this.tone(310 * j, 68, 0.13, 'triangle', 0.28, 0, 920, 'high');
+          this.noiseBurst(2800 * j, 260, 0.22, 0.36, 'lowpass', 0.9, 0, 'high');
+          this.noiseBurst(4600 * j, 1900, 0.032, 0.24, 'bandpass', 2.0, 0, 'high');
         }
         break;
 
-      case 'hit':
-        if (this.throttle('hit', 52)) {
+      case 'bomb_launch':
+        if (this.throttle('bomb_launch', 85)) {
+          const j = this.jitter(0.07);
+          // 雷鸣手雷抛射：沉稳气动榴弹噗砰
+          this.tone(290 * j, 115 * j, 0.095, 'sine', 0.28, 0, undefined, 'normal');
+          this.noiseBurst(1600 * j, 520 * j, 0.065, 0.2, 'bandpass', 1.5, 0, 'normal');
+        }
+        break;
+
+      case 'bomb_explode':
+        if (this.throttle('bomb_explode', 85)) {
+          const j = this.jitter(0.06);
+          // 雷鸣手雷引爆：EMP 冲击低频轰鸣 + 高压电弧碎裂
+          this.tone(132 * j, 32, 0.26, 'sine', 0.44, 0, undefined, 'high');
+          this.noiseBurst(2400 * j, 220, 0.26, 0.34, 'lowpass', 0.85, 0, 'high');
+          this.noiseBurst(5200 * j, 1800, 0.09, 0.22, 'highpass', 1.4, 0.01, 'high');
+          this.tone(920 * j, 280 * j, 0.11, 'sawtooth', 0.14, 0.01, 2200, 'high');
+        }
+        break;
+
+      case 'laser':
+        if (this.throttle('laser', 130)) {
+          const j = this.jitter(0.05);
+          // 聚能激光柱：科幻棱镜聚能点火 + 高频离子灼烧嗡鸣
+          this.tone(540 * j, 1480 * j, 0.07, 'sawtooth', 0.18, 0, 3800, 'normal');
+          this.tone(1320 * j, 840 * j, 0.18, 'triangle', 0.18, 0.04, 4200, 'normal');
+          this.noiseBurst(4800 * j, 2600 * j, 0.15, 0.18, 'bandpass', 2.8, 0.02, 'normal');
+        }
+        break;
+
+      case 'arc_zap':
+        if (this.throttle('arc_zap', 120)) {
           const j = this.jitter(0.12);
-          this.tone(215 * j, 86 * j, 0.052, 'sine', 0.085);
-          this.noiseBurst(1100 * j, 420 * j, 0.032, 0.065, 'lowpass', 1.0);
+          // 磁暴电弧圈：高压跳弧清脆噼啪声
+          this.noiseBurst(5400 * j, 2200 * j, 0.048, 0.24, 'bandpass', 3.2, 0, 'normal');
+          this.tone(1880 * j, 620 * j, 0.055, 'sawtooth', 0.15, 0, 4600, 'normal');
+          this.tone(2640 * j, 1320 * j, 0.04, 'square', 0.09, 0.015, 3600, 'normal');
+        }
+        break;
+
+      case 'magic_cast':
+        if (this.throttle('magic_cast', 78)) {
+          const j = this.jitter(0.08);
+          // 紫晶法杖：空灵星辉叮鸣 + 魔力弹射气流
+          this.tone(1174.66 * j, 1760 * j, 0.1, 'sine', 0.2, 0, undefined, 'normal');
+          this.tone(1760 * j, 2349.32 * j, 0.095, 'triangle', 0.13, 0.02, undefined, 'normal');
+          this.noiseBurst(3600 * j, 1800 * j, 0.06, 0.14, 'bandpass', 2.6, 0, 'normal');
+        }
+        break;
+
+      case 'chakram':
+        if (this.throttle('chakram', 72)) {
+          const j = this.jitter(0.08);
+          // 星环飞刃：高速回旋金属嗡啸
+          this.tone(880 * j, 1520 * j, 0.06, 'triangle', 0.18, 0, 3800, 'normal');
+          this.tone(1520 * j, 960 * j, 0.075, 'sine', 0.16, 0.045, undefined, 'normal');
+          this.noiseBurst(3800 * j, 1900 * j, 0.07, 0.2, 'bandpass', 3.0, 0, 'normal');
+        }
+        break;
+
+      // ===== 三层核心打击感堆栈（瞬态啪脆 Transient + 肉感拳击 Body + 暴击/击杀甜味 Sweetener） =====
+      case 'hit':
+        if (this.throttle('hit', 46)) {
+          const j = this.jitter(0.11);
+          // Layer 1: 3.6kHz 极短瞬态“啪”脆（穿透密集 BGM 的黄金频段！）
+          this.noiseBurst(3800 * j, 1500 * j, 0.022, 0.24, 'bandpass', 1.6, 0, 'low');
+          // Layer 2: 245->70Hz 中低频厚实击打拳感（肉感 Thwack）
+          this.tone(245 * j, 70 * j, 0.056, 'triangle', 0.26, 0, 1200, 'low');
+          this.tone(140 * j, 52 * j, 0.048, 'sine', 0.22, 0, undefined, 'low');
         }
         break;
 
       case 'crit':
-        if (this.throttle('crit', 62)) {
+        if (this.throttle('crit', 55)) {
           const j = this.jitter(0.06);
-          this.tone(160 * j, 52, 0.09, 'sine', 0.15);
-          this.tone(1174.66 * j, 1567.98 * j, 0.11, 'triangle', 0.11);
-          this.tone(1760 * j, 2349.32 * j, 0.12, 'sine', 0.08, 0.018);
-          this.noiseBurst(4200 * j, 2200, 0.045, 0.08, 'highpass', 1.2);
+          // 暴击重拳低频 + 金属撕裂脆响 + 明亮暴击高音叮鸣（强爽感正反馈！）
+          this.tone(185 * j, 46, 0.105, 'sine', 0.38, 0, undefined, 'high');
+          this.noiseBurst(4800 * j, 1900, 0.048, 0.26, 'highpass', 1.2, 0, 'high');
+          this.tone(1318.5 * j, 1760 * j, 0.115, 'triangle', 0.22, 0.005, undefined, 'high');
+          this.tone(2093 * j, 2637 * j, 0.12, 'sine', 0.16, 0.02, undefined, 'high');
         }
         break;
 
       case 'kill':
-        if (this.throttle('kill', 60)) {
+        if (this.throttle('kill', 52)) {
           const j = this.jitter(0.1);
-          this.tone(520 * j, 145 * j, 0.09, 'triangle', 0.095, 0, 1800);
-          this.noiseBurst(3400 * j, 980 * j, 0.07, 0.09, 'bandpass', 1.5);
+          // 敌人消散爆裂感：利落音高下坠 + 能量碎散
+          this.tone(620 * j, 155 * j, 0.088, 'triangle', 0.24, 0, 2200, 'low');
+          this.noiseBurst(4200 * j, 1050 * j, 0.072, 0.22, 'bandpass', 1.5, 0, 'low');
         }
         break;
+
+      case 'elite_kill':
+        if (this.throttle('elite_kill', 140)) {
+          this.duckBgm(0.76, 0.32, 0.18);
+          this.tone(155, 42, 0.24, 'sine', 0.42, 0, undefined, 'critical');
+          this.noiseBurst(5600, 1200, 0.18, 0.28, 'bandpass', 1.4, 0, 'critical');
+          [783.99, 1046.5, 1567.98].forEach((f, idx) => {
+            this.tone(f, f * 1.02, 0.22, 'triangle', 0.2, idx * 0.045, undefined, 'critical');
+          });
+        }
+        break;
+
+      // ===== 首领多段阵亡史诗音效（致命重击 -> 4段逐级升调核心殉爆 -> 最终超新星大爆炸+凯旋和弦） =====
+      case 'boss_death': {
+        this.bossBurstIndex = 0;
+        this.lastBossBurstAt = performance.now();
+        // 深度侧链压低 BGM，把整个声场让给首领阵亡大演出！
+        this.duckBgm(0.24, 1.7, 0.65);
+        // 致命一击破核重锤 + 护甲脆裂
+        this.tone(150, 30, 0.48, 'sine', 0.56, 0, undefined, 'critical');
+        this.tone(240, 56, 0.32, 'sawtooth', 0.28, 0, 950, 'critical');
+        this.noiseBurst(5400, 900, 0.26, 0.34, 'bandpass', 1.3, 0, 'critical');
+        this.tone(1046.5, 523.25, 0.34, 'triangle', 0.22, 0.02, undefined, 'critical');
+        break;
+      }
+
+      case 'boss_burst': {
+        const now = performance.now();
+        if (now - this.lastBossBurstAt > 1600) this.bossBurstIndex = 0;
+        this.lastBossBurstAt = now;
+        const step = Math.min(4, this.bossBurstIndex++);
+        const pitchMult = 1 + step * 0.15;
+        this.duckBgm(0.26, 0.75, 0.45);
+        this.tone(165 * pitchMult, 44, 0.2, 'sine', 0.4, 0, undefined, 'critical');
+        this.tone(420 * pitchMult, 160 * pitchMult, 0.16, 'sawtooth', 0.2, 0, 1600, 'critical');
+        this.noiseBurst(3200 * pitchMult, 480, 0.19, 0.3, 'lowpass', 1.0, 0, 'critical');
+        break;
+      }
+
+      case 'boss_supernova': {
+        // 终极超新星大爆炸：史诗超低音下潜 + 1.3s 巨爆尾波 + 晶碎星雨 + 凯旋强力和弦！
+        this.duckBgm(0.2, 1.5, 0.75);
+        this.tone(135, 24, 1.25, 'sine', 0.6, 0, undefined, 'critical');
+        this.tone(104, 28, 0.85, 'sawtooth', 0.3, 0, 520, 'critical');
+        this.noiseBurst(2800, 140, 1.15, 0.44, 'lowpass', 0.85, 0, 'critical');
+        this.noiseBurst(6400, 1600, 0.36, 0.28, 'highpass', 1.2, 0.02, 'critical');
+        // 霓虹晶体崩碎星雨
+        [1567.98, 2093.0, 2637.02, 3135.96].forEach((f, idx) => {
+          this.tone(f, f * 0.96, 0.28, 'sine', 0.16, 0.12 + idx * 0.075, undefined, 'critical');
+        });
+        // 英雄凯旋强力和弦（D4 + A4 + D5 + F#5）
+        [293.66, 440.0, 587.33, 739.99].forEach((f, idx) => {
+          this.tone(f, f * 1.005, 0.92, idx < 2 ? 'triangle' : 'sine', 0.18, 0.28 + idx * 0.04, 3400, 'critical');
+        });
+        break;
+      }
 
       case 'gold':
         if (this.throttle('gold', 42)) {
@@ -3741,52 +4172,52 @@ export class SoundEngine {
           }
           this.lastGoldAt = now;
           const mult = GOLD_COMBO_RATIOS[this.goldComboStep];
-          this.tone(1174.66 * mult, 1567.98 * mult, 0.08, 'sine', 0.085);
-          this.tone(2349.32 * mult, 2637.02 * mult, 0.09, 'sine', 0.05, 0.015);
+          this.tone(1174.66 * mult, 1567.98 * mult, 0.08, 'sine', 0.16, 0, undefined, 'low');
+          this.tone(2349.32 * mult, 2637.02 * mult, 0.09, 'sine', 0.1, 0.015, undefined, 'low');
         }
         break;
 
       case 'dash':
-        this.noiseBurst(750, 3200, 0.07, 0.15, 'bandpass', 1.8, 0);
-        this.noiseBurst(3000, 520, 0.11, 0.12, 'bandpass', 1.4, 0.05);
-        this.tone(620, 1320, 0.065, 'triangle', 0.1, 0);
-        this.tone(1180, 380, 0.11, 'sine', 0.09, 0.04);
+        this.noiseBurst(850, 3800, 0.075, 0.26, 'bandpass', 1.8, 0, 'high');
+        this.noiseBurst(3400, 560, 0.11, 0.22, 'bandpass', 1.4, 0.045, 'high');
+        this.tone(660, 1420, 0.068, 'triangle', 0.18, 0, undefined, 'high');
+        this.tone(1240, 380, 0.11, 'sine', 0.16, 0.04, undefined, 'high');
         break;
 
       case 'ult':
-        // 主动技释放绝不压低 BGM，避免战斗音乐出现突兀中断感
-        this.tone(125, 32, 0.38, 'sine', 0.28);
-        this.noiseBurst(550, 3600, 0.14, 0.16, 'bandpass', 1.2, 0);
-        this.noiseBurst(2800, 340, 0.24, 0.14, 'lowpass', 0.9, 0.08);
+        this.duckBgm(0.66, 0.48, 0.24);
+        this.tone(135, 30, 0.42, 'sine', 0.44, 0, undefined, 'critical');
+        this.noiseBurst(600, 4200, 0.15, 0.28, 'bandpass', 1.2, 0, 'critical');
+        this.noiseBurst(3200, 340, 0.28, 0.24, 'lowpass', 0.9, 0.08, 'critical');
         [293.66, 440, 587.33, 698.46, 880].forEach((f, idx) => {
-          this.tone(f, f * 1.01, 0.26, idx % 2 === 0 ? 'triangle' : 'sine', 0.075, idx * 0.025);
+          this.tone(f, f * 1.01, 0.3, idx % 2 === 0 ? 'triangle' : 'sine', 0.15, idx * 0.025, undefined, 'critical');
         });
         break;
 
       case 'hurt':
-        this.tone(145, 42, 0.2, 'sine', 0.25);
-        this.tone(210, 72, 0.16, 'sawtooth', 0.13, 0, 680);
-        this.noiseBurst(950, 220, 0.15, 0.16, 'lowpass', 1.1);
+        this.tone(155, 40, 0.22, 'sine', 0.4, 0, undefined, 'high');
+        this.tone(220, 68, 0.18, 'sawtooth', 0.22, 0, 740, 'high');
+        this.noiseBurst(1100, 220, 0.16, 0.28, 'lowpass', 1.1, 0, 'high');
         break;
 
       case 'buy':
-        this.tone(587.33, 880, 0.09, 'triangle', 0.11);
-        this.tone(880, 1174.66, 0.11, 'sine', 0.09, 0.05);
+        this.tone(587.33, 880, 0.095, 'triangle', 0.2, 0, undefined, 'high');
+        this.tone(880, 1174.66, 0.115, 'sine', 0.17, 0.05, undefined, 'high');
         break;
 
       case 'merge':
-        this.duckBgm(0.85, 0.28);
-        this.noiseBurst(4200, 1800, 0.05, 0.1, 'bandpass', 2.8);
+        this.duckBgm(0.76, 0.32, 0.18);
+        this.noiseBurst(4600, 1800, 0.055, 0.2, 'bandpass', 2.8, 0, 'high');
         [523.25, 659.25, 783.99, 1046.5].forEach((f, idx) => {
-          this.tone(f, f * 1.015, 0.22, 'triangle', 0.11, idx * 0.055);
-          this.tone(f * 2, f * 2.01, 0.16, 'sine', 0.045, idx * 0.055 + 0.01);
+          this.tone(f, f * 1.015, 0.24, 'triangle', 0.2, idx * 0.055, undefined, 'high');
+          this.tone(f * 2, f * 2.01, 0.18, 'sine', 0.1, idx * 0.055 + 0.01, undefined, 'high');
         });
         break;
 
       case 'wave_clear':
-        this.duckBgm(0.85, 0.32);
+        this.duckBgm(0.74, 0.4, 0.22);
         [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
-          this.tone(f, f * 1.01, 0.28, 'triangle', 0.1, idx * 0.06);
+          this.tone(f, f * 1.01, 0.3, 'triangle', 0.19, idx * 0.06, undefined, 'critical');
         });
         break;
     }

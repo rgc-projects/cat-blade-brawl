@@ -1,21 +1,30 @@
 import { WEAPONS } from '@core/catalog';
-import { CHAPTERS } from '@core/chapters';
+import { CHAPTERS, clampCrisisLevel, CRISIS_LEVELS } from '@core/chapters';
+import type { RunAchievementMetrics } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS, HEROES, SKIN_BY_ID } from '@core/heroes';
 import {
+  ACHIEVEMENT_RANKS,
+  AchievementRankDef,
   calculateRunStardust,
   DAILY_BONUS_CHEST_REWARD,
   DAILY_BONUS_CHEST_TARGET,
   DailyQuestDef,
+  getAllTalentsLevelSummary,
+  getAllTalentsTotalSpent,
   getDailyQuestsForDate,
+  getTalentRefundValue,
   getTalentUpgradeCost,
   getTodayDateKey,
+  MILESTONE_TIER_META,
   MilestoneDef,
   MILESTONES,
+  MilestoneTier,
+  resolveAchievementRank,
   TalentId,
   TalentLevels,
   TALENTS,
 } from '@core/meta';
-import { ChapterId, HeroId, RunCheckpoint, UnlockRule } from '@core/types';
+import { ChapterId, CrisisLevel, HeroId, RunCheckpoint, UnlockRule } from '@core/types';
 
 export interface EndlessRecord {
   heroName: string;
@@ -57,6 +66,111 @@ export interface WeaponMasteryEntry {
   level: number;
 }
 
+export interface DailyChallengeSaveState {
+  dateKey: string;
+  attemptsToday: number;
+  bestScoreToday: number;
+  bestWaveToday: number;
+  clearedToday: boolean;
+  participationClaimedToday: boolean;
+  clearRewardClaimedToday: boolean;
+  totalClears: number;
+  bestScoreEver: number;
+}
+
+export interface RunHistoryEntry {
+  dateKey: string;
+  mode: 'chapter' | 'endless' | 'daily';
+  chapterId: ChapterId;
+  crisisLevel: CrisisLevel;
+  heroId: HeroId;
+  heroName: string;
+  wave: number;
+  kills: number;
+  totalDamage: number;
+  cleared: boolean;
+  weapons: Array<{ defId: string; tier: number; overclockLevel: number }>;
+  durationSec: number;
+}
+
+export interface CareerStatsState {
+  totalPlaySec: number;
+  totalRuns: number;
+  totalVictories: number;
+  bestRunDamage: number;
+  heroRuns: Partial<Record<HeroId, number>>;
+  recentRuns: RunHistoryEntry[];
+}
+
+export interface SevenDayProgressState {
+  firstDateKey: string;
+  loginDates: string[];
+  claimedDays: number[];
+}
+
+export interface SevenDayGoalDef {
+  day: number;
+  title: string;
+  desc: string;
+  rewardStardust: number;
+  check: (snap: ProgressSnapshot) => boolean;
+}
+
+export const SEVEN_DAY_GOALS: SevenDayGoalDef[] = [
+  {
+    day: 1,
+    title: '首战告捷',
+    desc: '完成 1 场突围对局（任意模式）',
+    rewardStardust: 120,
+    check: (s) => s.career.totalRuns >= 1 || s.totalKills >= 30,
+  },
+  {
+    day: 2,
+    title: '星魂觉醒',
+    desc: '强化任意星魂天赋累计达到 3 级',
+    rewardStardust: 150,
+    check: (s) => Object.values(s.talents).reduce((a, b) => a + (b ?? 0), 0) >= 3,
+  },
+  {
+    day: 3,
+    title: '夜竹凯旋',
+    desc: '通关第 1 章「夜竹幽林」',
+    rewardStardust: 180,
+    check: (s) => s.clearedChapters.includes('bamboo'),
+  },
+  {
+    day: 4,
+    title: '军械精进',
+    desc: '任意 1 把武器熟练度达到 Lv.3 以上',
+    rewardStardust: 200,
+    check: (s) => Object.values(s.weaponMastery).some((m) => m.level >= 3),
+  },
+  {
+    day: 5,
+    title: '异变试炼',
+    desc: '参与 1 场「每日异变特训」或危机 Lv.1 以上对局',
+    rewardStardust: 220,
+    check: (s) =>
+      s.dailyChallenge.attemptsToday >= 1 ||
+      s.dailyChallenge.totalClears >= 1 ||
+      Object.values(s.heroMaxCrisisCleared).some((lv) => (lv ?? -1) >= 1),
+  },
+  {
+    day: 6,
+    title: '深渊探路',
+    desc: '无尽突围抵达第 10 层或通关第 2 章',
+    rewardStardust: 260,
+    check: (s) => s.bestEndlessWave >= 10 || s.clearedChapters.includes('shrine'),
+  },
+  {
+    day: 7,
+    title: '星穹大师礼',
+    desc: '累计达成 12 项星穹功勋',
+    rewardStardust: 420,
+    check: (s) => s.totalKills >= 1500 || s.clearedChapters.length >= 2 || s.claimedMilestoneIds.length >= 12,
+  },
+];
+
 export interface ProgressSnapshot {
   version: number;
   selectedHeroId: HeroId;
@@ -73,6 +187,40 @@ export interface ProgressSnapshot {
   achievedSixSynergy: boolean;
   achievedSixT4: boolean;
   noReviveHighClear: boolean;
+  /** V1.33「108 项星穹功勋」新增持久统计字段（V4 存档无感兼容默认值） */
+  equippedTitleId: string;
+  totalElitesKilled: number;
+  totalBossesKilled: number;
+  heroClearedMain: HeroId[];
+  heroClearedVoid: HeroId[];
+  heroBestEndlessWave: Partial<Record<HeroId, number>>;
+  achievedSixSynergyTags: string[];
+  noReviveBambooClear: boolean;
+  noReviveVoidClear: boolean;
+  onlyMeleeClear: boolean;
+  onlyRangedClear: boolean;
+  sixSameWeaponClear: boolean;
+  bestSingleWeaponDamage: number;
+  noDamageBossKinds: string[];
+  speedMainBoss: boolean;
+  speedEndlessBoss: boolean;
+  lowHpClutch: boolean;
+  bestResonancePlasma: number;
+  bestResonanceShatter: number;
+  bestResonanceLock: number;
+  achievedAllThreeResonances: boolean;
+  achievedMaxArmor75: boolean;
+  achievedCritOverflow120: boolean;
+  achievedHighSpeed480: boolean;
+  achievedHighHp1000: boolean;
+  achievedMaxDodge60: boolean;
+  bestRunGoldEarned: number;
+  secretThreePactsBoss: boolean;
+  secretNoStarCore50: boolean;
+  secretZeroRerollClear: boolean;
+  secretAllFiveRelics: boolean;
+  bestRunUltCasts: number;
+  secretPylonBreaker: boolean;
   stardust: number;
   talents: TalentLevels;
   daily: DailyProgressState;
@@ -95,6 +243,13 @@ export interface ProgressSnapshot {
   skillHand: SkillHandMode;
   tutorialSeenCombat: boolean;
   tutorialSeenShop: boolean;
+  /** V1.34–V1.36 终极完整度新增字段（V4/V5 存档 100% 无损迁移） */
+  selectedCrisisLevel: CrisisLevel;
+  maxCrisisUnlocked: CrisisLevel;
+  heroMaxCrisisCleared: Partial<Record<HeroId, number>>;
+  dailyChallenge: DailyChallengeSaveState;
+  career: CareerStatsState;
+  sevenDay: SevenDayProgressState;
 }
 
 export interface UnlockProgressInfo {
@@ -130,6 +285,24 @@ export interface MilestoneProgressItem {
   claimed: boolean;
 }
 
+export interface AchievementRankInfo {
+  points: number;
+  maxPoints: number;
+  completedCount: number;
+  totalCount: number;
+  currentRank: AchievementRankDef;
+  nextRank: AchievementRankDef | null;
+  unlockedTitles: AchievementRankDef[];
+  equippedTitle: AchievementRankDef;
+  tierCounts: Record<MilestoneTier, { done: number; total: number }>;
+}
+
+export interface LiveAchievementDeltaOverlay {
+  liveDeltaKills?: number;
+  liveDeltaElites?: number;
+  liveDeltaBosses?: number;
+}
+
 export const DAILY_HERO_TRIAL_LIMIT = 1;
 const STORAGE_KEY = 'cat_blade_brawl_progress_v1';
 const STORAGE_BACKUP_KEY = 'cat_blade_brawl_progress_v1_bak';
@@ -139,6 +312,8 @@ const SAVE_CODE_PREFIX = 'CBB1:';
 export interface RunSettlementLedger {
   runCounted: boolean;
   recordedKills: number;
+  recordedElites?: number;
+  recordedBosses?: number;
   recordedStardust: number;
   recordedWeaponKills: Record<string, number>;
   doubledStardust: boolean;
@@ -270,7 +445,7 @@ function createFreshDaily(dateKey: string): DailyProgressState {
 
 function createInitialSnapshot(dateKey: string): ProgressSnapshot {
   return {
-    version: 4,
+    version: 6,
     selectedHeroId: 'star_cat',
     selectedSkinByHero: {
       star_cat: HEROES.star_cat.defaultSkinId,
@@ -292,6 +467,39 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     achievedSixSynergy: false,
     achievedSixT4: false,
     noReviveHighClear: false,
+    equippedTitleId: ACHIEVEMENT_RANKS[0].titleId,
+    totalElitesKilled: 0,
+    totalBossesKilled: 0,
+    heroClearedMain: [],
+    heroClearedVoid: [],
+    heroBestEndlessWave: {},
+    achievedSixSynergyTags: [],
+    noReviveBambooClear: false,
+    noReviveVoidClear: false,
+    onlyMeleeClear: false,
+    onlyRangedClear: false,
+    sixSameWeaponClear: false,
+    bestSingleWeaponDamage: 0,
+    noDamageBossKinds: [],
+    speedMainBoss: false,
+    speedEndlessBoss: false,
+    lowHpClutch: false,
+    bestResonancePlasma: 0,
+    bestResonanceShatter: 0,
+    bestResonanceLock: 0,
+    achievedAllThreeResonances: false,
+    achievedMaxArmor75: false,
+    achievedCritOverflow120: false,
+    achievedHighSpeed480: false,
+    achievedHighHp1000: false,
+    achievedMaxDodge60: false,
+    bestRunGoldEarned: 0,
+    secretThreePactsBoss: false,
+    secretNoStarCore50: false,
+    secretZeroRerollClear: false,
+    secretAllFiveRelics: false,
+    bestRunUltCasts: 0,
+    secretPylonBreaker: false,
     stardust: 0,
     talents: {},
     daily: createFreshDaily(dateKey),
@@ -318,6 +526,33 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
     skillHand: 'right',
     tutorialSeenCombat: false,
     tutorialSeenShop: false,
+    selectedCrisisLevel: 0,
+    maxCrisisUnlocked: 0,
+    heroMaxCrisisCleared: {},
+    dailyChallenge: {
+      dateKey,
+      attemptsToday: 0,
+      bestScoreToday: 0,
+      bestWaveToday: 0,
+      clearedToday: false,
+      participationClaimedToday: false,
+      clearRewardClaimedToday: false,
+      totalClears: 0,
+      bestScoreEver: 0,
+    },
+    career: {
+      totalPlaySec: 0,
+      totalRuns: 0,
+      totalVictories: 0,
+      bestRunDamage: 0,
+      heroRuns: {},
+      recentRuns: [],
+    },
+    sevenDay: {
+      firstDateKey: dateKey,
+      loginDates: [dateKey],
+      claimedDays: [],
+    },
   };
 }
 
@@ -339,10 +574,37 @@ export class ProgressStore {
 
   private ensureToday(): void {
     const today = this.dateProvider();
+    let changed = false;
     if (!this.data.daily || this.data.daily.dateKey !== today) {
       this.data.daily = createFreshDaily(today);
-      this.save();
+      changed = true;
     }
+    if (!this.data.dailyChallenge || this.data.dailyChallenge.dateKey !== today) {
+      const prev = this.data.dailyChallenge;
+      this.data.dailyChallenge = {
+        dateKey: today,
+        attemptsToday: 0,
+        bestScoreToday: 0,
+        bestWaveToday: 0,
+        clearedToday: false,
+        participationClaimedToday: false,
+        clearRewardClaimedToday: false,
+        totalClears: Math.max(0, prev?.totalClears ?? 0),
+        bestScoreEver: Math.max(0, prev?.bestScoreEver ?? 0),
+      };
+      changed = true;
+    }
+    if (!this.data.sevenDay) {
+      this.data.sevenDay = { firstDateKey: today, loginDates: [today], claimedDays: [] };
+      changed = true;
+    } else if (!this.data.sevenDay.loginDates.includes(today)) {
+      this.data.sevenDay.loginDates.push(today);
+      if (this.data.sevenDay.loginDates.length > 30) {
+        this.data.sevenDay.loginDates = this.data.sevenDay.loginDates.slice(-30);
+      }
+      changed = true;
+    }
+    if (changed) this.save();
   }
 
   private load(): ProgressSnapshot {
@@ -482,8 +744,114 @@ export class ProgressStore {
         }
       }
 
+      const heroClearedMain: HeroId[] = Array.isArray(parsed.heroClearedMain)
+        ? Array.from(new Set(parsed.heroClearedMain.filter((h): h is HeroId => h in HEROES)))
+        : [];
+      const heroClearedVoid: HeroId[] = Array.isArray(parsed.heroClearedVoid)
+        ? Array.from(new Set(parsed.heroClearedVoid.filter((h): h is HeroId => h in HEROES)))
+        : [];
+      const heroBestEndlessWave: Partial<Record<HeroId, number>> = {};
+      if (parsed.heroBestEndlessWave && typeof parsed.heroBestEndlessWave === 'object') {
+        for (const [hid, waveVal] of Object.entries(parsed.heroBestEndlessWave)) {
+          if (!(hid in HEROES)) continue;
+          const n = Math.max(0, Math.floor(Number(waveVal) || 0));
+          if (n > 0) heroBestEndlessWave[hid as HeroId] = n;
+        }
+      }
+      const validTitleIds = new Set(ACHIEVEMENT_RANKS.map((r) => r.titleId));
+      const equippedTitleId =
+        typeof parsed.equippedTitleId === 'string' && validTitleIds.has(parsed.equippedTitleId)
+          ? parsed.equippedTitleId
+          : ACHIEVEMENT_RANKS[0].titleId;
+      const achievedSixSynergyTags = Array.isArray(parsed.achievedSixSynergyTags)
+        ? Array.from(new Set(parsed.achievedSixSynergyTags.filter((t): t is string => typeof t === 'string')))
+        : [];
+      const noDamageBossKinds = Array.isArray(parsed.noDamageBossKinds)
+        ? Array.from(new Set(parsed.noDamageBossKinds.filter((b): b is string => typeof b === 'string')))
+        : [];
+
+      const heroMaxCrisisCleared: Partial<Record<HeroId, number>> = {};
+      if (parsed.heroMaxCrisisCleared && typeof parsed.heroMaxCrisisCleared === 'object') {
+        for (const [hid, lv] of Object.entries(parsed.heroMaxCrisisCleared)) {
+          if (!(hid in HEROES)) continue;
+          const n = Math.floor(Number(lv));
+          if (Number.isFinite(n) && n >= 0) {
+            heroMaxCrisisCleared[hid as HeroId] = clampCrisisLevel(n);
+          }
+        }
+      }
+      for (const hid of heroClearedMain) {
+        if (heroMaxCrisisCleared[hid] === undefined) heroMaxCrisisCleared[hid] = 0;
+      }
+      const parsedMaxCrisis = clampCrisisLevel(parsed.maxCrisisUnlocked ?? 0);
+      const maxCrisisUnlocked: CrisisLevel =
+        clearedChapters.length > 0 && parsedMaxCrisis < 1 ? 1 : parsedMaxCrisis;
+      const selectedCrisisLevel: CrisisLevel = clampCrisisLevel(
+        Math.min(maxCrisisUnlocked, clampCrisisLevel(parsed.selectedCrisisLevel ?? 0)),
+      );
+      const rawDc = parsed.dailyChallenge;
+      const dailyChallenge: DailyChallengeSaveState =
+        rawDc && rawDc.dateKey === today
+          ? {
+              dateKey: today,
+              attemptsToday: Math.max(0, Math.floor(Number(rawDc.attemptsToday) || 0)),
+              bestScoreToday: Math.max(0, Math.floor(Number(rawDc.bestScoreToday) || 0)),
+              bestWaveToday: Math.max(0, Math.floor(Number(rawDc.bestWaveToday) || 0)),
+              clearedToday: Boolean(rawDc.clearedToday),
+              participationClaimedToday: Boolean(rawDc.participationClaimedToday),
+              clearRewardClaimedToday: Boolean(rawDc.clearRewardClaimedToday),
+              totalClears: Math.max(0, Math.floor(Number(rawDc.totalClears) || 0)),
+              bestScoreEver: Math.max(0, Math.floor(Number(rawDc.bestScoreEver) || 0)),
+            }
+          : {
+              dateKey: today,
+              attemptsToday: 0,
+              bestScoreToday: 0,
+              bestWaveToday: 0,
+              clearedToday: false,
+              participationClaimedToday: false,
+              clearRewardClaimedToday: false,
+              totalClears: Math.max(0, Math.floor(Number(rawDc?.totalClears) || 0)),
+              bestScoreEver: Math.max(0, Math.floor(Number(rawDc?.bestScoreEver) || 0)),
+            };
+      const rawCareer = parsed.career;
+      const heroRuns: Partial<Record<HeroId, number>> = {};
+      if (rawCareer?.heroRuns && typeof rawCareer.heroRuns === 'object') {
+        for (const [hid, cnt] of Object.entries(rawCareer.heroRuns)) {
+          if (!(hid in HEROES)) continue;
+          const n = Math.max(0, Math.floor(Number(cnt) || 0));
+          if (n > 0) heroRuns[hid as HeroId] = n;
+        }
+      }
+      const recentRuns: RunHistoryEntry[] = Array.isArray(rawCareer?.recentRuns)
+        ? rawCareer.recentRuns.slice(0, 10)
+        : [];
+      const career: CareerStatsState = {
+        totalPlaySec: Math.max(0, Math.floor(Number(rawCareer?.totalPlaySec) || 0)),
+        totalRuns: Math.max(0, Math.floor(Number(rawCareer?.totalRuns) || 0)),
+        totalVictories: Math.max(
+          Math.max(0, Number(parsed.totalClears) || 0),
+          Math.max(0, Math.floor(Number(rawCareer?.totalVictories) || 0)),
+        ),
+        bestRunDamage: Math.max(0, Math.floor(Number(rawCareer?.bestRunDamage) || 0)),
+        heroRuns,
+        recentRuns,
+      };
+      const rawSeven = parsed.sevenDay;
+      const loginDates = Array.isArray(rawSeven?.loginDates)
+        ? Array.from(new Set(rawSeven.loginDates.filter((d): d is string => typeof d === 'string')))
+        : [today];
+      if (!loginDates.includes(today)) loginDates.push(today);
+      const sevenDay: SevenDayProgressState = {
+        firstDateKey: typeof rawSeven?.firstDateKey === 'string' && rawSeven.firstDateKey ? rawSeven.firstDateKey : today,
+        loginDates: loginDates.slice(-30),
+        claimedDays: Array.isArray(rawSeven?.claimedDays)
+          ? Array.from(new Set(rawSeven.claimedDays.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 7)))
+          : [],
+      };
+
       return {
-        version: 5,
+        version: 6,
         selectedHeroId,
         selectedSkinByHero,
         unlockedHeroIds: Array.from(unlockedHeroes),
@@ -495,9 +863,42 @@ export class ProgressStore {
         totalClears: Math.max(0, Number(parsed.totalClears) || 0),
         bestComboEver: Math.max(0, Math.floor(Number(parsed.bestComboEver) || 0), daily.bestComboToday),
         bestOverclockEver: Math.max(0, Math.floor(Number(parsed.bestOverclockEver) || 0)),
-        achievedSixSynergy: Boolean(parsed.achievedSixSynergy),
+        achievedSixSynergy: Boolean(parsed.achievedSixSynergy) || achievedSixSynergyTags.length > 0,
         achievedSixT4: Boolean(parsed.achievedSixT4),
-        noReviveHighClear: Boolean(parsed.noReviveHighClear),
+        noReviveHighClear: Boolean(parsed.noReviveHighClear) || Boolean(parsed.noReviveVoidClear),
+        equippedTitleId,
+        totalElitesKilled: Math.max(0, Math.floor(Number(parsed.totalElitesKilled) || 0)),
+        totalBossesKilled: Math.max(0, Math.floor(Number(parsed.totalBossesKilled) || 0)),
+        heroClearedMain,
+        heroClearedVoid,
+        heroBestEndlessWave,
+        achievedSixSynergyTags,
+        noReviveBambooClear: Boolean(parsed.noReviveBambooClear),
+        noReviveVoidClear: Boolean(parsed.noReviveVoidClear),
+        onlyMeleeClear: Boolean(parsed.onlyMeleeClear),
+        onlyRangedClear: Boolean(parsed.onlyRangedClear),
+        sixSameWeaponClear: Boolean(parsed.sixSameWeaponClear),
+        bestSingleWeaponDamage: Math.max(0, Math.floor(Number(parsed.bestSingleWeaponDamage) || 0)),
+        noDamageBossKinds,
+        speedMainBoss: Boolean(parsed.speedMainBoss),
+        speedEndlessBoss: Boolean(parsed.speedEndlessBoss),
+        lowHpClutch: Boolean(parsed.lowHpClutch),
+        bestResonancePlasma: Math.max(0, Math.floor(Number(parsed.bestResonancePlasma) || 0)),
+        bestResonanceShatter: Math.max(0, Math.floor(Number(parsed.bestResonanceShatter) || 0)),
+        bestResonanceLock: Math.max(0, Math.floor(Number(parsed.bestResonanceLock) || 0)),
+        achievedAllThreeResonances: Boolean(parsed.achievedAllThreeResonances),
+        achievedMaxArmor75: Boolean(parsed.achievedMaxArmor75),
+        achievedCritOverflow120: Boolean(parsed.achievedCritOverflow120),
+        achievedHighSpeed480: Boolean(parsed.achievedHighSpeed480),
+        achievedHighHp1000: Boolean(parsed.achievedHighHp1000),
+        achievedMaxDodge60: Boolean(parsed.achievedMaxDodge60),
+        bestRunGoldEarned: Math.max(0, Math.floor(Number(parsed.bestRunGoldEarned) || 0)),
+        secretThreePactsBoss: Boolean(parsed.secretThreePactsBoss),
+        secretNoStarCore50: Boolean(parsed.secretNoStarCore50),
+        secretZeroRerollClear: Boolean(parsed.secretZeroRerollClear),
+        secretAllFiveRelics: Boolean(parsed.secretAllFiveRelics),
+        bestRunUltCasts: Math.max(0, Math.floor(Number(parsed.bestRunUltCasts) || 0)),
+        secretPylonBreaker: Boolean(parsed.secretPylonBreaker),
         stardust: Math.max(0, Math.floor(Number(parsed.stardust) || 0)),
         talents,
         daily,
@@ -524,6 +925,12 @@ export class ProgressStore {
         skillHand: parsed.skillHand === 'left' ? 'left' : 'right',
         tutorialSeenCombat: Boolean(parsed.tutorialSeenCombat),
         tutorialSeenShop: Boolean(parsed.tutorialSeenShop),
+        selectedCrisisLevel,
+        maxCrisisUnlocked,
+        heroMaxCrisisCleared,
+        dailyChallenge,
+        career,
+        sevenDay,
       };
     } catch {
       return null;
@@ -551,6 +958,8 @@ export class ProgressStore {
       settlement: {
         runCounted: Boolean(settlement.runCounted),
         recordedKills: Math.max(0, Math.floor(Number(settlement.recordedKills) || 0)),
+        recordedElites: Math.max(0, Math.floor(Number(settlement.recordedElites) || 0)),
+        recordedBosses: Math.max(0, Math.floor(Number(settlement.recordedBosses) || 0)),
         recordedStardust: Math.max(0, Math.floor(Number(settlement.recordedStardust) || 0)),
         recordedWeaponKills: { ...(settlement.recordedWeaponKills ?? {}) },
         doubledStardust: Boolean(settlement.doubledStardust),
@@ -582,6 +991,8 @@ export class ProgressStore {
         settlement: {
           runCounted: Boolean(s?.runCounted),
           recordedKills: Math.max(0, Math.floor(Number(s?.recordedKills) || 0)),
+          recordedElites: Math.max(0, Math.floor(Number(s?.recordedElites) || 0)),
+          recordedBosses: Math.max(0, Math.floor(Number(s?.recordedBosses) || 0)),
           recordedStardust: Math.max(0, Math.floor(Number(s?.recordedStardust) || 0)),
           recordedWeaponKills:
             s?.recordedWeaponKills && typeof s.recordedWeaponKills === 'object'
@@ -927,6 +1338,50 @@ export class ProgressStore {
     return true;
   }
 
+  public canRefundTalent(id: TalentId): boolean {
+    return this.getTalentLevel(id) > 0;
+  }
+
+  public getTalentRefundAmount(id: TalentId): number {
+    return getTalentRefundValue(id, this.getTalentLevel(id));
+  }
+
+  public getTotalTalentInvestedStardust(): number {
+    return getAllTalentsTotalSpent(this.data.talents);
+  }
+
+  public getTalentLevelSummary(): { investedLevels: number; maxLevels: number } {
+    return getAllTalentsLevelSummary(this.data.talents);
+  }
+
+  /** 单项星魂天赋退回 1 级（100% 免费原价全额返还该级消耗星尘，无损微调） */
+  public refundTalent(id: TalentId): number {
+    const lv = this.getTalentLevel(id);
+    if (lv <= 0) return 0;
+    const refund = getTalentRefundValue(id, lv);
+    if (lv === 1) {
+      delete this.data.talents[id];
+    } else {
+      this.data.talents[id] = lv - 1;
+    }
+    this.data.stardust += refund;
+    this.save();
+    return refund;
+  }
+
+  /** 一键重置全部星魂天赋（借鉴吸血鬼幸存者 / 灵魂石幸存者：100% 免费无损全额返还累计投入星尘） */
+  public resetAllTalents(): { refundedStardust: number; levelsCleared: number } {
+    const summary = getAllTalentsLevelSummary(this.data.talents);
+    if (summary.investedLevels <= 0) {
+      return { refundedStardust: 0, levelsCleared: 0 };
+    }
+    const refundedStardust = getAllTalentsTotalSpent(this.data.talents);
+    this.data.talents = {};
+    this.data.stardust += refundedStardust;
+    this.save();
+    return { refundedStardust, levelsCleared: summary.investedLevels };
+  }
+
   public grantBonusStardust(amount: number): number {
     const add = Math.max(0, Math.floor(amount));
     this.data.stardust += add;
@@ -972,15 +1427,28 @@ export class ProgressStore {
     return st.reward;
   }
 
-  public getMilestoneStates(): MilestoneProgressItem[] {
+  public getMilestoneStates(overlay?: LiveAchievementDeltaOverlay): MilestoneProgressItem[] {
     const heirloomCount = Object.values(this.data.weaponMastery).filter(
       (m) => m.level >= WEAPON_MASTERY_MAX_LEVEL,
     ).length;
+    const maxedTalentsCount = (Object.keys(TALENTS) as TalentId[]).filter(
+      (tid) => (this.data.talents[tid] ?? 0) >= TALENTS[tid].maxLevel,
+    ).length;
+    const liveKills = this.data.totalKills + Math.max(0, Math.floor(overlay?.liveDeltaKills ?? 0));
+    const liveElites = this.data.totalElitesKilled + Math.max(0, Math.floor(overlay?.liveDeltaElites ?? 0));
+    const liveBosses = this.data.totalBossesKilled + Math.max(0, Math.floor(overlay?.liveDeltaBosses ?? 0));
+
     return MILESTONES.map((def) => {
       let current = 0;
       switch (def.metric) {
         case 'total_kills':
-          current = this.data.totalKills;
+          current = liveKills;
+          break;
+        case 'total_elites_killed':
+          current = liveElites;
+          break;
+        case 'total_bosses_killed':
+          current = liveBosses;
           break;
         case 'best_combo_ever':
           current = this.data.bestComboEver;
@@ -997,14 +1465,113 @@ export class ProgressStore {
         case 'total_clears':
           current = this.data.totalClears;
           break;
+        case 'no_revive_bamboo_clear':
+          current = this.data.noReviveBambooClear ? 1 : 0;
+          break;
         case 'no_revive_high_clear':
-          current = this.data.noReviveHighClear ? 1 : 0;
+          current = this.data.noReviveHighClear || this.data.noReviveVoidClear ? 1 : 0;
+          break;
+        case 'no_revive_void_clear':
+          current = this.data.noReviveVoidClear ? 1 : 0;
+          break;
+        case 'hero_clear_main':
+          current = def.param && this.data.heroClearedMain.includes(def.param as HeroId) ? 1 : 0;
+          break;
+        case 'hero_clear_void':
+          current = def.param && this.data.heroClearedVoid.includes(def.param as HeroId) ? 1 : 0;
+          break;
+        case 'hero_endless_wave':
+          current = def.param ? (this.data.heroBestEndlessWave[def.param as HeroId] ?? 0) : 0;
+          break;
+        case 'all_heroes_clear_main':
+          current = this.data.heroClearedMain.length;
+          break;
+        case 'all_heroes_clear_void':
+          current = this.data.heroClearedVoid.length;
+          break;
+        case 'weapon_heirloom_id':
+          current = def.param ? this.getWeaponMastery(def.param).level : 0;
+          break;
+        case 'synergy_six_tag':
+          current = def.param && this.data.achievedSixSynergyTags.includes(def.param) ? 1 : 0;
           break;
         case 'achieved_six_synergy':
-          current = this.data.achievedSixSynergy ? 1 : 0;
+          current = this.data.achievedSixSynergy || this.data.achievedSixSynergyTags.length > 0 ? 1 : 0;
           break;
         case 'achieved_six_t4':
           current = this.data.achievedSixT4 ? 1 : 0;
+          break;
+        case 'only_melee_clear':
+          current = this.data.onlyMeleeClear ? 1 : 0;
+          break;
+        case 'only_ranged_clear':
+          current = this.data.onlyRangedClear ? 1 : 0;
+          break;
+        case 'six_same_weapon_clear':
+          current = this.data.sixSameWeaponClear ? 1 : 0;
+          break;
+        case 'best_single_weapon_dmg':
+          current = this.data.bestSingleWeaponDamage;
+          break;
+        case 'boss_nodmg_kind':
+          current = def.param && this.data.noDamageBossKinds.includes(def.param) ? 1 : 0;
+          break;
+        case 'speed_main_boss':
+          current = this.data.speedMainBoss ? 1 : 0;
+          break;
+        case 'speed_endless_boss':
+          current = this.data.speedEndlessBoss ? 1 : 0;
+          break;
+        case 'low_hp_clutch':
+          current = this.data.lowHpClutch ? 1 : 0;
+          break;
+        case 'best_resonance_plasma':
+          current = this.data.bestResonancePlasma;
+          break;
+        case 'best_resonance_shatter':
+          current = this.data.bestResonanceShatter;
+          break;
+        case 'best_resonance_lock':
+          current = this.data.bestResonanceLock;
+          break;
+        case 'achieved_all_three_resonances':
+          current = this.data.achievedAllThreeResonances ? 1 : 0;
+          break;
+        case 'achieved_max_armor_75':
+          current = this.data.achievedMaxArmor75 ? 1 : 0;
+          break;
+        case 'achieved_crit_overflow_120':
+          current = this.data.achievedCritOverflow120 ? 1 : 0;
+          break;
+        case 'achieved_high_speed_480':
+          current = this.data.achievedHighSpeed480 ? 1 : 0;
+          break;
+        case 'achieved_high_hp_1000':
+          current = this.data.achievedHighHp1000 ? 1 : 0;
+          break;
+        case 'achieved_max_dodge_60':
+          current = this.data.achievedMaxDodge60 ? 1 : 0;
+          break;
+        case 'best_run_gold_earned':
+          current = this.data.bestRunGoldEarned;
+          break;
+        case 'secret_three_pacts_boss':
+          current = this.data.secretThreePactsBoss ? 1 : 0;
+          break;
+        case 'secret_no_starcore_50':
+          current = this.data.secretNoStarCore50 ? 1 : 0;
+          break;
+        case 'secret_zero_reroll_clear':
+          current = this.data.secretZeroRerollClear ? 1 : 0;
+          break;
+        case 'secret_all_five_relics':
+          current = this.data.secretAllFiveRelics ? 1 : 0;
+          break;
+        case 'best_run_ult_casts':
+          current = this.data.bestRunUltCasts;
+          break;
+        case 'secret_pylon_breaker':
+          current = this.data.secretPylonBreaker ? 1 : 0;
           break;
         case 'endless_wave':
           current = this.data.bestEndlessWave;
@@ -1024,14 +1591,217 @@ export class ProgressStore {
         case 'unlocked_heroes':
           current = this.data.unlockedHeroIds.length;
           break;
+        case 'unlocked_skins':
+          current = this.data.unlockedSkinIds.length;
+          break;
         case 'heirloom_weapons':
           current = heirloomCount;
+          break;
+        case 'maxed_talents':
+          current = maxedTalentsCount;
           break;
       }
       const completed = current >= def.target;
       const claimed = this.data.claimedMilestoneIds.includes(def.id);
       return { def, current: Math.min(current, def.target), completed, claimed };
     });
+  }
+
+  public getAchievementRankInfo(): AchievementRankInfo {
+    const items = this.getMilestoneStates();
+    let points = 0;
+    let maxPoints = 0;
+    let completedCount = 0;
+    const tierCounts: Record<MilestoneTier, { done: number; total: number }> = {
+      bronze: { done: 0, total: 0 },
+      silver: { done: 0, total: 0 },
+      gold: { done: 0, total: 0 },
+      legend: { done: 0, total: 0 },
+      mythic: { done: 0, total: 0 },
+    };
+    for (const item of items) {
+      const pt = MILESTONE_TIER_META[item.def.tier].points;
+      maxPoints += pt;
+      tierCounts[item.def.tier].total += 1;
+      if (item.completed) {
+        points += pt;
+        completedCount += 1;
+        tierCounts[item.def.tier].done += 1;
+      }
+    }
+    const { current, next, unlockedTitles } = resolveAchievementRank(points);
+    const equippedTitle =
+      unlockedTitles.find((t) => t.titleId === this.data.equippedTitleId) ?? current;
+    return {
+      points,
+      maxPoints,
+      completedCount,
+      totalCount: items.length,
+      currentRank: current,
+      nextRank: next,
+      unlockedTitles,
+      equippedTitle,
+      tierCounts,
+    };
+  }
+
+  public equipTitle(titleId: string): boolean {
+    const info = this.getAchievementRankInfo();
+    if (!info.unlockedTitles.some((t) => t.titleId === titleId)) return false;
+    if (this.data.equippedTitleId === titleId) return true;
+    this.data.equippedTitleId = titleId;
+    this.save();
+    return true;
+  }
+
+  /**
+   * 筛选「距离下一个功勋仅一步之遥」推荐目标（优先高进度非隐藏项，链式仅取当前激活阶）
+   */
+  public getNextRecommendedMilestones(limit = 2, activeHeroId?: HeroId): MilestoneProgressItem[] {
+    const all = this.getMilestoneStates();
+    const activeChainIds = new Set<string>();
+    const candidates: MilestoneProgressItem[] = [];
+    for (const item of all) {
+      if (item.completed || item.def.secret) continue;
+      if (item.def.chainId) {
+        if (activeChainIds.has(item.def.chainId)) continue;
+        activeChainIds.add(item.def.chainId);
+      }
+      candidates.push(item);
+    }
+    const tierEase: Record<MilestoneTier, number> = {
+      bronze: 0.08,
+      silver: 0.06,
+      gold: 0.04,
+      legend: 0.02,
+      mythic: 0,
+    };
+    const score = (item: MilestoneProgressItem): number => {
+      const ratio = item.def.target > 0 ? item.current / item.def.target : 0;
+      const hasProgressBoost = ratio > 0 ? 0.35 : 0;
+      const heroBoost = activeHeroId && item.def.param === activeHeroId ? 0.14 : 0;
+      return ratio * 2.2 + hasProgressBoost + heroBoost + tierEase[item.def.tier];
+    };
+    candidates.sort((a, b) => score(b) - score(a));
+    return candidates.slice(0, Math.max(1, limit));
+  }
+
+  /** 将局内幂等峰值/达标标记同步进永久存档（绝不重复累加总击杀/总通关等增量计数器） */
+  private applyRunAchievementPeaks(metrics: RunAchievementMetrics, combo = 0): boolean {
+    let changed = false;
+    const setMax = (
+      key:
+        | 'bestComboEver'
+        | 'bestOverclockEver'
+        | 'bestSingleWeaponDamage'
+        | 'bestResonancePlasma'
+        | 'bestResonanceShatter'
+        | 'bestResonanceLock'
+        | 'bestRunGoldEarned'
+        | 'bestRunUltCasts'
+        | 'bestEndlessWave',
+      val: number,
+    ): void => {
+      const n = Math.max(0, Math.floor(val));
+      if (n > this.data[key]) {
+        this.data[key] = n;
+        changed = true;
+      }
+    };
+    const setTrue = (
+      key:
+        | 'achievedSixSynergy'
+        | 'achievedSixT4'
+        | 'achievedAllThreeResonances'
+        | 'achievedMaxArmor75'
+        | 'achievedCritOverflow120'
+        | 'achievedHighSpeed480'
+        | 'achievedHighHp1000'
+        | 'achievedMaxDodge60'
+        | 'speedMainBoss'
+        | 'speedEndlessBoss'
+        | 'lowHpClutch'
+        | 'secretThreePactsBoss'
+        | 'secretNoStarCore50'
+        | 'secretAllFiveRelics'
+        | 'secretPylonBreaker'
+        | 'sixSameWeaponClear',
+      cond: boolean,
+    ): void => {
+      if (cond && !this.data[key]) {
+        this.data[key] = true;
+        changed = true;
+      }
+    };
+
+    setMax('bestComboEver', combo);
+    setMax('bestOverclockEver', metrics.maxOverclockLevel);
+    setMax('bestSingleWeaponDamage', metrics.maxSingleWeaponDamage);
+    setMax('bestResonancePlasma', metrics.resonancePlasma);
+    setMax('bestResonanceShatter', metrics.resonanceShatter);
+    setMax('bestResonanceLock', metrics.resonanceLock);
+    setMax('bestRunGoldEarned', metrics.goldEarned);
+    setMax('bestRunUltCasts', metrics.ultCasts);
+
+    if (metrics.sixSynergyTags.length > 0) {
+      setTrue('achievedSixSynergy', true);
+      for (const tag of metrics.sixSynergyTags) {
+        if (!this.data.achievedSixSynergyTags.includes(tag)) {
+          this.data.achievedSixSynergyTags.push(tag);
+          changed = true;
+        }
+      }
+    }
+    if (metrics.noDamageBossKinds.length > 0) {
+      for (const kind of metrics.noDamageBossKinds) {
+        if (!this.data.noDamageBossKinds.includes(kind)) {
+          this.data.noDamageBossKinds.push(kind);
+          changed = true;
+        }
+      }
+    }
+
+    setTrue('achievedSixT4', metrics.sixT4Weapons);
+    setTrue('achievedAllThreeResonances', metrics.allThreeResonances);
+    setTrue('achievedMaxArmor75', metrics.maxArmor75);
+    setTrue('achievedCritOverflow120', metrics.critOverflow120);
+    setTrue('achievedHighSpeed480', metrics.highSpeed480);
+    setTrue('achievedHighHp1000', metrics.highHp1000);
+    setTrue('achievedMaxDodge60', metrics.maxDodge60);
+    setTrue('speedMainBoss', metrics.speedMainBoss);
+    setTrue('speedEndlessBoss', metrics.speedEndlessBoss);
+    setTrue('lowHpClutch', metrics.lowHpClutch);
+    setTrue('secretThreePactsBoss', metrics.killedBossWithThreePacts);
+    setTrue('secretNoStarCore50', metrics.noStarCoreEndless50);
+    setTrue('secretAllFiveRelics', metrics.allFiveRelics);
+    setTrue('secretPylonBreaker', metrics.pylonBreaker);
+
+    if (metrics.endless && metrics.waveReached > 0) {
+      setMax('bestEndlessWave', metrics.waveReached);
+      const prevHeroWave = this.data.heroBestEndlessWave[metrics.heroId] ?? 0;
+      if (metrics.waveReached > prevHeroWave) {
+        this.data.heroBestEndlessWave[metrics.heroId] = Math.floor(metrics.waveReached);
+        changed = true;
+      }
+      if (metrics.sixSameWeapon && metrics.waveReached >= 20) {
+        setTrue('sixSameWeaponClear', true);
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * 局内实时同步功勋峰值并返回当前已达成列表（结合未落账的增量击杀/精英/首领，用于触发即时成就弹窗）
+   */
+  public syncLiveRunAchievements(
+    metrics: RunAchievementMetrics,
+    liveCombo = 0,
+    overlay?: LiveAchievementDeltaOverlay,
+  ): MilestoneProgressItem[] {
+    if (this.applyRunAchievementPeaks(metrics, liveCombo)) {
+      this.save();
+    }
+    return this.getMilestoneStates(overlay);
   }
 
   public claimMilestone(milestoneId: string): number {
@@ -1043,11 +1813,77 @@ export class ProgressStore {
     return item.def.rewardStardust;
   }
 
+  // ===== V1.34 星穹危机 Lv.0-5 & 英雄印记 API =====
+
+  public getSelectedCrisisLevel(): CrisisLevel {
+    return clampCrisisLevel(Math.min(this.data.maxCrisisUnlocked, this.data.selectedCrisisLevel));
+  }
+
+  public getMaxCrisisUnlocked(): CrisisLevel {
+    return clampCrisisLevel(this.data.maxCrisisUnlocked);
+  }
+
+  public setSelectedCrisisLevel(level: CrisisLevel): boolean {
+    const lv = clampCrisisLevel(level);
+    if (lv > this.data.maxCrisisUnlocked) return false;
+    this.data.selectedCrisisLevel = lv;
+    this.save();
+    return true;
+  }
+
+  public getHeroMaxCrisisCleared(heroId: HeroId): number | null {
+    const v = this.data.heroMaxCrisisCleared[heroId];
+    return typeof v === 'number' && v >= 0 ? v : null;
+  }
+
+  // ===== V1.35 每日异变特训 API =====
+
+  public getDailyChallengeState(): DailyChallengeSaveState {
+    this.ensureToday();
+    return { ...this.data.dailyChallenge };
+  }
+
+  // ===== V1.36 生涯战绩档案 & 新手 7 日星途目标 API =====
+
+  public getCareerStats(): CareerStatsState {
+    return {
+      ...this.data.career,
+      heroRuns: { ...this.data.career.heroRuns },
+      recentRuns: [...this.data.career.recentRuns],
+    };
+  }
+
+  public getSevenDayStates(): Array<{
+    def: SevenDayGoalDef;
+    unlocked: boolean;
+    completed: boolean;
+    claimed: boolean;
+  }> {
+    this.ensureToday();
+    const loginCount = Math.max(1, this.data.sevenDay.loginDates.length);
+    return SEVEN_DAY_GOALS.map((def) => {
+      const unlocked = loginCount >= def.day;
+      const completed = unlocked && def.check(this.data);
+      const claimed = this.data.sevenDay.claimedDays.includes(def.day);
+      return { def, unlocked, completed, claimed };
+    });
+  }
+
+  public claimSevenDayGoal(day: number): number {
+    const st = this.getSevenDayStates().find((g) => g.def.day === day);
+    if (!st || !st.completed || st.claimed) return 0;
+    this.data.sevenDay.claimedDays.push(day);
+    this.data.stardust += st.def.rewardStardust;
+    this.save();
+    return st.def.rewardStardust;
+  }
+
   public getUnclaimedQuestCount(): number {
     const dailyCount = this.getDailyQuestStates().filter((q) => q.completed && !q.claimed).length;
     const chestCount = this.getDailyBonusChestState().ready ? 1 : 0;
     const msCount = this.getMilestoneStates().filter((m) => m.completed && !m.claimed).length;
-    return dailyCount + chestCount + msCount;
+    const sevenCount = this.getSevenDayStates().filter((g) => g.completed && !g.claimed).length;
+    return dailyCount + chestCount + msCount + sevenCount;
   }
 
   public getUnclaimedRewardTotal(): number {
@@ -1059,6 +1895,9 @@ export class ProgressStore {
     if (chest.ready) total += chest.reward;
     for (const m of this.getMilestoneStates()) {
       if (m.completed && !m.claimed) total += m.def.rewardStardust;
+    }
+    for (const g of this.getSevenDayStates()) {
+      if (g.completed && !g.claimed) total += g.def.rewardStardust;
     }
     return total;
   }
@@ -1086,6 +1925,14 @@ export class ProgressStore {
       if (m.completed && !m.claimed) {
         this.data.claimedMilestoneIds.push(m.def.id);
         totalReward += m.def.rewardStardust;
+        count += 1;
+      }
+    }
+
+    for (const g of this.getSevenDayStates()) {
+      if (g.completed && !g.claimed) {
+        this.data.sevenDay.claimedDays.push(g.def.day);
+        totalReward += g.def.rewardStardust;
         count += 1;
       }
     }
@@ -1258,6 +2105,7 @@ export class ProgressStore {
     runMeta?: {
       chapterId?: ChapterId;
       endless?: boolean;
+      heroId?: HeroId;
       heroName?: string;
       weaponKills?: Record<string, number>;
       weaponMaxTier?: Record<string, number>;
@@ -1270,14 +2118,31 @@ export class ProgressStore {
       maxSynergyLevel?: number;
       t4WeaponCount?: number;
       maxOverclockLevel?: number;
+      /** V1.33「108 项星穹功勋」增量精英/首领与完整单局快照 */
+      deltaElitesKilled?: number;
+      deltaBossesKilled?: number;
+      achMetrics?: RunAchievementMetrics;
+      /** V1.34–V1.36 危机难度、每日异变特训与生涯战绩明细 */
+      crisisLevel?: CrisisLevel;
+      isDailyChallenge?: boolean;
+      dailyScore?: number;
+      totalRunDamage?: number;
+      runDurationSec?: number;
+      finalWeapons?: Array<{ defId: string; tier: number; overclockLevel: number }>;
     },
   ): RunUnlockResult {
     this.ensureToday();
     const kills = Math.max(0, Math.floor(killsThisRun));
     const wave = Math.max(0, Math.floor(waveReached));
     const combo = Math.max(0, Math.floor(maxCombo));
+    const deltaElites = Math.max(0, Math.floor(runMeta?.deltaElitesKilled ?? 0));
+    const deltaBosses = Math.max(0, Math.floor(runMeta?.deltaBossesKilled ?? 0));
+    const heroId: HeroId = runMeta?.heroId ?? runMeta?.achMetrics?.heroId ?? this.data.selectedHeroId;
+    const crisisLevel: CrisisLevel = runMeta?.endless || runMeta?.isDailyChallenge ? 0 : clampCrisisLevel(runMeta?.crisisLevel ?? 0);
 
     this.data.totalKills += kills;
+    this.data.totalElitesKilled += deltaElites;
+    this.data.totalBossesKilled += deltaBosses;
     this.data.bestWave = Math.max(this.data.bestWave, wave);
     this.data.bestComboEver = Math.max(this.data.bestComboEver, combo);
     if (runMeta?.maxOverclockLevel && runMeta.maxOverclockLevel > this.data.bestOverclockEver) {
@@ -1289,20 +2154,55 @@ export class ProgressStore {
     if ((runMeta?.t4WeaponCount ?? 0) >= 6) {
       this.data.achievedSixT4 = true;
     }
+    if (runMeta?.achMetrics) {
+      this.applyRunAchievementPeaks(runMeta.achMetrics, combo);
+    }
     if (cleared) {
       this.data.totalClears += 1;
       const cid = runMeta?.chapterId ?? 'bamboo';
       if (!this.data.clearedChapters.includes(cid)) {
         this.data.clearedChapters.push(cid);
       }
-      if (!runMeta?.revivedThisRun && (cid === 'shrine' || cid === 'void')) {
-        this.data.noReviveHighClear = true;
+      if (heroId in HEROES && !this.data.heroClearedMain.includes(heroId)) {
+        this.data.heroClearedMain.push(heroId);
+      }
+      if (!runMeta?.endless && !runMeta?.isDailyChallenge) {
+        const nextUnlock = clampCrisisLevel(crisisLevel + 1);
+        if (nextUnlock > this.data.maxCrisisUnlocked) {
+          this.data.maxCrisisUnlocked = nextUnlock;
+        }
+        if (heroId in HEROES) {
+          const prevHeroCrisis = this.data.heroMaxCrisisCleared[heroId] ?? -1;
+          if (crisisLevel > prevHeroCrisis) {
+            this.data.heroMaxCrisisCleared[heroId] = crisisLevel;
+          }
+        }
+      }
+      if (cid === 'void' && heroId in HEROES && !this.data.heroClearedVoid.includes(heroId)) {
+        this.data.heroClearedVoid.push(heroId);
+      }
+      if (!runMeta?.revivedThisRun) {
+        if (cid === 'bamboo') this.data.noReviveBambooClear = true;
+        if (cid === 'shrine' || cid === 'void') this.data.noReviveHighClear = true;
+        if (cid === 'void') this.data.noReviveVoidClear = true;
+      }
+      if (runMeta?.achMetrics) {
+        if (runMeta.achMetrics.onlyMeleeWeapons) this.data.onlyMeleeClear = true;
+        if (runMeta.achMetrics.onlyRangedWeapons) this.data.onlyRangedClear = true;
+        if (runMeta.achMetrics.sixSameWeapon) this.data.sixSameWeaponClear = true;
+        if (runMeta.achMetrics.shopRerollsUsed === 0) this.data.secretZeroRerollClear = true;
       }
     }
 
     if (runMeta?.endless) {
       const displayKills = runMeta.totalRunKillsForStardust ?? kills;
       this.data.bestEndlessWave = Math.max(this.data.bestEndlessWave, wave);
+      if (heroId in HEROES && wave > (this.data.heroBestEndlessWave[heroId] ?? 0)) {
+        this.data.heroBestEndlessWave[heroId] = wave;
+      }
+      if (runMeta.achMetrics?.sixSameWeapon && wave >= 20) {
+        this.data.sixSameWeaponClear = true;
+      }
       this.data.endlessRecords.push({
         heroName: runMeta.heroName ?? '星刃猫侠',
         chapterName: CHAPTERS[runMeta.chapterId ?? 'bamboo'].name,
@@ -1355,14 +2255,79 @@ export class ProgressStore {
       }
     }
 
-    const totalDustTarget = calculateRunStardust(
+    const baseDustTarget = calculateRunStardust(
       runMeta?.totalRunKillsForStardust ?? kills,
       wave,
       cleared,
     );
+    const crisisBonusMult =
+      !runMeta?.endless && !runMeta?.isDailyChallenge
+        ? 1 + CRISIS_LEVELS[crisisLevel].stardustBonusPct
+        : 1;
+    let totalDustTarget = Math.round(baseDustTarget * crisisBonusMult);
+    // V1.35 每日异变特训首日打卡奖励（参与 +80、首通 +240，每日一次防刷通胀）
+    let dailyBonusDust = 0;
+    if (runMeta?.isDailyChallenge) {
+      const dc = this.data.dailyChallenge;
+      if (!runMeta.incremental) dc.attemptsToday += 1;
+      const sc = Math.max(0, Math.floor(runMeta.dailyScore ?? 0));
+      dc.bestWaveToday = Math.max(dc.bestWaveToday, wave);
+      dc.bestScoreToday = Math.max(dc.bestScoreToday, sc);
+      dc.bestScoreEver = Math.max(dc.bestScoreEver, sc);
+      if (!dc.participationClaimedToday) {
+        dc.participationClaimedToday = true;
+        dailyBonusDust += 80;
+      }
+      if (cleared) {
+        if (!dc.clearedToday) dc.totalClears += 1;
+        dc.clearedToday = true;
+        if (!dc.clearRewardClaimedToday) {
+          dc.clearRewardClaimedToday = true;
+          dailyBonusDust += 240;
+        }
+      }
+    }
+    totalDustTarget += dailyBonusDust;
     const alreadyAwarded = Math.max(0, Math.floor(runMeta?.stardustAlreadyAwarded ?? 0));
     const stardustEarned = Math.max(0, totalDustTarget - alreadyAwarded);
     this.data.stardust += stardustEarned;
+
+    // V1.36 生涯战绩统计与最近 10 局战报档案
+    if (!runMeta?.incremental) {
+      this.data.career.totalRuns += 1;
+      if (heroId in HEROES) {
+        this.data.career.heroRuns[heroId] = (this.data.career.heroRuns[heroId] ?? 0) + 1;
+      }
+    }
+    if (cleared) {
+      this.data.career.totalVictories += 1;
+    }
+    const runDur = Math.max(0, Math.floor(runMeta?.runDurationSec ?? 0));
+    if (runDur > 0 && !runMeta?.incremental) {
+      this.data.career.totalPlaySec += runDur;
+    }
+    const totalDmg = Math.max(0, Math.floor(runMeta?.totalRunDamage ?? 0));
+    if (totalDmg > this.data.career.bestRunDamage) {
+      this.data.career.bestRunDamage = totalDmg;
+    }
+    if (runMeta?.finalWeapons) {
+      const entry: RunHistoryEntry = {
+        dateKey: this.data.daily.dateKey,
+        mode: runMeta.isDailyChallenge ? 'daily' : runMeta.endless ? 'endless' : 'chapter',
+        chapterId: runMeta.chapterId ?? 'bamboo',
+        crisisLevel,
+        heroId,
+        heroName: runMeta.heroName ?? HEROES[heroId]?.name ?? '星刃猫侠',
+        wave,
+        kills: runMeta.totalRunKillsForStardust ?? kills,
+        totalDamage: totalDmg,
+        cleared,
+        weapons: runMeta.finalWeapons.slice(0, 6),
+        durationSec: runDur,
+      };
+      this.data.career.recentRuns.unshift(entry);
+      this.data.career.recentRuns = this.data.career.recentRuns.slice(0, 10);
+    }
 
     const unlocks = this.syncProgressUnlocks();
     this.save();

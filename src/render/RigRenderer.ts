@@ -1448,6 +1448,7 @@ export class RigRenderer {
       this.drawArena(ctx, engine.chapterId, engine.elapsedSec);
       this.drawUltZones(ctx, engine);
       this.drawHazards(ctx, engine);
+      this.drawArenaEvents(ctx, engine);
       this.drawDustAndRings(ctx, engine);
       this.drawPickups(ctx, engine);
       this.drawAfterimages(ctx, engine);
@@ -1482,6 +1483,11 @@ export class RigRenderer {
       this.drawFloatingTexts(ctx, engine);
     } finally {
       ctx.restore();
+    }
+
+    // V1.36 离屏补给晶箱与风险祭坛贴边方向箭头（借鉴 Vampire Survivors / Brotato 离屏战术引导）
+    if (engine.phase === 'combat') {
+      this.drawOffscreenEventIndicators(ctx, engine);
     }
 
     // 大招瞬间微暗舞台聚光灯（让技能光柱与法阵特效视觉对比度拉满）
@@ -2152,6 +2158,160 @@ export class RigRenderer {
   }
 
   /** 地面主题预警阵（Hades / Furi 级精准读招：外锁框 + 实时扩张倒计时环 + 临爆白闪 + 首领主题阵纹） */
+  /** V1.36 绘制离屏补给晶箱与风险祭坛的贴边方向箭头（仅在目标超出视口时显示，零干扰） */
+  private drawOffscreenEventIndicators(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const padX = 44;
+    const padTop = 76;
+    const padBottom = 88;
+    const drawEdgeArrow = (worldX: number, worldY: number, color: string, badge: string): void => {
+      const sx = worldX - this.camX;
+      const sy = worldY - this.camY;
+      if (sx >= 18 && sx <= this.viewW - 18 && sy >= 18 && sy <= this.viewH - 18) return;
+
+      const cx = this.viewW / 2;
+      const cy = this.viewH / 2;
+      const dx = sx - cx;
+      const dy = sy - cy;
+      const ang = Math.atan2(dy, dx);
+      const maxDx = Math.max(40, this.viewW / 2 - padX);
+      const maxDyTop = Math.max(40, cy - padTop);
+      const maxDyBot = Math.max(40, this.viewH - padBottom - cy);
+      const tx = Math.abs(dx) > 1e-4 ? maxDx / Math.abs(dx) : Infinity;
+      const ty = dy < -1e-4 ? maxDyTop / Math.abs(dy) : dy > 1e-4 ? maxDyBot / Math.abs(dy) : Infinity;
+      const scale = Math.min(tx, ty, 1);
+      const ix = cx + dx * scale;
+      const iy = cy + dy * scale;
+      const pulse = 0.86 + Math.sin(engine.elapsedSec * 7.2) * 0.14;
+
+      ctx.save();
+      ctx.translate(ix, iy);
+      ctx.globalAlpha = pulse;
+
+      // 发光胶囊底衬
+      ctx.fillStyle = 'rgba(10, 16, 34, 0.9)';
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // 指向目标的尖锐外箭头
+      ctx.save();
+      ctx.rotate(ang);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.moveTo(23, 0);
+      ctx.lineTo(15, -5.5);
+      ctx.lineTo(15, 5.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(badge, 0, 1);
+      ctx.restore();
+    };
+
+    for (const c of engine.supplyCrates) {
+      const col = c.reward === 'magnet' ? '#38bdf8' : c.reward === 'heal' ? '#34d399' : '#fbbf24';
+      const ico = c.reward === 'magnet' ? '🧲' : c.reward === 'heal' ? '💚' : '⚡';
+      drawEdgeArrow(c.x, c.y, col, ico);
+    }
+    if (engine.riskAltar && !engine.riskAltar.activated) {
+      drawEdgeArrow(engine.riskAltar.x, engine.riskAltar.y, '#c084fc', '✦');
+    }
+  }
+
+  /** V1.35 渲染局内微交互事件：风险契约祭坛与霓虹补给晶箱 */
+  private drawArenaEvents(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
+    const t = engine.elapsedSec;
+    if (engine.riskAltar && !engine.riskAltar.activated) {
+      const a = engine.riskAltar;
+      const pct = Math.max(0, Math.min(1, a.holdSec / Math.max(0.1, a.targetHoldSec)));
+      const pulse = 0.85 + Math.sin(t * 4.2) * 0.15;
+      ctx.save();
+      ctx.translate(a.x, a.y);
+      ctx.fillStyle = `rgba(168, 85, 247, ${0.12 + pct * 0.18})`;
+      ctx.beginPath();
+      ctx.arc(0, 0, a.radius, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = `rgba(192, 132, 252, ${0.55 * pulse})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, a.radius, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      if (pct > 0) {
+        ctx.strokeStyle = '#fde047';
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.radius - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
+        ctx.stroke();
+      }
+
+      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`✦ 祭坛 -${Math.round(a.hpCostPct * 100)}%血 → +${a.goldReward}金`, 0, -a.radius - 10);
+      ctx.font = '10px "Microsoft YaHei", sans-serif';
+      ctx.fillStyle = '#e9d5ff';
+      ctx.fillText(pct > 0 ? `充能 ${Math.round(pct * 100)}%` : '站入 1.8s 激活', 0, 5);
+      ctx.restore();
+    }
+
+    for (const c of engine.supplyCrates) {
+      const col = c.reward === 'magnet' ? '#38bdf8' : c.reward === 'heal' ? '#34d399' : '#fbbf24';
+      const label = c.reward === 'magnet' ? '🧲 磁铁箱' : c.reward === 'heal' ? '💚 修复箱' : '⚡ 过载箱';
+      const bob = Math.sin(c.pulsePhase) * 3.5;
+      ctx.save();
+      ctx.translate(c.x, c.y + bob);
+
+      // 底部光环
+      ctx.strokeStyle = `${col}88`;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, 4 - bob, c.radius + 5 + Math.sin(c.pulsePhase) * 2, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // 六边形霓虹晶箱本体
+      ctx.fillStyle = c.flashTimer > 0 ? '#ffffff' : 'rgba(13, 21, 42, 0.94)';
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const ang = (k / 6) * Math.PI * 2 - Math.PI / 6;
+        const px = Math.cos(ang) * c.radius;
+        const py = Math.sin(ang) * c.radius;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = col;
+      ctx.fillText(label, 0, -c.radius - 8);
+
+      if (c.hp < c.maxHp) {
+        const bw = 34;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(-bw / 2, c.radius + 5, bw, 4);
+        ctx.fillStyle = col;
+        ctx.fillRect(-bw / 2, c.radius + 5, bw * Math.max(0, c.hp / Math.max(1, c.maxHp)), 4);
+      }
+      ctx.restore();
+    }
+  }
+
   private drawHazards(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const isClassic = getVisualProfile().vfxPack === 'classic_v1';
     for (const h of engine.hazards) {

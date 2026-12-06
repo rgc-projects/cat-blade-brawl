@@ -1,4 +1,137 @@
-import { BlessingDef, ChapterId, EnemyKind, WaveType } from './types';
+import { BlessingDef, ChapterId, CrisisLevel, EnemyKind, WaveType } from './types';
+
+export interface CrisisDef {
+  level: CrisisLevel;
+  code: string;
+  name: string;
+  shortLabel: string;
+  badgeText: string;
+  hpMult: number;
+  dmgMult: number;
+  enemySpeedMult: number;
+  enemyProjSpeedMult: number;
+  stardustBonusPct: number;
+  rerollExtraCost: number;
+  invulnSec: number;
+  color: string;
+  summary: string;
+}
+
+/** V1.34「星穹危机」主线难度阶梯（危机 Lv.0 ~ Lv.5，参考 Brotato Danger 0-5 + Hades 热度词条） */
+export const CRISIS_LEVELS: Record<CrisisLevel, CrisisDef> = {
+  0: {
+    level: 0,
+    code: 'D0',
+    name: '标准突围',
+    shortLabel: 'Lv.0 标准',
+    badgeText: '标准通关',
+    hpMult: 1.0,
+    dmgMult: 1.0,
+    enemySpeedMult: 1.0,
+    enemyProjSpeedMult: 1.0,
+    stardustBonusPct: 0,
+    rerollExtraCost: 0,
+    invulnSec: 0.72,
+    color: '#34d399',
+    summary: '基准难度 · 标准波次与首领节奏',
+  },
+  1: {
+    level: 1,
+    code: 'D1',
+    name: '危机 I · 警报',
+    shortLabel: 'Lv.1 警报',
+    badgeText: '危机I',
+    hpMult: 1.12,
+    dmgMult: 1.1,
+    enemySpeedMult: 1.03,
+    enemyProjSpeedMult: 1.0,
+    stardustBonusPct: 0.2,
+    rerollExtraCost: 0,
+    invulnSec: 0.72,
+    color: '#38bdf8',
+    summary: '敌血+12% 敌伤+10% · 第4/8波增派金冠精英 · 星尘 +20%',
+  },
+  2: {
+    level: 2,
+    code: 'D2',
+    name: '危机 II · 压境',
+    shortLabel: 'Lv.2 压境',
+    badgeText: '危机II',
+    hpMult: 1.26,
+    dmgMult: 1.22,
+    enemySpeedMult: 1.06,
+    enemyProjSpeedMult: 1.12,
+    stardustBonusPct: 0.4,
+    rerollExtraCost: 0,
+    invulnSec: 0.72,
+    color: '#a78bfa',
+    summary: '敌血+26% 敌伤+22% · 弹速+12% 与更密集精英压制 · 星尘 +40%',
+  },
+  3: {
+    level: 3,
+    code: 'D3',
+    name: '危机 III · 狂潮',
+    shortLabel: 'Lv.3 狂潮',
+    badgeText: '危机III',
+    hpMult: 1.42,
+    dmgMult: 1.35,
+    enemySpeedMult: 1.09,
+    enemyProjSpeedMult: 1.14,
+    stardustBonusPct: 0.6,
+    rerollExtraCost: 2,
+    invulnSec: 0.72,
+    color: '#f59e0b',
+    summary: '敌血+42% 敌伤+35% · 狂潮密度+22%、商店首刷+2金 · 星尘 +60%',
+  },
+  4: {
+    level: 4,
+    code: 'D4',
+    name: '危机 IV · 过载',
+    shortLabel: 'Lv.4 过载',
+    badgeText: '危机IV',
+    hpMult: 1.6,
+    dmgMult: 1.5,
+    enemySpeedMult: 1.12,
+    enemyProjSpeedMult: 1.16,
+    stardustBonusPct: 0.8,
+    rerollExtraCost: 2,
+    invulnSec: 0.68,
+    color: '#fb7185',
+    summary: '敌血+60% 敌伤+50% · 第10波升级双子精英同台 · 星尘 +80%',
+  },
+  5: {
+    level: 5,
+    code: 'D5',
+    name: '危机 V · 极境',
+    shortLabel: 'Lv.5 极境',
+    badgeText: '👑危机V',
+    hpMult: 1.8,
+    dmgMult: 1.65,
+    enemySpeedMult: 1.15,
+    enemyProjSpeedMult: 1.2,
+    stardustBonusPct: 1.0,
+    rerollExtraCost: 3,
+    invulnSec: 0.61,
+    color: '#fde047',
+    summary: '敌血+80% 敌伤+65% · 关底Boss伴随支援精英、无敌帧缩至0.61s · 星尘 +100%',
+  },
+};
+
+export const CRISIS_LEVEL_LIST: CrisisDef[] = [
+  CRISIS_LEVELS[0],
+  CRISIS_LEVELS[1],
+  CRISIS_LEVELS[2],
+  CRISIS_LEVELS[3],
+  CRISIS_LEVELS[4],
+  CRISIS_LEVELS[5],
+];
+
+export function clampCrisisLevel(raw: unknown): CrisisLevel {
+  const n = Math.floor(Number(raw) || 0);
+  if (n <= 0) return 0;
+  if (n >= 5) return 5;
+  return n as CrisisLevel;
+}
 
 export interface ChapterWaveSpec {
   wave: number;
@@ -238,10 +371,33 @@ export function getWaveSpecForRun(
   chapterId: ChapterId,
   waveIndex: number,
   endless: boolean,
+  crisisLevel: CrisisLevel = 0,
 ): ChapterWaveSpec {
   const ch = CHAPTERS[chapterId];
   if (!endless) {
-    return ch.waves[Math.min(waveIndex, ch.waves.length - 1)];
+    const base = ch.waves[Math.min(waveIndex, ch.waves.length - 1)];
+    if (crisisLevel <= 0) return base;
+    const spec: ChapterWaveSpec = { ...base, pool: [...base.pool] };
+    const waveNum = spec.wave;
+    // Lv.1+：第 4 / 8 波增派额外金冠精英突袭
+    if (crisisLevel >= 1 && (waveNum === 4 || waveNum === 8) && !spec.bossKind) {
+      spec.hasElite = true;
+      spec.eliteCount = Math.max(1, spec.eliteCount ?? 0);
+      spec.waveType = 'elite';
+    }
+    // Lv.3+：狂潮波刷怪密度 +22%
+    if (crisisLevel >= 3 && spec.isHorde) {
+      spec.spawnIntervalSec = Math.max(0.11, Number((spec.spawnIntervalSec * 0.82).toFixed(3)));
+      spec.maxAlive = Math.min(108, Math.round(spec.maxAlive * 1.22));
+    }
+    // Lv.4+：第 10 波升级为双子精英同台围猎
+    if (crisisLevel >= 4 && waveNum === 10 && !spec.bossKind) {
+      spec.hasElite = true;
+      spec.eliteCount = 2;
+      spec.eliteStagger = false;
+      spec.waveType = 'elite';
+    }
+    return spec;
   }
   const waveNum = waveIndex + 1;
   const isBossWave = waveNum % 5 === 0;

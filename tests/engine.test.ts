@@ -4,16 +4,18 @@ import {
   BLESSINGS,
   CHAPTER_LIST,
   CHAPTERS,
+  CRISIS_LEVELS,
   ENDLESS_APEX_BLESSINGS,
   getEndlessScaling,
   getWaveEliteCount,
   getWavePreviewInfo,
   getWaveSpecForRun,
 } from '@core/chapters';
+import { calculateDailyChallengeScore, getDailyChallengeSpec } from '@core/dailyChallenge';
 import { ARENA_H, ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
-import { getTalentUpgradeCost } from '@core/meta';
+import { ACHIEVEMENT_RANKS, getTalentUpgradeCost, MILESTONE_CATEGORY_ORDER, MILESTONES } from '@core/meta';
 import { AdManager, TAPTAP_AD_SPACE_PORTRAIT } from '@platform/AdManager';
 import { ProgressStore, StorageBackend } from '@platform/ProgressStore';
 import {
@@ -253,7 +255,7 @@ describe('Milestone 1: 12 Weapons, 5 Synergies, Shop Lock/Sell, Pause & DPS', ()
   it('exposes 12 weapons, 5 synergies, and 20 items and activates 6-blade wave & chain lightning', () => {
     expect(WEAPON_LIST).toHaveLength(12);
     expect(SYNERGY_LIST).toHaveLength(5);
-    expect(ITEMS).toHaveLength(20);
+    expect(ITEMS).toHaveLength(40);
 
     const engine = new GameEngine(() => 0.1);
     engine.startNewRun('star_cat');
@@ -946,7 +948,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       },
     };
     const store = new ProgressStore(backend, () => '2026-12-02');
-    expect(store.getMilestoneStates()).toHaveLength(24);
+    expect(store.getMilestoneStates()).toHaveLength(108);
 
     store.recordRunResult(320, 10, true, 40, { chapterId: 'bamboo' });
     const msList = store.getMilestoneStates();
@@ -958,8 +960,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
     const beforeDust = store.getSnapshot().stardust;
     const reward = store.claimMilestone('ms_clear_bamboo');
-    expect(reward).toBe(180);
-    expect(store.getSnapshot().stardust).toBe(beforeDust + 180);
+    expect(reward).toBe(clearMs!.def.rewardStardust);
+    expect(store.getSnapshot().stardust).toBe(beforeDust + reward);
     expect(store.claimMilestone('ms_clear_bamboo')).toBe(0);
   });
 
@@ -3287,9 +3289,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     };
     const store = new ProgressStore(backend, () => '2026-12-05');
     const initialMs = store.getMilestoneStates();
-    expect(initialMs).toHaveLength(24);
+    expect(initialMs).toHaveLength(108);
     const categories = new Set(initialMs.map((m) => m.def.category));
-    expect(categories).toEqual(new Set(['combat', 'challenge', 'endless', 'collection']));
+    expect(categories).toEqual(new Set(MILESTONE_CATEGORY_ORDER));
 
     // 模拟高难无复活通关 CH.02 + 满 6 羁绊 + 六柄 T4 + 超频 +10 + 180 连击
     store.recordRunResult(2600, 15, true, 180, {
@@ -3694,5 +3696,672 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(hitRes.taken).toBe(expectedTaken);
     expect(recordedHitTaken).toBe(expectedTaken);
     expect(hitEng.playerInvincibleTimer).toBeCloseTo(0.72, 2);
+  });
+
+  it('implements V1.33 108-achievement Starlight Honors system (unique IDs, 24 legacy preserved, V4->V5 migration, live trackers, ranks/titles & next-goal hint)', () => {
+    // 1. 严格 108 项唯一成就、6 大分类配比、6 项隐藏功勋、防通胀星尘预算、24 项原 ID 100% 保留、零敏感词
+    expect(MILESTONES).toHaveLength(108);
+    expect(new Set(MILESTONES.map((m) => m.id)).size).toBe(108);
+    const byCat = Object.fromEntries(
+      MILESTONE_CATEGORY_ORDER.map((c) => [c, MILESTONES.filter((m) => m.category === c).length]),
+    );
+    expect(byCat).toEqual({
+      heroes: 18,
+      arsenal: 24,
+      combat: 14,
+      challenge: 16,
+      builds: 16,
+      endless: 20,
+    });
+    const secrets = MILESTONES.filter((m) => m.secret);
+    expect(secrets).toHaveLength(6);
+    for (const s of secrets) {
+      expect(s.secretHint && s.secretHint.length > 5).toBe(true);
+    }
+
+    const legacy24Ids = [
+      'ms_kills_300',
+      'ms_kills_1500',
+      'ms_kills_5000',
+      'ms_kills_20000',
+      'ms_combo_100',
+      'ms_combo_250',
+      'ms_clear_bamboo',
+      'ms_clear_shrine',
+      'ms_clear_void',
+      'ms_no_revive_high',
+      'ms_six_synergy',
+      'ms_six_t4',
+      'ms_total_clears_5',
+      'ms_endless_15',
+      'ms_endless_30',
+      'ms_endless_50',
+      'ms_endless_80',
+      'ms_overclock_5',
+      'ms_codex_weapons',
+      'ms_codex_enemies',
+      'ms_codex_blessings',
+      'ms_all_heroes',
+      'ms_heirloom_1',
+      'ms_heirloom_4',
+    ];
+    const allIds = new Set(MILESTONES.map((m) => m.id));
+    for (const oldId of legacy24Ids) {
+      expect(allIds.has(oldId)).toBe(true);
+    }
+
+    const totalStardustPool = MILESTONES.reduce((acc, m) => acc + m.rewardStardust, 0);
+    expect(totalStardustPool).toBeGreaterThanOrEqual(22000);
+    expect(totalStardustPool).toBeLessThanOrEqual(34000);
+
+    const achText = MILESTONES.map((m) => `${m.title} ${m.desc} ${m.secretHint ?? ''}`).join(' ');
+    for (const banned of ['武士骨兵', '骷髅', '黑市', '死光', '血月', '血铸', '初号紫机']) {
+      expect(achText).not.toContain(banned);
+    }
+
+    // 2. V4 老存档无损迁移到 V5：已领老成就保留、老数据自动追溯点亮新段位与新成就
+    const mem = new Map<string, string>();
+    const backend: StorageBackend = {
+      getItem: (k) => mem.get(k) ?? null,
+      setItem: (k, v) => mem.set(k, v),
+    };
+    mem.set(
+      'cat_blade_brawl_progress_v1',
+      JSON.stringify({
+        version: 4,
+        selectedHeroId: 'star_cat',
+        unlockedHeroIds: ['star_cat', 'flame_fox', 'mecha_cat', 'frost_blade', 'cyber_rabbit', 'shadow_king'],
+        unlockedSkinIds: HERO_SKINS.slice(0, 6).map((s) => s.id),
+        totalKills: 55000,
+        bestComboEver: 520,
+        totalClears: 21,
+        clearedChapters: ['bamboo', 'shrine', 'void'],
+        bestEndlessWave: 105,
+        bestOverclockEver: 11,
+        claimedMilestoneIds: ['ms_kills_300', 'ms_clear_bamboo'],
+        weaponMastery: {
+          katana: { kills: 500, maxTier: 4, level: 5 },
+          crossbow: { kills: 400, maxTier: 4, level: 5 },
+        },
+        talents: {
+          vitality: 12,
+          might: 12,
+          agility: 10,
+          fortune: 10,
+          focus: 10,
+          haste: 10,
+        },
+      }),
+    );
+    const migrated = new ProgressStore(backend, () => '2026-12-06');
+    const snap = migrated.getSnapshot();
+    expect(snap.version).toBe(6);
+    expect(snap.claimedMilestoneIds).toContain('ms_kills_300');
+    expect(snap.claimedMilestoneIds).toContain('ms_clear_bamboo');
+    const migMs = migrated.getMilestoneStates();
+    expect(migMs.find((m) => m.def.id === 'ms_kills_50000')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_combo_500')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_endless_100')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_overclock_10')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_heirloom_w_katana')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_skins_6')?.completed).toBe(true);
+    expect(migMs.find((m) => m.def.id === 'ms_max_all_talents')?.completed).toBe(true);
+
+    // 段位与可佩戴称号切换校验
+    const rankInfo = migrated.getAchievementRankInfo();
+    expect(rankInfo.points).toBeGreaterThanOrEqual(400);
+    expect(rankInfo.currentRank.rank).toBeGreaterThanOrEqual(3);
+    const targetTitle = rankInfo.unlockedTitles[rankInfo.unlockedTitles.length - 1];
+    expect(migrated.equipTitle(targetTitle.titleId)).toBe(true);
+    expect(migrated.getAchievementRankInfo().equippedTitle.titleId).toBe(targetTitle.titleId);
+    // 未解锁最高段位称号禁止装备
+    const lockedTop = ACHIEVEMENT_RANKS[ACHIEVEMENT_RANKS.length - 1];
+    if (rankInfo.points < lockedTop.minPoints) {
+      expect(migrated.equipTitle(lockedTop.titleId)).toBe(false);
+    }
+
+    // 3. 局内 GameEngine 实时埋点 + syncLiveRunAchievements 不重复累加总击杀 + recordRunResult 结算全指标
+    const eng = new GameEngine(() => 0.42);
+    eng.startNewRun('frost_blade', undefined, {}, { chapterId: 'void', endless: false });
+    eng.weapons = [];
+    for (let i = 0; i < 6; i++) {
+      eng.addOrMergeWeapon('katana', 4, false);
+    }
+    eng.weapons[0].damageDealt = 1_250_000;
+    eng.stats.armor = 58;
+    eng.stats.critBonus = 1.25;
+    eng.stats.moveSpeed = 590;
+    eng.stats.maxHp = 1120;
+    eng.stats.dodgeChance = 0.62;
+    eng.triggerDashSlash({ moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false }); // 释放 1 次英雄主动大招
+
+    const metrics = eng.getRunAchievementMetrics();
+    expect(metrics.onlyMeleeWeapons).toBe(true);
+    expect(metrics.onlyRangedWeapons).toBe(false);
+    expect(metrics.sixSameWeapon).toBe(true);
+    expect(metrics.sixT4Weapons).toBe(true);
+    expect(metrics.sixSynergyTags).toContain('blade');
+    expect(metrics.maxArmor75).toBe(true);
+    expect(metrics.critOverflow120).toBe(true);
+    expect(metrics.highSpeed480).toBe(true);
+    expect(metrics.highHp1000).toBe(true);
+    expect(metrics.maxDodge60).toBe(true);
+    expect(metrics.ultCasts).toBe(1);
+    expect(metrics.shopRerollsUsed).toBe(0);
+    expect(metrics.maxSingleWeaponDamage).toBe(1_250_000);
+
+    const freshMem = new Map<string, string>();
+    const freshStore = new ProgressStore(
+      {
+        getItem: (k) => freshMem.get(k) ?? null,
+        setItem: (k, v) => freshMem.set(k, v),
+      },
+      () => '2026-12-06',
+    );
+    // 实时同步传入 liveDeltaKills=320 时可触发即时弹窗判断，但不得提前篡改 totalKills 防止结算双倍计数
+    const liveStates = freshStore.syncLiveRunAchievements(metrics, 120, { liveDeltaKills: 320 });
+    expect(liveStates.find((m) => m.def.id === 'ms_kills_300')?.completed).toBe(true);
+    expect(freshStore.getSnapshot().totalKills).toBe(0);
+    expect(freshStore.getMilestoneStates().find((m) => m.def.id === 'ms_max_armor_75')?.completed).toBe(true);
+    expect(freshStore.getMilestoneStates().find((m) => m.def.id === 'ms_syn6_blade')?.completed).toBe(true);
+
+    // 正式通关结算：点亮英雄制霸、零复活虚空、纯近战、六把相同武器、零刷宗师、百万兵锋
+    freshStore.recordRunResult(320, 20, true, 120, {
+      chapterId: 'void',
+      heroId: 'frost_blade',
+      revivedThisRun: false,
+      deltaElitesKilled: 6,
+      deltaBossesKilled: 2,
+      achMetrics: metrics,
+    });
+    expect(freshStore.getSnapshot().totalKills).toBe(320);
+    expect(freshStore.getSnapshot().totalElitesKilled).toBe(6);
+    expect(freshStore.getSnapshot().totalBossesKilled).toBe(2);
+    const settled = freshStore.getMilestoneStates();
+    expect(settled.find((m) => m.def.id === 'ms_hero_frost_blade_clear')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_hero_frost_blade_void')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_no_revive_void')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_only_melee_clear')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_six_same_weapon')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_secret_zero_reroll')?.completed).toBe(true);
+    expect(settled.find((m) => m.def.id === 'ms_weapon_dmg_1m')?.completed).toBe(true);
+
+    // 战后「距下一个功勋仅一步之遥」推荐必须跳过已完成与神秘隐藏项，且每条链只推当前激活阶
+    const recs = freshStore.getNextRecommendedMilestones(3, 'frost_blade');
+    expect(recs.length).toBe(3);
+    for (const r of recs) {
+      expect(r.completed).toBe(false);
+      expect(Boolean(r.def.secret)).toBe(false);
+    }
+  });
+
+  it('implements V1.34–V1.36 completeness upgrade (40 items + passive hooks, Crisis Lv.0-5, deterministic Daily Run, arena crates/altars, career & 7-day goals)', () => {
+    // 1. 40 件道具完整性、唯一性、零敏感词、正负博弈安全钳制与 maxStacks 上限拦截
+    expect(ITEMS).toHaveLength(40);
+    expect(new Set(ITEMS.map((i) => i.id)).size).toBe(40);
+    const allItemCopy = ITEMS.map((i) => `${i.name} ${i.description} ${i.passiveSummary ?? ''}`).join(' ');
+    for (const banned of ['武士骨兵', '骷髅', '黑市', '死光', '血月', '血铸', '初号紫机']) {
+      expect(allItemCopy).not.toContain(banned);
+    }
+
+    const eng = new GameEngine(() => 0.42);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    eng.gold = 500;
+    eng.grantItemForSim('glass_prism');
+    eng.grantItemForSim('adrenaline_vial');
+    eng.grantItemForSim('sniper_monocle');
+    expect(eng.stats.maxHp).toBeGreaterThanOrEqual(40);
+    expect(eng.stats.armor).toBeGreaterThanOrEqual(0);
+    expect(eng.stats.lifesteal).toBeGreaterThanOrEqual(0);
+    expect(eng.stats.pickupRange).toBeGreaterThanOrEqual(55);
+
+    // 机制钩子实测：gold_overdrive / bunker_gyro / ult_echo_core / guardian_aegis / momentum_boots / maxStacks
+    const dmgBeforeGoldCore = eng.getEffectiveTotalDamageMult();
+    eng.grantItemForSim('gold_overdrive');
+    expect(eng.getEffectiveTotalDamageMult()).toBeCloseTo(dmgBeforeGoldCore + 0.25, 2); // 500金 -> +25%
+    eng.grantItemForSim('gold_overdrive'); // 达 maxStacks=2
+    eng.phase = 'shop';
+    expect(
+      eng.canBuyOffer({
+        offerId: 999,
+        kind: 'item',
+        defId: 'gold_overdrive',
+        price: 28,
+        sold: false,
+        locked: false,
+      }),
+    ).toBe(false);
+
+    eng.grantItemForSim('bunker_gyro');
+    eng.grantItemForSim('ult_echo_core');
+    eng.grantItemForSim('guardian_aegis');
+    eng.grantItemForSim('momentum_boots');
+    eng.grantItemForSim('auto_drone_pod');
+    eng.startWave(0);
+    expect(eng.playerShieldCharges).toBeGreaterThanOrEqual(1); // guardian_aegis 开波临时护盾
+
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    const asBeforeBunker = eng.getEffectiveAttackSpeedMult(false);
+    for (let i = 0; i < 60; i++) eng.step(1 / 60, idle); // 静止 1.0s 激活阵地陀螺仪
+    expect(eng.bunkerActiveTimer).toBeGreaterThan(0);
+    expect(eng.getEffectiveAttackSpeedMult(false)).toBeGreaterThan(asBeforeBunker);
+
+    eng.triggerDashSlash(idle);
+    expect(eng.ultEchoTimer).toBeGreaterThan(3.5); // 奥义回响核激活
+
+    const moveRight = { moveX: 1, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    for (let i = 0; i < 150; i++) eng.step(1 / 60, moveRight); // 移动蓄满动能蓄力靴 + 触发浮游自律机
+    expect(eng.getOwnedItemSummary().length).toBeGreaterThanOrEqual(8);
+
+    // 2. 星穹危机 Lv.0–5 曲线、波次精英变化、Lv.5 关底护卫精英与 ProgressStore 阶梯解锁 + 星尘加成
+    const w4Lv0 = getWaveSpecForRun('bamboo', 3, false, 0);
+    const w4Lv1 = getWaveSpecForRun('bamboo', 3, false, 1);
+    const w10Lv4 = getWaveSpecForRun('bamboo', 9, false, 4);
+    expect(w4Lv0.hasElite).toBeFalsy();
+    expect(w4Lv1.hasElite).toBe(true);
+    expect(w10Lv4.eliteCount).toBe(2);
+
+    const c5Eng = new GameEngine(() => 0.35);
+    c5Eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false, crisisLevel: 5 });
+    c5Eng.startWave(11); // 关底 Boss 波：Lv.5 必刷 1 名支援精英护卫
+    expect(c5Eng.enemies.some((e) => e.isBoss)).toBe(true);
+    expect(c5Eng.enemies.some((e) => e.isElite && !e.isBoss)).toBe(true);
+    expect(CRISIS_LEVELS[5].stardustBonusPct).toBe(1.0);
+
+    const mem = new Map<string, string>();
+    const store = new ProgressStore(
+      { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v) },
+      () => '2026-12-06',
+    );
+    expect(store.getMaxCrisisUnlocked()).toBe(0);
+    const lv0Res = store.recordRunResult(200, 12, true, 50, {
+      chapterId: 'bamboo',
+      heroId: 'star_cat',
+      crisisLevel: 0,
+      totalRunDamage: 420000,
+      runDurationSec: 360,
+      finalWeapons: [{ defId: 'katana', tier: 4, overclockLevel: 0 }],
+    });
+    expect(store.getMaxCrisisUnlocked()).toBe(1);
+    expect(store.getHeroMaxCrisisCleared('star_cat')).toBe(0);
+
+    const lv1Res = store.recordRunResult(200, 12, true, 50, {
+      chapterId: 'bamboo',
+      heroId: 'star_cat',
+      crisisLevel: 1,
+    });
+    expect(store.getMaxCrisisUnlocked()).toBe(2);
+    expect(store.getHeroMaxCrisisCleared('star_cat')).toBe(1);
+    expect(lv1Res.stardustEarned).toBeGreaterThan(lv0Res.stardustEarned);
+
+    // 3. 零后端每日异变特训：同日期 100% 确定性一致 + 词条生效 + 首日打卡奖防重复领取
+    const specA = getDailyChallengeSpec('2026-12-06');
+    const specB = getDailyChallengeSpec('2026-12-06');
+    expect(specA).toEqual(specB);
+    expect(specA.totalWaves).toBe(12);
+
+    const dailyEng = new GameEngine(() => 0.5);
+    dailyEng.startNewRun('star_cat', undefined, {}, {
+      dailyChallenge: {
+        ...specA,
+        mutatorIds: ['full_rack_start', 'fate_shelf'],
+      },
+    });
+    expect(dailyEng.weapons).toHaveLength(4); // full_rack_start 开局 4 把 T2
+    expect(dailyEng.weapons.every((w) => w.tier === 2)).toBe(true);
+    dailyEng.phase = 'shop';
+    expect(dailyEng.canGoldRerollShop()).toBe(false); // fate_shelf 禁止手动刷新
+    // 每日异变特训断点导出与恢复必须 100% 保留 dailyDateKey 与 12 波上限
+    const dailyCp = dailyEng.exportRunCheckpoint();
+    expect(dailyCp?.dailyDateKey).toBe('2026-12-06');
+    const restoredDailyEng = new GameEngine(() => 0.5);
+    expect(restoredDailyEng.restoreRunCheckpoint(dailyCp!)).toBe(true);
+    expect(restoredDailyEng.dailyChallenge?.dateKey).toBe('2026-12-06');
+    expect(restoredDailyEng.getTotalWavesInChapter()).toBe(12);
+
+    const dScore = calculateDailyChallengeScore(12, 500, 0.85, 320, true, false);
+    expect(dScore).toBeGreaterThan(4000);
+    const dRes1 = store.recordRunResult(300, 12, true, 90, {
+      chapterId: specA.chapterId,
+      heroId: specA.heroId,
+      isDailyChallenge: true,
+      dailyScore: dScore,
+    });
+    const dRes2 = store.recordRunResult(300, 12, true, 90, {
+      chapterId: specA.chapterId,
+      heroId: specA.heroId,
+      isDailyChallenge: true,
+      dailyScore: dScore + 100,
+    });
+    expect(dRes1.stardustEarned - dRes2.stardustEarned).toBe(320); // 首日 +80 参与 +240 首通仅发一次
+    expect(store.getDailyChallengeState().clearedToday).toBe(true);
+
+    // 4. 生涯档案与新手 7 日星途目标校验
+    const career = store.getCareerStats();
+    expect(career.totalRuns).toBeGreaterThanOrEqual(4);
+    expect(career.bestRunDamage).toBe(420000);
+    expect(career.recentRuns.length).toBeGreaterThanOrEqual(1);
+    const sevenStates = store.getSevenDayStates();
+    expect(sevenStates).toHaveLength(7);
+    expect(sevenStates[0].completed).toBe(true);
+    expect(store.claimSevenDayGoal(1)).toBe(120);
+    expect(store.claimSevenDayGoal(1)).toBe(0);
+  });
+
+  it('guarantees global volume bus recovery after settings adjustment and independent BGM/SFX toggles (V1.37)', () => {
+    const g = globalThis as unknown as { AudioContext?: unknown };
+    const prevAudioCtx = g.AudioContext;
+
+    const makeParam = (initial = 0) => {
+      const p = {
+        value: initial,
+        setValueAtTime: (v: number) => {
+          p.value = v;
+        },
+        linearRampToValueAtTime: (v: number) => {
+          p.value = v;
+        },
+        exponentialRampToValueAtTime: (v: number) => {
+          p.value = v;
+        },
+        setTargetAtTime: (v: number) => {
+          p.value = v;
+        },
+        cancelScheduledValues: () => {},
+      };
+      return p;
+    };
+    const makeNode = () => ({ connect: () => {}, disconnect: () => {} });
+    class MockVolAudioCtx {
+      public state = 'running';
+      public currentTime = 1.0;
+      public sampleRate = 44100;
+      public destination = {};
+      public resume() {
+        this.state = 'running';
+        return Promise.resolve();
+      }
+      public suspend() {
+        this.state = 'suspended';
+        return Promise.resolve();
+      }
+      public createGain() {
+        return { ...makeNode(), gain: makeParam(1) };
+      }
+      public createBiquadFilter() {
+        return { ...makeNode(), type: 'lowpass', frequency: makeParam(20000), Q: makeParam(1) };
+      }
+      public createDynamicsCompressor() {
+        return {
+          ...makeNode(),
+          threshold: makeParam(-2),
+          knee: makeParam(6),
+          ratio: makeParam(12),
+          attack: makeParam(0.002),
+          release: makeParam(0.1),
+        };
+      }
+      public createOscillator() {
+        return {
+          ...makeNode(),
+          type: 'sine',
+          frequency: makeParam(440),
+          detune: makeParam(0),
+          onended: null as null | (() => void),
+          start: () => {},
+          stop: () => {},
+        };
+      }
+      public createBuffer(ch: number, len: number, sr: number) {
+        const channels = Array.from({ length: ch }, () => new Float32Array(len));
+        return { numberOfChannels: ch, length: len, sampleRate: sr, duration: len / sr, getChannelData: (i: number) => channels[i] };
+      }
+      public createBufferSource() {
+        return {
+          ...makeNode(),
+          buffer: null,
+          loop: false,
+          loopStart: 0,
+          loopEnd: 0,
+          onended: null as null | (() => void),
+          start: () => {},
+          stop: () => {},
+        };
+      }
+      public createDelay() {
+        return { ...makeNode(), delayTime: makeParam(0.2) };
+      }
+      public createWaveShaper() {
+        return { ...makeNode(), curve: null };
+      }
+    }
+
+    try {
+      g.AudioContext = MockVolAudioCtx;
+      const sfx = new SoundEngine();
+      sfx.unlockAudio();
+      sfx.setMusicState('bamboo', 'combat');
+
+      // 1. 验证基于真实 MP3 EBU R128 实测数据的逐曲响度归一化与混音余量：
+      // - 同为 80% 时，SFX 总线高于 BGM 总线；
+      // - 实测最响的 void_boss_p2 (-14.2 LUFS) 自动压低至 ~0.54x，实测较轻的 shrine_combat_p1 (-20.2 LUFS) 保持 ~1.08x，消除 6dB 切曲响度跳变！
+      sfx.setVolumes(0.8, 0.8);
+      const bambooDbg = sfx.getAudioDebugState();
+      expect(bambooDbg.bgmGainValue).toBeGreaterThan(0.65);
+      expect(bambooDbg.sfxGainValue).toBeGreaterThan(bambooDbg.bgmGainValue);
+
+      sfx.setMusicState('shrine', 'combat');
+      const shrineCombatGain = sfx.getAudioDebugState().bgmGainValue;
+      sfx.setMusicState('void', 'boss', 2);
+      const voidBossP2Gain = sfx.getAudioDebugState().bgmGainValue;
+      expect(voidBossP2Gain).toBeLessThan(shrineCombatGain * 0.56);
+      expect(voidBossP2Gain).toBeGreaterThan(shrineCombatGain * 0.44);
+      sfx.setMusicState('bamboo', 'combat');
+
+      // 2. 复现并回归验证致命静音 Bug：进入 silent 暂停态 -> 调大/调小音量 -> 回到 combat 必须立即恢复非零音量！
+      sfx.setMusicState('bamboo', 'silent');
+      sfx.setBgmVolume(0.9, true);
+      sfx.setSfxVolume(0.55, true);
+      sfx.setMusicState('bamboo', 'combat');
+      const afterUp = sfx.getAudioDebugState();
+      expect(afterUp.bgmMode).toBe('combat');
+      expect(afterUp.bgmGainValue).toBeGreaterThan(0.25);
+      expect(afterUp.sfxGainValue).toBeGreaterThan(0.4);
+
+      // 调小音量再切回同样绝不能归零
+      sfx.setMusicState('bamboo', 'silent');
+      sfx.setBgmVolume(0.35, true);
+      sfx.setSfxVolume(0.35, true);
+      sfx.setMusicState('bamboo', 'combat');
+      const afterDown = sfx.getAudioDebugState();
+      expect(afterDown.bgmGainValue).toBeGreaterThan(0.05);
+      expect(afterDown.sfxGainValue).toBeGreaterThan(0.2);
+
+      // 3. 暂停柔和低通幕布可平滑切入与解除（进入音频设置实时试听不中断 BGM）
+      sfx.setPausedMuffle(true);
+      expect(sfx.isPausedMuffled()).toBe(true);
+      sfx.setPausedMuffle(false);
+      expect(sfx.isPausedMuffled()).toBe(false);
+
+      // 4. 独立 SFX / BGM 开关互不误伤，且拖动滑块 > 0 自动恢复开启
+      sfx.toggleSfx();
+      expect(sfx.isSfxEnabled()).toBe(false);
+      expect(sfx.isBgmEnabled()).toBe(true);
+      expect(sfx.getAudioDebugState().sfxGainValue).toBe(0);
+      expect(sfx.getAudioDebugState().bgmGainValue).toBeGreaterThan(0);
+
+      sfx.setSfxVolume(0.85, true);
+      expect(sfx.isSfxEnabled()).toBe(true);
+      expect(sfx.getAudioDebugState().sfxGainValue).toBeGreaterThan(0.8);
+
+      sfx.toggleBgm();
+      expect(sfx.isBgmEnabled()).toBe(false);
+      expect(sfx.isSfxEnabled()).toBe(true);
+      expect(sfx.getAudioDebugState().bgmGainValue).toBe(0);
+      expect(sfx.getAudioDebugState().sfxGainValue).toBeGreaterThan(0.8);
+
+      // 清理实时调度定时器
+      sfx.toggleMute();
+    } finally {
+      if (prevAudioCtx === undefined) delete g.AudioContext;
+      else g.AudioContext = prevAudioCtx;
+    }
+  });
+
+  it('emits distinct weapon SFX, elite kill, and multi-stage Boss death audio events (V1.37)', () => {
+    const eng = new GameEngine(() => 0.45);
+    const events: string[] = [];
+    eng.onSound = (ev) => events.push(ev);
+
+    // 1. 验证多样化武器开火均能发出专属签名音效（含此前无开火音效的磁暴电弧圈、聚能激光柱、镰刀、双刃、法杖、飞刃、弩、手雷）
+    const testWeaponPairs: Array<[string, string]> = [
+      ['scythe', 'slash_heavy'],
+      ['dagger', 'dagger'],
+      ['crossbow', 'crossbow'],
+      ['wand', 'magic_cast'],
+      ['chakram', 'chakram'],
+      ['arc_coil', 'arc_zap'],
+      ['laser_prism', 'laser'],
+      ['thunder_bomb', 'bomb_launch'],
+    ];
+
+    for (const [wid, expectedEv] of testWeaponPairs) {
+      events.length = 0;
+      eng.startNewRun('star_cat');
+      eng.weapons = [];
+      eng.addOrMergeWeapon(wid, 1, false);
+      eng.enemies = [];
+      const dummy = eng.spawnEnemyAt('golem', eng.playerX + 70, eng.playerY, false);
+      dummy.hp = 5000;
+      dummy.maxHp = 5000;
+      for (let step = 0; step < 30; step++) {
+        eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+      }
+      expect(events, `weapon ${wid} should emit ${expectedEv}`).toContain(expectedEv);
+    }
+
+    // 2. 验证精英击杀触发专属 elite_kill 音效
+    events.length = 0;
+    eng.startNewRun('star_cat');
+    eng.enemies = [];
+    const elite = eng.spawnEnemyAt('samurai', eng.playerX + 60, eng.playerY, true);
+    elite.hp = 1;
+    for (let step = 0; step < 25; step++) {
+      eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(events).toContain('elite_kill');
+
+    // 3. 验证 Boss 阵亡发出三段式史诗音效：即时 boss_death + 4段 core burst (boss_burst) + 0.96s 超新星终爆 (boss_supernova)
+    events.length = 0;
+    eng.startNewRun('star_cat');
+    eng.enemies = [];
+    const boss = eng.spawnEnemyAt('boss_samurai', eng.playerX + 85, eng.playerY, false);
+    boss.hp = 1;
+    for (let step = 0; step < 30; step++) {
+      eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+      if (events.includes('boss_death')) break;
+    }
+    expect(events).toContain('boss_death');
+    for (let step = 0; step < 80; step++) {
+      eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(events.filter((e) => e === 'boss_burst').length).toBeGreaterThanOrEqual(4);
+    expect(events).toContain('boss_supernova');
+
+    // 4. 全量音效事件在 headless SoundEngine 中播放零异常
+    const sfx = new SoundEngine();
+    for (const ev of [
+      'slash',
+      'slash_heavy',
+      'dagger',
+      'thrust',
+      'shoot',
+      'crossbow',
+      'shotgun',
+      'bomb_launch',
+      'bomb_explode',
+      'laser',
+      'arc_zap',
+      'magic_cast',
+      'chakram',
+      'hit',
+      'crit',
+      'kill',
+      'elite_kill',
+      'boss_burst',
+      'boss_death',
+      'boss_supernova',
+      'gold',
+      'dash',
+      'ult',
+      'hurt',
+      'buy',
+      'merge',
+      'wave_clear',
+    ] as const) {
+      expect(() => sfx.play(ev)).not.toThrow();
+    }
+    expect(() => sfx.playSfxVolumePreview(false)).not.toThrow();
+    expect(() => sfx.playSfxVolumePreview(true)).not.toThrow();
+  });
+
+  it('supports 100% free lossless single-level refund and full talent respec with zero drift or double-claim exploits (V1.38)', () => {
+    const mem = new Map<string, string>();
+    let today = '2026-12-06';
+    const backend = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => mem.set(k, v) };
+    // 模拟累计登录 2 天以解锁 7 日星途 Day 2（强化任意天赋累计达到 3 级）
+    const day1Store = new ProgressStore(backend, () => today);
+    day1Store.grantBonusStardust(5000);
+    today = '2026-12-07';
+    const store = new ProgressStore(backend, () => today);
+    const initialDust = store.getSnapshot().stardust;
+
+    // 初始空天赋状态：洗点与单级退回均安全返回 0
+    expect(store.getTalentLevelSummary()).toEqual({ investedLevels: 0, maxLevels: 64 });
+    expect(store.getTotalTalentInvestedStardust()).toBe(0);
+    expect(store.refundTalent('vitality')).toBe(0);
+    expect(store.resetAllTalents()).toEqual({ refundedStardust: 0, levelsCleared: 0 });
+
+    // 多项天赋升级并精确验证花费与统计
+    expect(store.upgradeTalent('vitality')).toBe(true);
+    expect(store.upgradeTalent('vitality')).toBe(true);
+    expect(store.upgradeTalent('might')).toBe(true);
+    expect(store.upgradeTalent('haste')).toBe(true);
+    expect(store.upgradeTalent('fortune')).toBe(true);
+    const investedAfterUp = store.getTotalTalentInvestedStardust();
+    expect(store.getTalentLevelSummary().investedLevels).toBe(5);
+    expect(store.getSnapshot().stardust + investedAfterUp).toBe(initialDust);
+
+    // 领取 7 日目标 Day 2（强化任意天赋累计达到 3 级，奖励 +150 星尘），验证洗点重升绝不可重复白嫖
+    expect(store.claimSevenDayGoal(2)).toBe(150);
+    const dustAfterGoal = store.getSnapshot().stardust;
+
+    // 单级回退：精准返还该级原价，降至 0 级时自动清理键
+    const vitRefund2 = store.getTalentRefundAmount('vitality');
+    expect(store.refundTalent('vitality')).toBe(vitRefund2);
+    expect(store.getTalentLevel('vitality')).toBe(1);
+    const fortuneRefund1 = store.getTalentRefundAmount('fortune');
+    expect(store.refundTalent('fortune')).toBe(fortuneRefund1);
+    expect(store.getTalentLevel('fortune')).toBe(0);
+    expect(store.getTalentLevels().fortune).toBeUndefined();
+
+    // 一键全部洗点：100% 精确返还剩余全部星尘（±0 误差），且总星尘严格等于初始星尘 + Day2 奖励
+    const expectedRemainInvested = store.getTotalTalentInvestedStardust();
+    const respec = store.resetAllTalents();
+    expect(respec).toEqual({ refundedStardust: expectedRemainInvested, levelsCleared: 3 });
+    expect(store.getTalentLevelSummary().investedLevels).toBe(0);
+    expect(store.getTotalTalentInvestedStardust()).toBe(0);
+    expect(store.getSnapshot().stardust).toBe(initialDust + 150);
+    expect(dustAfterGoal + vitRefund2 + fortuneRefund1 + expectedRemainInvested).toBe(initialDust + 150);
+
+    // 洗点后重新升级 3 级，Day 2 目标依然处于已领状态不可重复领奖
+    expect(store.upgradeTalent('might')).toBe(true);
+    expect(store.upgradeTalent('might')).toBe(true);
+    expect(store.upgradeTalent('focus')).toBe(true);
+    expect(store.claimSevenDayGoal(2)).toBe(0);
+    // 再次全洗回到原样
+    const respec2 = store.resetAllTalents();
+    expect(respec2.levelsCleared).toBe(3);
+    expect(store.getSnapshot().stardust).toBe(initialDust + 150);
   });
 });

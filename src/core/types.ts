@@ -241,12 +241,31 @@ export interface EquippedWeapon {
   arcPulseCount?: number;
 }
 
+export type ItemRarity = 'common' | 'rare' | 'epic';
+
+export type ItemPassiveTag =
+  | 'bunker_gyro'
+  | 'thorns_capacitor'
+  | 'gold_overdrive'
+  | 'nova_battery'
+  | 'chain_detonator'
+  | 'auto_drone_pod'
+  | 'ult_echo_core'
+  | 'momentum_boots'
+  | 'wave_interest'
+  | 'guardian_aegis';
+
 export interface ItemDef {
   id: string;
   name: string;
   icon: string;
   price: number;
   description: string;
+  /** V1.34 品质、叠层上限与通用机制钩子（杜绝无限叠加与散落硬编码） */
+  rarity?: ItemRarity;
+  maxStacks?: number;
+  passiveTag?: ItemPassiveTag;
+  passiveSummary?: string;
   effects: {
     maxHp?: number;
     damagePct?: number;
@@ -283,6 +302,8 @@ export type EnemyKind =
   | 'boss_catgod';
 
 export type ChapterId = 'bamboo' | 'shrine' | 'void';
+
+export type CrisisLevel = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type WaveType = 'normal' | 'elite' | 'horde' | 'boss';
 
@@ -635,6 +656,36 @@ export interface UltimateZoneEntity {
   blocksCooldown?: boolean;
 }
 
+export type ArenaCrateReward = 'magnet' | 'heal' | 'overdrive';
+
+/** V1.35 霓虹补给晶箱（击碎触发全屏吸金磁铁 / 纳米修复 / 过载狂飙） */
+export interface ArenaCrateEntity {
+  id: number;
+  x: number;
+  y: number;
+  hp: number;
+  maxHp: number;
+  radius: number;
+  reward: ArenaCrateReward;
+  lifeSec: number;
+  maxLifeSec: number;
+  pulsePhase: number;
+  flashTimer: number;
+}
+
+/** V1.35 风险契约祭坛（可选站圈 1.8s 献血换高额军械库金币，绝不致死） */
+export interface RiskAltarEntity {
+  x: number;
+  y: number;
+  radius: number;
+  hpCostPct: number;
+  goldReward: number;
+  holdSec: number;
+  targetHoldSec: number;
+  activated: boolean;
+  lifeSec: number;
+}
+
 export interface ShopOffer {
   offerId: number;
   kind: 'weapon' | 'item';
@@ -692,6 +743,10 @@ export interface RunCheckpoint {
   resumePhase: RunResumePhase;
   chapterId: ChapterId;
   endlessMode: boolean;
+  /** V1.34 星穹危机难度等级（0-5，旧断点缺省为 0） */
+  crisisLevel?: CrisisLevel;
+  /** V1.35 每日异变特训日期键（用于断点续战无损恢复今日固定种子与词条） */
+  dailyDateKey?: string;
   waveIndex: number;
   activeHeroId: HeroId;
   activeSkinId: string;
