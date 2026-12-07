@@ -9053,8 +9053,8 @@ export class GameEngine {
             });
             this.pushArenaBanner(
               'altar',
-              '血契达成',
-              `-${hpLoss} HP → +${altar.goldReward} 金币`,
+              '星契达成',
+              `-${hpLoss} 生命 → +${altar.goldReward} 金币`,
               '#c084fc',
             );
             this.riskAltar = null;

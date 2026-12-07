@@ -3412,7 +3412,7 @@ function renderLobbyOverlay(): void {
             <div class="setting-row setting-row-stack">
               <div class="setting-meta">
                 <div class="setting-name">适龄提示与隐私协议</div>
-                <div class="setting-sub">猫刃突围 V1.32 · 本地进度自动保护</div>
+                <div class="setting-sub">猫刃突围 V1.45 · 本地进度自动保护</div>
               </div>
               <div class="setting-btn-group">
                 <button id="btn-open-age-from-settings" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;" type="button">12+ 说明</button>
@@ -3945,7 +3945,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">V1.36</span>
+          <span class="brand-code">V1.45</span>
           <button id="btn-lobby-title-badge" class="pill lobby-title-pill" type="button" title="点击切换星穹功勋称号" style="color:${rankInfo.equippedTitle.color};border-color:${rankInfo.equippedTitle.color}55;background:${rankInfo.equippedTitle.bg};">
             <span>${rankInfo.equippedTitle.icon}</span>
             <span>${rankInfo.equippedTitle.titleName}</span>

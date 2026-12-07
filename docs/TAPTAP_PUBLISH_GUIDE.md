@@ -1,6 +1,6 @@
-# 《猫刃突围》TapTap 小游戏打包与提审发布指南（V1.25）
+# 《猫刃突围》TapTap 小游戏打包与提审发布指南（V1.45）
 
-本项目采用 **纯 TypeScript 内核 (`src/core/`) × 平台适配层 (`src/platform/`) × 零外部图音包体（H5 ZIP 约 124 KB，JS+CSS gzip 约 126 KB）** 架构，定位为 **纯 IAA（激励视频变现，无内购）轻度动作肉鸽**，免游戏版号即可按 TapTap 小游戏合规流程上架。
+本项目采用 **纯 TypeScript 内核 (`src/core/`) × 平台适配层 (`src/platform/`) × 静态预烘焙高清图音（dist 约 6.28 MB / H5 ZIP 约 5.7 MB，全量 DEV 实验室 0 字节剥离）** 架构，定位为 **纯 IAA（激励视频变现，无内购）轻度动作肉鸽**，免游戏版号即可按 TapTap 小游戏合规流程上架。
 
 ---
 
@@ -38,16 +38,17 @@
 
 ## 三、构建与打包步骤
 ```bash
-# 1. 类型检查 + 全量核心单元测试
+# 1. 类型检查 + 全量核心单元测试（79/79 通过）
 npm run typecheck
 npm test
 
-# 2. 生产构建（输出至 dist/，JS+CSS gzip 合计约 126 KB）
+# 2. 生产构建 + 0 字节 DEV 资产泄漏门禁校验
 npm run build
+node scripts/check-prod-bundle.mjs
 
 # 3. 打包 TapTap H5 上传包（内部会先执行 build）
 npm run pack:h5
-# → releases/cat-blade-brawl-h5.zip（约 124 KB，结构：cat-blade-brawl/index.html + cat-blade-brawl/assets/*）
+# → releases/cat-blade-brawl-h5.zip（约 5.7 MB，结构：cat-blade-brawl/index.html + assets/* + audio/* + weapons/* + enemies/* + items/*）
 ```
 
 ### TapTap 小游戏 `game.json` 参考配置（仅迁移到原生小游戏框架时需要，H5 ZIP 上传无需此文件）
@@ -74,8 +75,8 @@ npm run pack:h5
 ---
 
 ## 五、提审前自检清单
-- [x] **IP 与版权合规**：所有角色、皮肤、武器与 12 首程序化配乐均为 100% 原创（已移除原 `mecha_cat_eva` 替换为原创「紫电先锋」，老存档自动迁移）
-- [x] **敏感文案与视觉过审自查**：全量清理「骨兵 / 黑市 / 死光 / 血月 / 血铸 / 鬼武者 / 炎魔狐 / 魔王」等高敏词，受击屏闪改用柔和霓虹品红光晕，零血腥写实元素
+- [x] **IP 与版权合规**：所有角色、皮肤、武器、22 首预烘焙程序化配乐均为 100% 原创，仅引入 3 条经核验的 CC0 公共领域超轻音效（`arc_zap_a/b.mp3` + `laser_beam.mp3`，合计 27.5 KB）；已移除原 `mecha_cat_eva` 替换为原创「紫电先锋」，老存档自动迁移
+- [x] **敏感文案与视觉过审自查**：全量清理「骨兵 / 黑市 / 死光 / 血月 / 血铸 / 血契 / 鬼武者 / 炎魔狐 / 魔王」等高敏词，受击屏闪改用柔和霓虹品红光晕，零血腥写实元素
 - [x] 设置面板内置国家标准**《健康游戏忠告》**、**CADPA 12+ 适龄提示**与**《隐私保护指引》**（[`TapPlatform.ts`](../src/platform/TapPlatform.ts)）
 - [x] 支持**高特效 / 省电流畅**画质切换、**60 / 90 / 120 帧上限**切换与音/效独立静音
 - [x] 移动端左手浮动虚拟摇杆 + 右手大招多指同按 + 刘海屏安全区适配

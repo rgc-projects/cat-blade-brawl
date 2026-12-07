@@ -572,7 +572,7 @@ export function drawRiskAltarProp(
   ctx.fill();
   ctx.stroke();
   ctx.fillStyle = '#fde047';
-  ctx.fillText(`血契祭坛 -${Math.round(a.hpCostPct * 100)}%血 → +${a.goldReward}金`, 0, topY + 1);
+  ctx.fillText(`星契祭坛 -${Math.round(a.hpCostPct * 100)}%生命 → +${a.goldReward}金`, 0, topY + 1);
 
   ctx.font = 'bold 10px "Microsoft YaHei", sans-serif';
   ctx.fillStyle = pct > 0 ? '#fef08a' : '#e9d5ff';

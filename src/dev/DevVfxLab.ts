@@ -4447,7 +4447,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         { id: 'overdrive', label: '⚡ 过载超频箱', accent: '#fbbf24' },
         { id: 'heal', label: '💚 纳米修复箱', accent: '#34d399' },
         { id: 'magnet', label: '🧲 星涡磁铁箱', accent: '#38bdf8' },
-        { id: 'altar', label: '✦ 血契祭坛', accent: '#c084fc' },
+        { id: 'altar', label: '✦ 星契祭坛', accent: '#c084fc' },
         { id: 'pickup_heal', label: '💊 地面回血珠', accent: '#6ee7b7' },
         { id: 'showcase', label: '✨ 5件并排展示', accent: '#f472b6' },
       ];
