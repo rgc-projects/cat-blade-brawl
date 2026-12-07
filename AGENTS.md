@@ -1,4 +1,4 @@
-# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.44）
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.45）
 
 ## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
@@ -11,11 +11,11 @@
 | 目录 | 职责 | 边界红线 |
 | :--- | :--- | :--- |
 | `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
-| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）、持续激光光束 DSP 引擎（`laserBeam.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
+| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、场地道具与主角 Buff 光环渲染器（`arenaProps.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）、持续激光光束 DSP 引擎（`laserBeam.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
 | `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）、实时音效对比引擎（`DevAudioProfiles.ts` + `src/dev/audio/`）、数值平衡实验室（`DevBalanceLab.ts`）、无头与连续成长模拟器（`BalanceSimulator.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
 | `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
-| `src/main.ts` & `src/styles.css` | UI 渲染（品牌开屏、大厅/暂停分类设置、全图鉴二级筛选、军械库、终局战报）、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环与响应式适配 | 保持轻 DOM，战斗期高频更新走脏检查缓存；严禁暴露工程术语或写死「零内购」承诺 |
-| `tests/` | Vitest 单元测试（`tests/engine.test.ts` 72 项 + `tests/laserBeam.test.ts` 6 项，共 78 项） | 任何核心机制、数值公式、实验室校准/固定步长/连续模拟、持续激光波形与生命周期、灼烧 DoT 击杀结算、渲染 DPR、音频烘焙与合规文案修改均需补充断言并全部通过 |
+| `src/main.ts` & `src/styles.css` | UI 渲染（品牌开屏、大厅/暂停分类设置、全图鉴二级筛选、军械库、终局战报、手机三模式零跳动大厅与场地 Buff 微横幅）、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环与响应式适配 | 保持轻 DOM，战斗期高频更新走脏检查缓存；严禁暴露工程术语或写死「零内购」承诺 |
+| `tests/` | Vitest 单元测试（`tests/engine.test.ts` 73 项 + `tests/laserBeam.test.ts` 6 项，共 79 项） | 任何核心机制、数值公式、场地道具/过载/祭坛机制、实验室校准/固定步长/连续模拟、持续激光波形与生命周期、灼烧 DoT 击杀结算、渲染 DPR、音频烘焙与合规文案修改均需补充断言并全部通过 |
 
 ---
 
@@ -39,6 +39,7 @@
    - 战斗 HUD 禁止使用 `backdrop-filter: blur`；移动端 `position: fixed` 弹窗绝不能挂载在带有 `clip-path` 的祖先容器内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层。
    - 竖屏专属规则严禁写成 `@media (max-width: 720px), (orientation: portrait)`（会误伤 `667×375` 横屏手机），须使用 `@media (orientation: portrait), (max-width: 560px)`；横屏双栏与网格一律使用 `minmax(0, 1fr)` 防最小内容宽度顶出屏右；小游戏右上角胶囊避让仅限 `html.has-capsule` 生效。
    - 所有弹窗（设置 / 暂停 / 共鸣速查）与横屏商店右侧栏必须采用「头尾常驻固定 + 中间内容区内部滚动（`100dvh` 限高）」，保证 `进入下一波` / `继续突围` / `关闭` 按钮在 `375px` 高度横屏下始终可见；设置行按钮统一 `flex-shrink: 0; white-space: nowrap` 防竖排断字。
+   - **大厅三模式零跳动与场地道具渲染红线（V1.45）**：手机竖屏大厅「主线章节 / ∞ 无尽突围 / ⚡ 每日特训」三模式必须共用统一固定高度的 `.crisis-selector-bar`（`54px`）防止切图/切模式上下跳动；场地道具与祭坛（`arenaProps.ts`）严禁使用 `setLineDash` 或 `shadowBlur`，统一采用分段弧光环 + `#0f172a` 描边 + 自定义矢量微标。
 5. **移动端音频唤醒、静态 MP3 烘焙与 Boss 转阶段无缝衔接铁律（血泪经验）**：
    - `SoundEngine.ts` 监听 `pointerdown / touchstart / touchend / click / keydown` 与 `WeixinJSBridgeReady`，确保微信与 iOS/Android 浏览器首次交互即自动恢复 `AudioContext`。
    - **严禁在 `WaveShaperNode` 使用偶数长度饱和曲线**：偶数长度曲线在静音输入 `x = 0` 时会插值出非零直流偏置，在 `OfflineAudioContext` 预排上百音符且发声前 `GainNode.gain` 默认为 `1.0` 时会叠加出 `-0.25~-0.49` 直流斜坡，压死压限器并造成每轮循环接缝爆音断层。必须保持 **奇数长度对称曲线（`257` 点且 `curve[128] === 0`）+ 发声前显式 `gain.setValueAtTime(0, 0)` + 离线母带 `20Hz` 高通 DC-Blocker**。

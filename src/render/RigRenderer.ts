@@ -12,6 +12,15 @@ import {
 import { drawLiveBossRig } from './bossRig';
 import { drawLiveEliteRig } from './eliteRig';
 import { drawLiveMobRig } from './mobRig';
+import {
+  ArenaEdgeBadgeKind,
+  drawArenaEdgeBadge,
+  drawArenaRewardOrb,
+  drawHealPickupOrb,
+  drawPlayerArenaBuffAuras,
+  drawRiskAltarProp,
+  drawSupplyCrateProp,
+} from './arenaProps';
 import { getActiveCustomVfxRenderer, getVisualProfile } from './visualProfile';
 
 export const VIEW_W = 1120;
@@ -1468,6 +1477,21 @@ export class RigRenderer {
       drawList.sort((a, b) => a.y - b.y);
       for (const item of drawList) item.draw();
 
+      // V1.45 主角场地 Buff 光环（过载金电超频环 / 纳米修复光柱 / 星涡磁铁 / 临时护盾）与在途能量飞星
+      drawPlayerArenaBuffAuras(ctx, {
+        x: engine.playerX,
+        y: engine.playerY,
+        t: engine.elapsedSec,
+        overdriveSec: engine.playerOverdriveTimer,
+        healFlashSec: engine.playerHealFlashTimer,
+        magnetPulseSec: engine.playerMagnetPulseTimer,
+        tempShieldSec: engine.playerTempShieldTimer,
+        altarFlashSec: engine.playerAltarFlashTimer,
+      });
+      for (let i = 0; i < engine.arenaRewardOrbs.length; i++) {
+        drawArenaRewardOrb(ctx, engine.arenaRewardOrbs[i], engine.elapsedSec);
+      }
+
       this.drawShockwaves(ctx, engine);
       this.drawBossShieldTethers(ctx, engine);
       this.drawSlashBursts(ctx, engine);
@@ -2208,107 +2232,37 @@ export class RigRenderer {
       ctx.fill();
       ctx.restore();
 
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(badge, 0, 1);
+      // 使用同源赛博矢量微标替换系统 Emoji，跨平台 100% 一致
+      if (badge === 'heal' || badge === 'overdrive' || badge === 'magnet' || badge === 'altar') {
+        drawArenaEdgeBadge(ctx, badge as ArenaEdgeBadgeKind, color);
+      } else {
+        ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(badge, 0, 1);
+      }
       ctx.restore();
     };
 
     for (const c of engine.supplyCrates) {
       const col = c.reward === 'magnet' ? '#38bdf8' : c.reward === 'heal' ? '#34d399' : '#fbbf24';
-      const ico = c.reward === 'magnet' ? '🧲' : c.reward === 'heal' ? '💚' : '⚡';
-      drawEdgeArrow(c.x, c.y, col, ico);
+      drawEdgeArrow(c.x, c.y, col, c.reward);
     }
     if (engine.riskAltar && !engine.riskAltar.activated) {
-      drawEdgeArrow(engine.riskAltar.x, engine.riskAltar.y, '#c084fc', '✦');
+      drawEdgeArrow(engine.riskAltar.x, engine.riskAltar.y, '#c084fc', 'altar');
     }
   }
 
-  /** V1.35 渲染局内微交互事件：风险契约祭坛与霓虹补给晶箱 */
+  /** V1.45 渲染局内微交互事件：主角同源赛博矢量祭坛圣碑与补给晶箱（零 shadowBlur / 零 setLineDash） */
   private drawArenaEvents(ctx: CanvasRenderingContext2D, engine: GameEngine): void {
     const t = engine.elapsedSec;
     if (engine.riskAltar && !engine.riskAltar.activated) {
-      const a = engine.riskAltar;
-      const pct = Math.max(0, Math.min(1, a.holdSec / Math.max(0.1, a.targetHoldSec)));
-      const pulse = 0.85 + Math.sin(t * 4.2) * 0.15;
-      ctx.save();
-      ctx.translate(a.x, a.y);
-      ctx.fillStyle = `rgba(168, 85, 247, ${0.12 + pct * 0.18})`;
-      ctx.beginPath();
-      ctx.arc(0, 0, a.radius, 0, Math.PI * 2);
-      ctx.fill();
-
-      ctx.strokeStyle = `rgba(192, 132, 252, ${0.55 * pulse})`;
-      ctx.lineWidth = 2.2;
-      ctx.setLineDash([7, 5]);
-      ctx.beginPath();
-      ctx.arc(0, 0, a.radius, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (pct > 0) {
-        ctx.strokeStyle = '#fde047';
-        ctx.lineWidth = 4;
-        ctx.beginPath();
-        ctx.arc(0, 0, a.radius - 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
-        ctx.stroke();
-      }
-
-      ctx.font = 'bold 12px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#fde047';
-      ctx.fillText(`✦ 祭坛 -${Math.round(a.hpCostPct * 100)}%血 → +${a.goldReward}金`, 0, -a.radius - 10);
-      ctx.font = '10px "Microsoft YaHei", sans-serif';
-      ctx.fillStyle = '#e9d5ff';
-      ctx.fillText(pct > 0 ? `充能 ${Math.round(pct * 100)}%` : '站入 1.8s 激活', 0, 5);
-      ctx.restore();
+      drawRiskAltarProp(ctx, engine.riskAltar, engine.playerX, engine.playerY, t);
     }
 
     for (const c of engine.supplyCrates) {
-      const col = c.reward === 'magnet' ? '#38bdf8' : c.reward === 'heal' ? '#34d399' : '#fbbf24';
-      const label = c.reward === 'magnet' ? '🧲 磁铁箱' : c.reward === 'heal' ? '💚 修复箱' : '⚡ 过载箱';
-      const bob = Math.sin(c.pulsePhase) * 3.5;
-      ctx.save();
-      ctx.translate(c.x, c.y + bob);
-
-      // 底部光环
-      ctx.strokeStyle = `${col}88`;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.arc(0, 4 - bob, c.radius + 5 + Math.sin(c.pulsePhase) * 2, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // 六边形霓虹晶箱本体
-      ctx.fillStyle = c.flashTimer > 0 ? '#ffffff' : 'rgba(13, 21, 42, 0.94)';
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      for (let k = 0; k < 6; k++) {
-        const ang = (k / 6) * Math.PI * 2 - Math.PI / 6;
-        const px = Math.cos(ang) * c.radius;
-        const py = Math.sin(ang) * c.radius;
-        if (k === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.font = 'bold 11px "Microsoft YaHei", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillStyle = col;
-      ctx.fillText(label, 0, -c.radius - 8);
-
-      if (c.hp < c.maxHp) {
-        const bw = 34;
-        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-        ctx.fillRect(-bw / 2, c.radius + 5, bw, 4);
-        ctx.fillStyle = col;
-        ctx.fillRect(-bw / 2, c.radius + 5, bw * Math.max(0, c.hp / Math.max(1, c.maxHp)), 4);
-      }
-      ctx.restore();
+      drawSupplyCrateProp(ctx, c, t);
     }
   }
 
@@ -4726,15 +4680,27 @@ export class RigRenderer {
           ctx.fill();
         }
       } else {
-        ctx.fillStyle = '#10b981';
-        ctx.beginPath();
-        ctx.arc(0, 0, 8, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(-5, -1.6, 10, 3.2);
-        ctx.fillRect(-1.6, -5, 3.2, 10);
+        drawHealPickupOrb(ctx, t, pk.id);
       }
       ctx.restore();
+      // 星涡磁铁脉冲期间：为被吸附飞来的掉落物绘制青蓝引力流光丝带
+      if (pk.magnetized && engine.playerMagnetPulseTimer > 0) {
+        const dx = engine.playerX - pk.x;
+        const dy = engine.playerY - pk.y;
+        const d = Math.hypot(dx, dy);
+        if (d > 26) {
+          const tail = Math.min(24, d * 0.35);
+          ctx.save();
+          ctx.strokeStyle = pk.kind === 'heal' ? 'rgba(52, 211, 153, 0.65)' : 'rgba(56, 189, 248, 0.65)';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(pk.x, pk.y + bob);
+          ctx.lineTo(pk.x - (dx / d) * tail, pk.y + bob - (dy / d) * tail);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
     }
   }
 

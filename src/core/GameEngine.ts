@@ -28,8 +28,10 @@ import { TalentLevels, TALENTS } from './meta';
 import {
   ActiveSynergyState,
   AfterimageEntity,
+  ArenaBannerEvent,
   ArenaCrateEntity,
   ArenaCrateReward,
+  ArenaRewardOrbEntity,
   BeamEffectEntity,
   BlessingDef,
   BossDeathEffect,
@@ -173,6 +175,9 @@ export type SoundEvent =
   | 'shield_block'
   | 'heal'
   | 'crate_break'
+  | 'overdrive_activate'
+  | 'magnet_pulse'
+  | 'altar_tick'
   | 'altar_pact'
   | 'buy'
   | 'merge'
@@ -328,6 +333,14 @@ export class GameEngine {
   public playerSpeedBoostTimer = 0;
   public playerSlowTimer = 0;
   public playerOverdriveTimer = 0;
+  public playerOverdriveMax = 6.5;
+  public playerHealFlashTimer = 0;
+  public playerMagnetPulseTimer = 0;
+  public playerAltarFlashTimer = 0;
+  public playerTempShieldTimer = 0;
+  public lastArenaBanner: ArenaBannerEvent | null = null;
+  private nextBannerId = 1;
+  private altarTickAccum = 0;
   public ecoMode = false;
   public showDamageNumbers = true;
   /** 仅用于本地开发实机特效测试场：跳过刷怪/波次结算并防止主角死亡，正式玩法恒为 false */
@@ -381,6 +394,7 @@ export class GameEngine {
   public bossLines: BossTelegraphLine[] = [];
   /** V1.35 局内微交互事件实体：霓虹补给晶箱 & 风险契约祭坛 */
   public supplyCrates: ArenaCrateEntity[] = [];
+  public arenaRewardOrbs: ArenaRewardOrbEntity[] = [];
   public riskAltar: RiskAltarEntity | null = null;
   private cratesSpawnedThisWave = 0;
   private altarRolledThisWave = false;
@@ -765,13 +779,14 @@ export class GameEngine {
     const swiftLv = this.getSynergyLevel('swift');
     const gunBonus = isRanged && gunLv >= 4 ? 0.2 : 0;
     const swiftBonus = swiftLv >= 6 ? (this.getEffectiveMoveSpeed() * 0.25) / 235 : 0;
-    const overdriveBonus = this.playerOverdriveTimer > 0 ? 0.65 : 0;
     const bunkerStacks = this.bunkerActiveTimer > 0 ? this.getItemStackCount('bunker_gyro') : 0;
     const ultEchoStacks = this.ultEchoTimer > 0 ? this.getItemStackCount('ult_echo_core') : 0;
-    return Math.max(
+    const base = Math.max(
       0.35,
-      this.stats.attackSpeedMult + gunBonus + swiftBonus + overdriveBonus + bunkerStacks * 0.18 + ultEchoStacks * 0.25,
+      this.stats.attackSpeedMult + gunBonus + swiftBonus + bunkerStacks * 0.18 + ultEchoStacks * 0.25,
     );
+    // 过载晶核升级为独立真乘区（最终攻速 ×1.50，前期同样保底 +0.65），杜绝中后期攻速堆高后被稀释无感！
+    return this.playerOverdriveTimer > 0 ? Math.max(base * 1.5, base + 0.65) : base;
   }
 
   public getEffectiveSkillCooldown(): number {
@@ -974,6 +989,13 @@ export class GameEngine {
     this.playerSpeedBoostTimer = 0;
     this.playerSlowTimer = 0;
     this.playerOverdriveTimer = 0;
+    this.playerOverdriveMax = 6.5;
+    this.playerHealFlashTimer = 0;
+    this.playerMagnetPulseTimer = 0;
+    this.playerAltarFlashTimer = 0;
+    this.playerTempShieldTimer = 0;
+    this.lastArenaBanner = null;
+    this.altarTickAccum = 0;
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -1154,7 +1176,9 @@ export class GameEngine {
     this.ultZones = [];
     this.bossDeathEffects = [];
     this.supplyCrates = [];
+    this.arenaRewardOrbs = [];
     this.riskAltar = null;
+    this.altarTickAccum = 0;
     this.cratesSpawnedThisWave = 0;
     this.altarRolledThisWave = false;
     this.bossLines = [];
@@ -2575,6 +2599,10 @@ export class GameEngine {
     if (this.playerSpeedBoostTimer > 0) this.playerSpeedBoostTimer = Math.max(0, this.playerSpeedBoostTimer - dt);
     if (this.playerSlowTimer > 0) this.playerSlowTimer = Math.max(0, this.playerSlowTimer - dt);
     if (this.playerOverdriveTimer > 0) this.playerOverdriveTimer = Math.max(0, this.playerOverdriveTimer - dt);
+    if (this.playerHealFlashTimer > 0) this.playerHealFlashTimer = Math.max(0, this.playerHealFlashTimer - dt);
+    if (this.playerMagnetPulseTimer > 0) this.playerMagnetPulseTimer = Math.max(0, this.playerMagnetPulseTimer - dt);
+    if (this.playerAltarFlashTimer > 0) this.playerAltarFlashTimer = Math.max(0, this.playerAltarFlashTimer - dt);
+    if (this.playerTempShieldTimer > 0) this.playerTempShieldTimer = Math.max(0, this.playerTempShieldTimer - dt);
     if (this.ultCutInTimer > 0) this.ultCutInTimer = Math.max(0, this.ultCutInTimer - dt);
     if (this.swarmRushBannerTimer > 0) this.swarmRushBannerTimer = Math.max(0, this.swarmRushBannerTimer - dt);
     if (this.comboTimer > 0) {
@@ -2918,7 +2946,7 @@ export class GameEngine {
       iy /= mag;
     }
 
-    const speedBoost = this.playerSpeedBoostTimer > 0 ? 1.35 : 1;
+    const speedBoost = (this.playerSpeedBoostTimer > 0 ? 1.35 : 1) * (this.playerOverdriveTimer > 0 ? 1.15 : 1);
     const slowMult = this.playerSlowTimer > 0 ? 0.68 : 1;
     const effMoveSpeed = this.getEffectiveMoveSpeed() * slowMult;
     const targetVx = ix * effMoveSpeed * speedBoost;
@@ -3022,16 +3050,22 @@ export class GameEngine {
       this.prevWalkSin = currSin;
 
       this.dashTrailAccum += dt;
-      if (this.dashTrailAccum > (this.playerSpeedBoostTimer > 0 ? 0.09 : 0.16)) {
+      const isOverdriveTrail = this.playerOverdriveTimer > 0;
+      const trailGap = isOverdriveTrail ? 0.075 : this.playerSpeedBoostTimer > 0 ? 0.09 : 0.16;
+      if (this.dashTrailAccum > trailGap) {
         this.dashTrailAccum = 0;
         const skin = this.getActiveSkin();
         this.pushAfterimage({
           x: this.playerX,
           y: this.playerY,
           facingX: this.playerFacingX,
-          color: this.playerSpeedBoostTimer > 0 ? skin.palette.skillSecondary : skin.palette.skillPrimary,
-          life: 0.14,
-          maxLife: 0.14,
+          color: isOverdriveTrail
+            ? '#fbbf24'
+            : this.playerSpeedBoostTimer > 0
+              ? skin.palette.skillSecondary
+              : skin.palette.skillPrimary,
+          life: isOverdriveTrail ? 0.18 : 0.14,
+          maxLife: isOverdriveTrail ? 0.18 : 0.14,
         });
       }
     } else {
@@ -8514,6 +8548,39 @@ export class GameEngine {
 
     if (opts?.bypassShield) {
       this.playerShieldCharges = 0;
+      this.playerTempShieldTimer = 0;
+    }
+
+    // 临时纳米护盾（满血吃修复箱转化）：同样完整抵挡 1 次伤害
+    if (!opts?.bypassShield && this.playerTempShieldTimer > 0) {
+      this.playerTempShieldTimer = 0;
+      this.playerInvincibleTimer = 0.45;
+      if (this.onCombatTelemetry) {
+        this.onCombatTelemetry({
+          kind: 'player_hit',
+          timeSec: this.elapsedSec,
+          raw: rawDamage,
+          taken: 0,
+          dodged: false,
+          shielded: true,
+          hpAfter: this.playerHp,
+        });
+      }
+      this.emitRing(this.playerX, this.playerY, '#34d399', 82);
+      this.spawnBurstParticles(this.playerX, this.playerY, '#6ee7b7', 12);
+      this.triggerShake(0.14, 4);
+      this.pushFloatingText({
+        x: this.playerX,
+        y: this.playerY - 30,
+        vy: -56,
+        text: '纳米护盾抵挡!',
+        color: '#6ee7b7',
+        crit: true,
+        life: 0.78,
+        maxLife: 0.78,
+      });
+      this.onSound?.('shield_block');
+      return { taken: 0, rawScaled: 0, dodged: false, shielded: true, blockedByInvuln: false, died: false };
     }
 
     // V1.31 相位护盾：完全抵挡 1 次伤害；破盾无敌收紧至 0.45s（防站桩连续吃满多段白嫖无敌帧）
@@ -8660,7 +8727,7 @@ export class GameEngine {
       const d = Math.hypot(dx, dy);
       if (d < this.stats.pickupRange) pk.magnetized = true;
       if (pk.magnetized && d > 0.1) {
-        const spd = 480;
+        const spd = this.playerMagnetPulseTimer > 0 ? 840 : 480;
         pk.x += (dx / d) * spd * dt;
         pk.y += (dy / d) * spd * dt;
       }
@@ -8693,6 +8760,7 @@ export class GameEngine {
         } else {
           const hpBefore = this.playerHp;
           this.playerHp = Math.min(this.stats.maxHp, this.playerHp + pk.value);
+          this.playerHealFlashTimer = Math.max(this.playerHealFlashTimer, 0.52);
           if (this.onCombatTelemetry) {
             const eff = Math.max(0, this.playerHp - hpBefore);
             this.onCombatTelemetry({
@@ -8738,6 +8806,13 @@ export class GameEngine {
         this.waveEligibleGrossGold += pk.value;
       } else if (pk.kind === 'chest') hasUnpickedChest = true;
     }
+    // 过波清场前兜底结算所有在途能量飞星（防止波次最后 0.2s 打碎补给箱却被吞奖励）
+    while (this.arenaRewardOrbs.length > 0) {
+      const orb = this.arenaRewardOrbs.shift()!;
+      this.applyCrateRewardToPlayer(orb.reward);
+    }
+    this.supplyCrates = [];
+    this.riskAltar = null;
     this.pickups = [];
     this.enemies = [];
     this.projectiles = [];
@@ -8815,38 +8890,39 @@ export class GameEngine {
     this.phase = 'shop';
   }
 
-  /** V1.35 局内微交互事件：霓虹补给晶箱（击碎掉磁铁/回血/过载）与风险契约祭坛（站圈献血换高额金币） */
+  /** V1.45 局内微交互事件：霓虹补给晶箱（击碎飞星归心触发磁铁/修复/过载）与风险契约祭坛（站圈献血换高额金币） */
   private updateArenaEvents(dt: number): void {
-    if (this.sandboxMode) return;
     const spec = this.getCurrentWaveSpec();
 
-    // 1. 霓虹补给晶箱刷新（每波 1 个，每日「贪婪盛宴」2 个）
-    const targetCrates = this.hasDailyMutator('greed_feast') ? 2 : 1;
-    const firstTriggerElapsed = spec.bossKind ? 14 : Math.max(7, spec.durationSec * 0.34);
-    const nextTriggerElapsed = this.cratesSpawnedThisWave === 0 ? firstTriggerElapsed : firstTriggerElapsed + 12;
-    if (this.cratesSpawnedThisWave < targetCrates && this.waveElapsedSec >= nextTriggerElapsed) {
-      this.cratesSpawnedThisWave += 1;
-      const angle = this.rng() * Math.PI * 2;
-      const dist = 240 + this.rng() * 160;
-      const cx = Math.max(120, Math.min(ARENA_W - 120, this.playerX + Math.cos(angle) * dist));
-      const cy = Math.max(120, Math.min(ARENA_H - 120, this.playerY + Math.sin(angle) * dist));
-      const rewardRoll = this.rng();
-      const reward: ArenaCrateReward =
-        rewardRoll < 0.44 ? 'magnet' : rewardRoll < 0.76 ? 'heal' : 'overdrive';
-      const maxHp = Math.max(30, Math.round(35 + this.waveIndex * 18));
-      this.supplyCrates.push({
-        id: this.nextId++,
-        x: cx,
-        y: cy,
-        hp: maxHp,
-        maxHp,
-        radius: 22,
-        reward,
-        lifeSec: 22,
-        maxLifeSec: 22,
-        pulsePhase: 0,
-        flashTimer: 0,
-      });
+    if (!this.sandboxMode) {
+      // 1. 霓虹补给晶箱刷新（每波 1 个，每日「贪婪盛宴」2 个）
+      const targetCrates = this.hasDailyMutator('greed_feast') ? 2 : 1;
+      const firstTriggerElapsed = spec.bossKind ? 14 : Math.max(7, spec.durationSec * 0.34);
+      const nextTriggerElapsed = this.cratesSpawnedThisWave === 0 ? firstTriggerElapsed : firstTriggerElapsed + 12;
+      if (this.cratesSpawnedThisWave < targetCrates && this.waveElapsedSec >= nextTriggerElapsed) {
+        this.cratesSpawnedThisWave += 1;
+        const angle = this.rng() * Math.PI * 2;
+        const dist = 240 + this.rng() * 160;
+        const cx = Math.max(120, Math.min(ARENA_W - 120, this.playerX + Math.cos(angle) * dist));
+        const cy = Math.max(120, Math.min(ARENA_H - 120, this.playerY + Math.sin(angle) * dist));
+        const rewardRoll = this.rng();
+        const reward: ArenaCrateReward =
+          rewardRoll < 0.44 ? 'magnet' : rewardRoll < 0.76 ? 'heal' : 'overdrive';
+        const maxHp = Math.max(30, Math.round(35 + this.waveIndex * 18));
+        this.supplyCrates.push({
+          id: this.nextId++,
+          x: cx,
+          y: cy,
+          hp: maxHp,
+          maxHp,
+          radius: 22,
+          reward,
+          lifeSec: 22,
+          maxLifeSec: 22,
+          pulsePhase: 0,
+          flashTimer: 0,
+        });
+      }
     }
 
     // 更新晶箱受击（玩家弹道命中或贴身撞碎，兼顾近战/远程/走位手感）
@@ -8862,8 +8938,10 @@ export class GameEngine {
 
       // 玩家贴近直接撞破晶箱
       const playerDist = Math.hypot(this.playerX - c.x, this.playerY - c.y);
+      let brokenByContact = false;
       if (playerDist <= c.radius + 26) {
         c.hp = 0;
+        brokenByContact = true;
       } else {
         // 玩家投射物顺带击碎晶箱（不消耗弹道穿透，避免抢占怪物伤害）
         for (let pIdx = 0; pIdx < this.projectiles.length; pIdx++) {
@@ -8879,12 +8957,34 @@ export class GameEngine {
 
       if (c.hp <= 0) {
         this.supplyCrates.splice(i, 1);
-        this.triggerSupplyCrateReward(c);
+        this.triggerSupplyCrateReward(c, brokenByContact || playerDist <= c.radius + 58);
       }
     }
 
-    // 2. 风险契约祭坛（第 3 波起的精英/狂潮波 30% 概率刷新，玩家可自由无视或站圈 1.8s 激活）
+    // 更新补给箱碎裂后飞向主角的能量飞星（杜绝远程流弹打爆无感知）
+    for (let i = this.arenaRewardOrbs.length - 1; i >= 0; i--) {
+      const orb = this.arenaRewardOrbs[i];
+      orb.elapsed += dt;
+      const u = Math.min(1, orb.elapsed / Math.max(0.05, orb.duration));
+      // 二次贝塞尔曲线（起点 → 弧线控制点 → 实时主角坐标），末尾加速俯冲入体！
+      const ease = u * u * (3 - 2 * u);
+      const inv = 1 - ease;
+      const tx = this.playerX;
+      const ty = this.playerY - 8;
+      orb.x = inv * inv * orb.startX + 2 * inv * ease * orb.ctrlX + ease * ease * tx;
+      orb.y = inv * inv * orb.startY + 2 * inv * ease * orb.ctrlY + ease * ease * ty;
+      orb.trail.push({ x: orb.x, y: orb.y });
+      if (orb.trail.length > 9) orb.trail.shift();
+
+      if (u >= 1) {
+        this.arenaRewardOrbs.splice(i, 1);
+        this.applyCrateRewardToPlayer(orb.reward);
+      }
+    }
+
+    // 2. 风险契约祭坛（第 3 波起的精英/狂潮波 32% 概率刷新，玩家可自由无视或站圈 1.8s 激活）
     if (
+      !this.sandboxMode &&
       !this.altarRolledThisWave &&
       this.waveIndex >= 2 &&
       (spec.hasElite || spec.isHorde) &&
@@ -8915,89 +9015,254 @@ export class GameEngine {
       altar.lifeSec -= dt;
       if (altar.lifeSec <= 0) {
         this.riskAltar = null;
+        this.altarTickAccum = 0;
       } else {
         const inside = Math.hypot(this.playerX - altar.x, this.playerY - altar.y) <= altar.radius;
         if (inside) {
           altar.holdSec += dt;
+          this.altarTickAccum += dt;
+          if (this.altarTickAccum >= 0.36) {
+            this.altarTickAccum = 0;
+            this.onSound?.('altar_tick');
+          }
           if (altar.holdSec >= altar.targetHoldSec) {
             altar.activated = true;
+            this.altarTickAccum = 0;
             const hpLoss = Math.min(Math.max(0, this.playerHp - 1), Math.round(this.stats.maxHp * altar.hpCostPct));
             this.playerHp = Math.max(1, this.playerHp - hpLoss);
             this.gold += altar.goldReward;
             this.goldEarnedThisRun += altar.goldReward;
             this.waveEligibleGrossGold += altar.goldReward;
             this.syncGoldBastionHp();
-            this.emitRing(altar.x, altar.y, '#c084fc', 135);
-            this.spawnBurstParticles(altar.x, altar.y, '#fde047', 18);
+            this.playerAltarFlashTimer = 0.55;
+            this.triggerShake(0.22, 5.5);
+            this.emitRing(altar.x, altar.y, '#c084fc', 150);
+            this.emitRing(this.playerX, this.playerY, '#fde047', 105);
+            this.spawnBurstParticles(altar.x, altar.y, '#fde047', 22);
+            this.spawnBurstParticles(this.playerX, this.playerY, '#c084fc', 14);
             this.onSound?.('altar_pact');
             this.pushFloatingText({
-              x: altar.x,
-              y: altar.y - 24,
-              vy: -52,
-              text: `✦ 契约达成 +${altar.goldReward} 金币`,
+              x: this.playerX,
+              y: this.playerY - 34,
+              vy: -56,
+              text: `契约达成 +${altar.goldReward} 金币`,
               color: '#fde047',
               crit: true,
-              life: 1.15,
-              maxLife: 1.15,
+              life: 1.2,
+              maxLife: 1.2,
             });
+            this.pushArenaBanner(
+              'altar',
+              '血契达成',
+              `-${hpLoss} HP → +${altar.goldReward} 金币`,
+              '#c084fc',
+            );
             this.riskAltar = null;
           }
         } else {
           altar.holdSec = Math.max(0, altar.holdSec - dt * 0.8);
+          this.altarTickAccum = 0;
         }
       }
     }
   }
 
-  private triggerSupplyCrateReward(c: ArenaCrateEntity): void {
+  private pushArenaBanner(
+    kind: ArenaBannerEvent['kind'],
+    title: string,
+    detail: string,
+    accent: string,
+  ): void {
+    this.lastArenaBanner = {
+      id: this.nextBannerId++,
+      kind,
+      title,
+      detail,
+      accent,
+      createdAt: this.elapsedSec,
+    };
+  }
+
+  private triggerSupplyCrateReward(c: ArenaCrateEntity, immediate: boolean): void {
     this.onSound?.('crate_break');
-    if (c.reward === 'magnet') {
+    const col = c.reward === 'magnet' ? '#38bdf8' : c.reward === 'heal' ? '#34d399' : '#fbbf24';
+    this.emitRing(c.x, c.y, col, 90);
+    this.spawnBurstParticles(c.x, c.y, col, 12);
+    if (immediate) {
+      this.applyCrateRewardToPlayer(c.reward);
+      return;
+    }
+    // 远程击碎：发射高速贝塞尔能量飞星直奔主角身体，抵达瞬间触发四维爆发！
+    const mx = (c.x + this.playerX) * 0.5;
+    const my = (c.y + this.playerY) * 0.5;
+    const dx = this.playerX - c.x;
+    const dy = this.playerY - c.y;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const side = (c.id % 2 === 0 ? 1 : -1) * Math.min(95, len * 0.28);
+    this.arenaRewardOrbs.push({
+      id: this.nextId++,
+      reward: c.reward,
+      startX: c.x,
+      startY: c.y,
+      ctrlX: mx - (dy / len) * side,
+      ctrlY: my + (dx / len) * side - 24,
+      x: c.x,
+      y: c.y,
+      elapsed: 0,
+      duration: 0.26,
+      trail: [{ x: c.x, y: c.y }],
+    });
+  }
+
+  private applyCrateRewardToPlayer(reward: ArenaCrateReward): void {
+    if (reward === 'magnet') {
+      let pulled = 0;
       for (const pk of this.pickups) {
-        if (pk.kind === 'gold' || pk.kind === 'heal') pk.magnetized = true;
+        if (pk.kind === 'gold' || pk.kind === 'heal') {
+          pk.magnetized = true;
+          pulled += 1;
+        }
       }
-      this.emitRing(c.x, c.y, '#38bdf8', 190);
-      this.spawnBurstParticles(c.x, c.y, '#67e8f9', 16);
+      this.playerMagnetPulseTimer = 1.1;
+      this.triggerShake(0.12, 3.2);
+      this.emitRing(this.playerX, this.playerY, '#38bdf8', 195);
+      this.spawnBurstParticles(this.playerX, this.playerY, '#67e8f9', 18);
+      this.onSound?.('magnet_pulse');
       this.pushFloatingText({
-        x: c.x,
-        y: c.y - 18,
+        x: this.playerX,
+        y: this.playerY - 32,
         vy: -56,
-        text: '🧲 全屏星涡磁铁!',
+        text: pulled > 0 ? `星涡磁铁 · 吸附 ×${pulled}` : '星涡磁铁 · 全场牵引!',
         color: '#67e8f9',
         crit: true,
-        life: 1.05,
-        maxLife: 1.05,
+        life: 1.1,
+        maxLife: 1.1,
       });
-    } else if (c.reward === 'heal') {
-      const healAmt = Math.max(15, Math.round(this.stats.maxHp * 0.2));
+      this.pushArenaBanner(
+        'magnet',
+        '星涡磁铁',
+        pulled > 0 ? `全场吸附 ${pulled} 枚掉落物` : '全场引力牵引激活',
+        '#38bdf8',
+      );
+    } else if (reward === 'heal') {
+      const healAmt = Math.max(18, Math.round(this.stats.maxHp * 0.22));
+      const hpBefore = this.playerHp;
       this.playerHp = Math.min(this.stats.maxHp, this.playerHp + healAmt);
+      const actualHeal = Math.max(0, this.playerHp - hpBefore);
       this.playerSlowTimer = 0;
-      this.emitRing(c.x, c.y, '#34d399', 120);
-      this.spawnBurstParticles(c.x, c.y, '#6ee7b7', 14);
+      this.playerHealFlashTimer = 0.65;
+      const convertedShield = actualHeal < Math.round(healAmt * 0.5);
+      if (convertedShield) {
+        this.playerTempShieldTimer = Math.max(this.playerTempShieldTimer, 8.0);
+      }
+      if (this.onCombatTelemetry) {
+        this.onCombatTelemetry({
+          kind: 'heal',
+          timeSec: this.elapsedSec,
+          source: 'pickup',
+          attempted: healAmt,
+          effective: actualHeal,
+          overheal: Math.max(0, healAmt - actualHeal),
+        });
+      }
+      this.emitRing(this.playerX, this.playerY, '#34d399', 128);
+      this.spawnBurstParticles(this.playerX, this.playerY, '#6ee7b7', 16);
+      this.onSound?.('heal');
+      const txt = convertedShield
+        ? actualHeal > 0
+          ? `纳米修复 +${actualHeal} · 护盾 +1`
+          : '满血转化 · 纳米护盾 +1!'
+        : `纳米修复 +${actualHeal} HP`;
       this.pushFloatingText({
-        x: c.x,
-        y: c.y - 18,
+        x: this.playerX,
+        y: this.playerY - 32,
         vy: -54,
-        text: `💚 纳米修复 +${healAmt}`,
+        text: txt,
         color: '#6ee7b7',
         crit: true,
-        life: 1.0,
-        maxLife: 1.0,
+        life: 1.1,
+        maxLife: 1.1,
       });
+      this.pushArenaBanner(
+        'heal',
+        convertedShield ? '满血转化 · 纳米护盾' : '纳米修复',
+        convertedShield
+          ? actualHeal > 0
+            ? `+${actualHeal} HP + 8s 纳米护盾`
+            : '抵挡 1 次伤害 · 持续 8.0s'
+          : `恢复 +${actualHeal} HP · 清除减速`,
+        '#34d399',
+      );
     } else {
-      this.playerOverdriveTimer = Math.max(this.playerOverdriveTimer, 6.0);
-      this.emitRing(c.x, c.y, '#fde047', 150);
-      this.spawnBurstParticles(c.x, c.y, '#fbbf24', 16);
+      const nextDur =
+        this.playerOverdriveTimer > 0
+          ? Math.min(10.0, Math.max(6.5, this.playerOverdriveTimer + 3.5))
+          : 6.5;
+      this.playerOverdriveTimer = nextDur;
+      this.playerOverdriveMax = Math.max(6.5, nextDur);
+      this.triggerShake(0.18, 4.5);
+      this.emitRing(this.playerX, this.playerY, '#fde047', 160);
+      this.spawnBurstParticles(this.playerX, this.playerY, '#fbbf24', 20);
+      this.onSound?.('overdrive_activate');
       this.pushFloatingText({
-        x: c.x,
-        y: c.y - 18,
-        vy: -56,
-        text: '⚡ 过载晶核 · 攻速狂飙!',
+        x: this.playerX,
+        y: this.playerY - 34,
+        vy: -58,
+        text: `过载超频 · 攻速 ×1.50!`,
         color: '#fde047',
         crit: true,
-        life: 1.05,
-        maxLife: 1.05,
+        life: 1.15,
+        maxLife: 1.15,
       });
+      this.pushArenaBanner(
+        'overdrive',
+        '过载超频',
+        `全武器攻速 ×1.50 · 移速 +15% · ${nextDur.toFixed(1)}s`,
+        '#fbbf24',
+      );
     }
+  }
+
+  /** 开发实验室专用：在主角前方一键召唤指定场地道具或祭坛，实时试看图标与四维反馈 */
+  public devSpawnArenaProp(kind: ArenaCrateReward | 'altar' | 'pickup_heal'): void {
+    const px = Math.max(120, Math.min(ARENA_W - 120, this.playerX + 128));
+    const py = Math.max(120, Math.min(ARENA_H - 120, this.playerY - 12));
+    if (kind === 'altar') {
+      this.riskAltar = {
+        x: px,
+        y: py,
+        radius: 64,
+        hpCostPct: 0.15,
+        goldReward: Math.round(45 + this.waveIndex * 4),
+        holdSec: 0,
+        targetHoldSec: 1.8,
+        activated: false,
+        lifeSec: 30,
+      };
+      this.emitRing(px, py, '#c084fc', 88);
+      return;
+    }
+    if (kind === 'pickup_heal') {
+      this.pushHealPickup(px, py, Math.max(15, Math.round(this.stats.maxHp * 0.14)));
+      this.emitRing(px, py, '#34d399', 50);
+      return;
+    }
+    const maxHp = Math.max(30, Math.round(35 + this.waveIndex * 18));
+    this.supplyCrates.push({
+      id: this.nextId++,
+      x: px,
+      y: py,
+      hp: maxHp,
+      maxHp,
+      radius: 22,
+      reward: kind,
+      lifeSec: 28,
+      maxLifeSec: 28,
+      pulsePhase: 0,
+      flashTimer: 0,
+    });
+    const col = kind === 'magnet' ? '#38bdf8' : kind === 'heal' ? '#34d399' : '#fbbf24';
+    this.emitRing(px, py, col, 64);
   }
 
   private updateVisualLists(dt: number): void {
@@ -9575,6 +9840,13 @@ export class GameEngine {
     this.playerSpeedBoostTimer = 0;
     this.playerSlowTimer = 0;
     this.playerOverdriveTimer = 0;
+    this.playerOverdriveMax = 6.5;
+    this.playerHealFlashTimer = 0;
+    this.playerMagnetPulseTimer = 0;
+    this.playerAltarFlashTimer = 0;
+    this.playerTempShieldTimer = 0;
+    this.lastArenaBanner = null;
+    this.altarTickAccum = 0;
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -9681,6 +9953,9 @@ export class GameEngine {
     const clearArenaEntities = () => {
       this.enemies = [];
       this.projectiles = [];
+      this.arenaRewardOrbs = [];
+      this.supplyCrates = [];
+      this.riskAltar = null;
       this.pickups = [];
       this.particles = [];
       this.floatingTexts = [];

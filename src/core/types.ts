@@ -686,6 +686,31 @@ export interface RiskAltarEntity {
   lifeSec: number;
 }
 
+/** 补给箱击碎后飞向主角的能量飞星（杜绝屏外流弹静默触发无感知） */
+export interface ArenaRewardOrbEntity {
+  id: number;
+  reward: ArenaCrateReward;
+  startX: number;
+  startY: number;
+  ctrlX: number;
+  ctrlY: number;
+  x: number;
+  y: number;
+  elapsed: number;
+  duration: number;
+  trail: Array<{ x: number; y: number }>;
+}
+
+/** 场地道具 / 祭坛触发后的轻量顶部提示事件（供战斗 HUD 非阻塞微横幅与血条脉冲同步） */
+export interface ArenaBannerEvent {
+  id: number;
+  kind: 'heal' | 'overdrive' | 'magnet' | 'altar';
+  title: string;
+  detail: string;
+  accent: string;
+  createdAt: number;
+}
+
 export interface ShopOffer {
   offerId: number;
   kind: 'weapon' | 'item';

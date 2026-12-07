@@ -4429,6 +4429,79 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       secDum.appendChild(gDumAct);
       panelEl.appendChild(secDum);
 
+      // 3.5 场地道具 & 祭坛实机演播（一键测试主角同源图标、飞星归心、真乘区攻速过载与血契连线）
+      const secProps = document.createElement('div');
+      secProps.className = 'dev-lab-sec';
+      const propHead = document.createElement('div');
+      propHead.className = 'dev-lab-sec-head';
+      propHead.innerHTML = `<span class="dev-lab-sec-title">🎁 场地道具 & 祭坛演播</span><span class="dev-lab-sec-meta">点选刷在前方</span>`;
+      secProps.appendChild(propHead);
+
+      const propGrid = document.createElement('div');
+      propGrid.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;';
+      const propBtns: Array<{
+        id: 'heal' | 'overdrive' | 'magnet' | 'altar' | 'pickup_heal' | 'showcase';
+        label: string;
+        accent: string;
+      }> = [
+        { id: 'overdrive', label: '⚡ 过载超频箱', accent: '#fbbf24' },
+        { id: 'heal', label: '💚 纳米修复箱', accent: '#34d399' },
+        { id: 'magnet', label: '🧲 星涡磁铁箱', accent: '#38bdf8' },
+        { id: 'altar', label: '✦ 血契祭坛', accent: '#c084fc' },
+        { id: 'pickup_heal', label: '💊 地面回血珠', accent: '#6ee7b7' },
+        { id: 'showcase', label: '✨ 5件并排展示', accent: '#f472b6' },
+      ];
+      for (const pb of propBtns) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.dataset.spawnArenaProp = pb.id;
+        b.className = 'dev-lab-btn';
+        b.style.cssText = `padding:5px 4px;font-size:10.5px;border-color:${pb.accent}66;color:${pb.accent};`;
+        b.textContent = pb.label;
+        b.onclick = () => {
+          if (!labEngine) return;
+          if (pb.id === 'showcase') {
+            labEngine.supplyCrates = [];
+            labEngine.riskAltar = null;
+            const cx = labEngine.playerX;
+            const cy = labEngine.playerY;
+            const kinds: Array<'heal' | 'overdrive' | 'magnet'> = ['heal', 'overdrive', 'magnet'];
+            kinds.forEach((rk, idx) => {
+              labEngine!.supplyCrates.push({
+                id: 90000 + idx,
+                x: cx - 150 + idx * 150,
+                y: cy - 125,
+                hp: 9999,
+                maxHp: 9999,
+                radius: 22,
+                reward: rk,
+                lifeSec: 45,
+                maxLifeSec: 45,
+                pulsePhase: idx * 1.4,
+                flashTimer: 0,
+              });
+            });
+            labEngine.riskAltar = {
+              x: cx + 185,
+              y: cy + 55,
+              radius: 64,
+              hpCostPct: 0.15,
+              goldReward: 80,
+              holdSec: 0,
+              targetHoldSec: 1.8,
+              activated: false,
+              lifeSec: 45,
+            };
+            labEngine.pushHealPickup(cx - 170, cy + 55, 25);
+          } else {
+            labEngine.devSpawnArenaProp(pb.id);
+          }
+        };
+        propGrid.appendChild(b);
+      }
+      secProps.appendChild(propGrid);
+      panelEl.appendChild(secProps);
+
       // 4. 可折叠高级工具（共鸣预设 + 原子附魔覆写测试，默认折叠保持清爽！）
       const secAdv = document.createElement('div');
       secAdv.className = 'dev-lab-sec';

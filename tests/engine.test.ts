@@ -4441,9 +4441,113 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       'low_hp',
       'heal',
       'crate_break',
+      'overdrive_activate',
+      'magnet_pulse',
+      'altar_tick',
       'altar_pact',
     ] as const) {
       expect(() => sfx.play(ev)).not.toThrow();
     }
+  });
+
+  it('delivers V1.45 multiplicative overdrive, remote crate reward orb, full-HP nano-shield conversion & altar pact banner', () => {
+    const eng = new GameEngine(() => 0.5);
+    const sounds: string[] = [];
+    eng.onSound = (ev) => sounds.push(ev);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    eng.enemies = [];
+
+    // 1. 过载晶核采用独立真乘区 ×1.50（即便后期已有高攻速叠层，依然获得实打实的 1.50× 飞跃！）
+    eng.stats.attackSpeedMult = 3.0;
+    const baseSpd = eng.getEffectiveAttackSpeedMult(false);
+    expect(baseSpd).toBeCloseTo(3.0, 4);
+    eng.devSpawnArenaProp('overdrive');
+    expect(eng.supplyCrates).toHaveLength(1);
+    const odCrate = eng.supplyCrates[0];
+    // 模拟远程投射物打爆补给箱（距离 > 80px）：先生成飞向主角的高亮能量飞星
+    odCrate.x = eng.playerX + 260;
+    odCrate.y = eng.playerY;
+    odCrate.hp = 10;
+    eng.projectiles.push({
+      id: 9999,
+      fromEnemy: false,
+      x: odCrate.x,
+      y: odCrate.y,
+      prevX: odCrate.x - 10,
+      prevY: odCrate.y,
+      vx: 100,
+      vy: 0,
+      angle: 0,
+      radius: 8,
+      damage: 40,
+      pierceLeft: 1,
+      color: '#38bdf8',
+      lifeSec: 1,
+      knockback: 0,
+      critChance: 0,
+      hitIds: new Set<number>(),
+    });
+    eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.supplyCrates).toHaveLength(0);
+    expect(eng.arenaRewardOrbs).toHaveLength(1);
+    expect(eng.playerOverdriveTimer).toBe(0);
+
+    // 飞星飞行 0.28s 抵达主角身体后正式结算过载超频（攻速 ×1.50、顶部横幅与专属音效）
+    for (let i = 0; i < 20; i++) {
+      eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(eng.arenaRewardOrbs).toHaveLength(0);
+    expect(eng.playerOverdriveTimer).toBeGreaterThan(5.8);
+    expect(eng.getEffectiveAttackSpeedMult(false)).toBeCloseTo(baseSpd * 1.5, 4);
+    expect(eng.lastArenaBanner?.kind).toBe('overdrive');
+    expect(sounds).toContain('overdrive_activate');
+
+    // 2. 满血吃到修复箱：溢出自动转化为 8s 临时纳米护盾（可抵挡 1 次伤害！）
+    eng.playerHp = eng.stats.maxHp;
+    eng.playerShieldCharges = 0;
+    eng.playerTempShieldTimer = 0;
+    eng.devSpawnArenaProp('heal');
+    eng.supplyCrates[0].x = eng.playerX + 10;
+    eng.supplyCrates[0].y = eng.playerY;
+    eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.playerTempShieldTimer).toBeGreaterThan(7.5);
+    expect(eng.playerHealFlashTimer).toBeGreaterThan(0.5);
+    expect(eng.lastArenaBanner?.kind).toBe('heal');
+    expect(sounds).toContain('heal');
+
+    // 验证临时纳米护盾可完整抵挡 1 次致命攻击
+    const hpBeforeHit = eng.playerHp;
+    eng.playerInvincibleTimer = 0;
+    const hitRes = eng.applyControlledPlayerHitForSim(999, { bypassDodge: true });
+    expect(hitRes.shielded).toBe(true);
+    expect(eng.playerTempShieldTimer).toBe(0);
+    expect(eng.playerHp).toBe(hpBeforeHit);
+
+    // 3. 星涡磁铁箱：全场吸附并触发磁铁脉冲与专属横幅
+    eng.pushGoldPickup(eng.playerX + 420, eng.playerY, 20);
+    eng.devSpawnArenaProp('magnet');
+    eng.supplyCrates[0].x = eng.playerX + 12;
+    eng.supplyCrates[0].y = eng.playerY;
+    eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.playerMagnetPulseTimer).toBeGreaterThan(0.9);
+    expect(eng.pickups.every((pk) => pk.magnetized)).toBe(true);
+    expect(eng.lastArenaBanner?.kind).toBe('magnet');
+    expect(sounds).toContain('magnet_pulse');
+
+    // 4. 风险契约祭坛：站圈 1.8s 触发充能提示音、安全扣血（不致死）、金币入账与血契横幅
+    const goldBefore = eng.gold;
+    eng.devSpawnArenaProp('altar');
+    expect(eng.riskAltar).not.toBeNull();
+    eng.riskAltar!.x = eng.playerX;
+    eng.riskAltar!.y = eng.playerY;
+    for (let i = 0; i < 120; i++) {
+      eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(eng.riskAltar).toBeNull();
+    expect(eng.gold).toBeGreaterThan(goldBefore);
+    expect(eng.playerHp).toBeGreaterThanOrEqual(1);
+    expect(eng.lastArenaBanner?.kind).toBe('altar');
+    expect(sounds).toContain('altar_tick');
+    expect(sounds).toContain('altar_pact');
   });
 });

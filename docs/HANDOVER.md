@@ -1,6 +1,6 @@
-# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.44）
+# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.45）
 
-> 最后更新：2026-12-07 ｜ 当前版本：**V1.44** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
+> 最后更新：2026-12-07 ｜ 当前版本：**V1.45** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
 
 ---
 
@@ -8,12 +8,12 @@
 
 | 项目项 | 当前状态 |
 | :--- | :--- |
-| **当前版本** | `CYBER BLADE // V1.44`（V1.44 正式默认音效定稿 + 经典连续激光柱纯数学 DSP 引擎 + 机械弩箭/CC0 跳弧/四材质打击分流 + 实时音效实验室 2.0 + 四大首领专属崩解演出；承接 V1.33–V1.38 成就/危机/每日特训/LUFS 音频与无损洗点） |
+| **当前版本** | `CYBER BLADE // V1.45`（主角同源赛博矢量场地道具与血契祭坛重绘 + 飞星归心/真乘区 ×1.50 过载/满血纳米护盾/四维感官反馈 + 手机竖屏每日特训三模式直达与 `0px` 零跳动大厅布局；承接 V1.44 正式默认音效定稿与实时音效实验室 2.0） |
 | **本地工作区** | `e:\AI\google\cat-blade-brawl`（工作区全局规范见 `e:\AI\google\AGENTS.md` 与 `e:\AI\google\GAME_DEV_MASTER_ARCHITECTURE.md`） |
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
 | **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（`npm run pack:h5` 一键生成；未获用户明确确认前绝不提交审核） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **78/78 全部通过**（72 项核心引擎单测 + 6 项持续激光波形/生命周期单测）；`vite build`（`dist/` 72 文件 `6.26 MB`）；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全 22 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；桌面 `1280×800` 及 6 档手机竖/横屏全页面与实时音效实验室实拍目视验收通过（0 报错） |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **79/79 全部通过**（73 项核心引擎单测 + 6 项持续激光波形/生命周期单测）；`vite build`（`dist/` 72 文件 `6.28 MB`）；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全 22 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；桌面 `1280×800` 及手机竖屏 `390×844`（含三模式 `0px` 零跳动坐标实测）与实时实验室实拍目视验收通过（0 报错） |
 
 ---
 
@@ -34,6 +34,7 @@ cat-blade-brawl/
 │   │   ├── RigRenderer.ts       # Canvas2D 骨骼渲染、210万像素预算 DPR、预烘焙贴图/位图数字、全武器/受击/元素/影皇紫金黑洞/柔边Boss预警与超新星击败渲染
 │   │   ├── bossRig.ts           # 4 大关底首领主角同源实时悬浮骨骼（3阶段动作/4拍终极大招姿态/入场法阵/九尾巨尾/猫神六翼）
 │   │   ├── eliteRig.ts          # 5 大独立小 Boss 级精英战将实时悬浮骨骼（绯刃狂将/霜冠冰姬/炎狱战巫/雷穹电磁尊/紫晶重装骑将）
+│   │   ├── arenaProps.ts        # 主角同源赛博矢量场地道具、浮空血契祭坛圣碑、飞星能量核、无 Emoji 屏外微标与主角 Buff 光环渲染器
 │   │   ├── enemySprites.ts      # 12 种常规妖灵主角同源高清实体赛博矢量 PNG 加载与纯白受击/冰缓缓存
 │   │   ├── weaponSprites.ts     # 12 把高清霓虹晶钻武器 PNG 加载、锚点校准与突刺音爆锥渲染
 │   │   ├── weaponFx.ts          # 轮廓优先动静分离实时附魔积木（后景星象环/微羽翼/14Hz 跳弧/星环自转）
@@ -61,7 +62,7 @@ cat-blade-brawl/
 │   │   ├── enemies/             # 12 张主角同源实心赛博矢量常规妖灵高清 PNG 精灵
 │   │   └── items/               # 20 张星穹军械库高清模组图标 PNG
 ├── tests/
-│   ├── engine.test.ts           # 72 项核心单测（IK、经济、三阶段Boss、百层无尽、成就/危机/每日特训、命中材质/激光状态、合规与音频烘焙）
+│   ├── engine.test.ts           # 73 项核心单测（IK、经济、三阶段Boss、百层无尽、成就/危机/每日特训、V1.45 场地道具/真乘区过载/满血护盾/祭坛与音频烘焙）
 │   └── laserBeam.test.ts        # 6 项持续激光波形稳幅、整周期零接缝对齐、暂停释放与实时调音单测
 ├── scripts/
 │   ├── bake-bgm-mp3.mjs         # Headless Chrome OfflineAudioContext + ffmpeg 192kbps 静态 MP3 批量烘焙脚本
@@ -261,6 +262,19 @@ cat-blade-brawl/
   - 4 位关底首领击败阶段 1 拆分为各自专属崩解演出（剑豪居合交叉裂刃 / 妖狐九尾炎涡 / 猫神高压短路电弧 / 终焉皇权星裂）；数值实验室底部实时条补充英雄奥义名称与剩余持续时间展示，并支持面板收起联动。
 - **测试与门禁补强**：新增 `tests/laserBeam.test.ts`（6 项持续激光稳幅、零接缝、启停释放与实时调音测试），单测总数提升至 **78 / 78 全部通过**，`scripts/check-prod-bundle.mjs` 同步守卫 `DevAudioProfiles` 与全部 DEV 音频资产 0 字节进入 `dist/`。
 
+### 阶段十一：V1.45 主角同源场地道具重绘、四维拾取反馈与手机竖屏每日特训/零跳动布局优化
+- **主角同源赛博矢量场地道具模块（`src/render/arenaProps.ts`）**：
+  - 彻底替换原有空白六边形晶箱、虚线圆祭坛（清除高频 `setLineDash`）与 `r=8` 绿点血球，使用与主角/首领/精英同源的程序化赛博矢量重绘 **纳米修复箱 / 过载晶核箱 / 星涡磁铁箱 / 浮空血契祭坛圣碑（含站圈血契光丝连线与合拢符文石）/ 地面立体医疗珠**，并同步将屏外方向箭头替换为自定义同源矢量微标（零系统 Emoji、零 `shadowBlur`）。
+- **「破碎飞星归心」+ 真乘区攻速爆发 + 满血护盾转化（`GameEngine.ts` + `types.ts`）**：
+  - 远程流弹击碎补给箱不再原地无感结算，而是发射 `0.26s` 贝塞尔拖尾能量飞星直奔主角身体，抵达瞬间爆发结算（过波自动兜底结算 0 丢失）；
+  - **过载晶核**由易被稀释的加法 `+0.65` 升级为 **独立真乘区 `×1.50` 攻速（前期保底 `+0.65`）+ `+15%` 移速 + 金电高速残影**，持续 `6.5s`（可叠至 `10s`）；
+  - **纳米修复箱**在满血/接近满血拾取时自动将溢出转化为 **`8s` 临时纳米护盾**（可完整抵挡 1 次致命伤），杜绝浪费。
+- **四维感官反馈与实验室演播（`RigRenderer.ts` + `main.ts` + `styles.css` + `SoundEngine.ts` + `DevVfxLab.ts`）**：
+  - 新增主角过载旋转金电双弧与电弧火花、修复翡翠扫描环与上升 `+` 微粒、磁铁星涡波环与 `840 px/s` 吸附流光尾迹、血条回血/祭坛脉冲、顶部非阻塞带同源 SVG 图标的微横幅（`#hud-arena-banner`）、带倒计时进度条与临期闪烁的 Buff 胶囊，以及 `overdrive_activate / magnet_pulse / altar_tick` 专属区分音效；`F9` 武器页新增 **「🎁 场地道具 & 祭坛演播」** 6 键一键召唤与 5 件并排展示。
+- **手机竖屏每日特训入口补齐 & 三模式 `0px` 零跳动布局（`main.ts` + `UiIcons.ts` + `styles.css`）**：
+  - 补全手机竖屏 `[ 主线章节 / ∞ 无尽突围 / ⚡ 每日特训 ]` 三模式直达条、左右切关循环与 `换图 ▾` 抽屉每日特训卡片（配专属青电闪电徽章 SVG）；
+  - 为 `∞ 无尽突围` 补齐同款鎏金 `∞ 无尽规则` 栏并将三模式规则栏在竖屏下锁死统一 `54px` 高度，实测 `390×844` 切换模式垂直位移严格 **`0px`**，标题 `每日特训` 完整无省略号。
+
 ---
 
 ## 4. 关键数值与机制速查表（交接必看）
@@ -306,7 +320,7 @@ npm run build
 node scripts/check-prod-bundle.mjs
 npm run pack:h5
 ```
-- 确认 `78/78` 单测全绿、`DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` 与实验音频正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
+- 确认 `79/79` 单测全绿、`DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` 与实验音频正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
 
 ### 通过 WSL `gh` 推送 GitHub 与 Cloudflare Workers 自动部署
 ```powershell

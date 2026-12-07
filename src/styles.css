@@ -148,7 +148,17 @@ body {
   width: 100%;
   background: linear-gradient(90deg, #be123c 0%, #f43f5e 60%, #fda4af 100%);
   box-shadow: 0 0 10px rgba(244, 63, 94, 0.65);
-  transition: width 0.12s ease;
+  transition: width 0.12s ease, background 0.18s ease, box-shadow 0.18s ease;
+}
+
+.hp-fill.heal-pulse {
+  background: linear-gradient(90deg, #059669 0%, #34d399 65%, #a7f3d0 100%);
+  box-shadow: 0 0 14px rgba(52, 211, 153, 0.92);
+}
+
+.hp-fill.pact-pulse {
+  background: linear-gradient(90deg, #7e22ce 0%, #c084fc 60%, #fde047 100%);
+  box-shadow: 0 0 14px rgba(192, 132, 252, 0.9);
 }
 
 .stat-pills {
@@ -5780,6 +5790,7 @@ html.is-portrait.skill-left .hud-synergies {
 /* =========================================================
    手机竖屏极简 4 层大厅（对标《弹壳特攻队 / 荒野乱斗》渐进披露架构）
    ========================================================= */
+.mob-mode-tabs,
 .mob-chapter-stepper,
 .mob-chapter-banner,
 .mob-showcase-actions,
@@ -5826,6 +5837,60 @@ html.is-portrait.skill-left .hud-synergies {
     gap: 10px !important;
     flex: 1 1 auto !important;
     min-height: 0 !important;
+  }
+
+  /* 2.9 手机竖屏三模式直达条（主线 / ∞ 无尽 / ⚡ 每日特训，一眼可见零藏匿） */
+  .mob-mode-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    flex-shrink: 0;
+  }
+
+  .mob-mode-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    height: 27px;
+    padding: 0 6px;
+    border-radius: 8px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    background: rgba(15, 23, 42, 0.86);
+    color: #cbd5e1;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+  }
+
+  .mob-mode-tab.active {
+    background: rgba(56, 189, 248, 0.18);
+    border-color: rgba(56, 189, 248, 0.78);
+    color: #e0f2fe;
+  }
+
+  .mob-mode-tab.endless.active {
+    background: rgba(251, 191, 36, 0.18);
+    border-color: rgba(251, 191, 36, 0.8);
+    color: #fef08a;
+  }
+
+  .mob-mode-tab.daily {
+    border-color: rgba(56, 189, 248, 0.45);
+    color: #7dd3fc;
+  }
+
+  .mob-mode-tab.daily.active {
+    background: linear-gradient(135deg, rgba(14, 165, 233, 0.34), rgba(56, 189, 248, 0.22));
+    border-color: #38bdf8;
+    color: #ffffff;
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.32);
+  }
+
+  .mob-mode-tab.locked {
+    opacity: 0.56;
   }
 
   /* 3. 紧邻「立即出战」的视觉主题章节横幅卡（高辨识度，一眼看到当前地图，点击中段打开全图选择抽屉） */
@@ -9468,15 +9533,65 @@ html.has-capsule .result-card-compact {
   justify-content: space-between;
   gap: 8px;
   padding: 6px 10px;
+  min-height: 40px;
   border-radius: 8px;
   background: rgba(12, 18, 36, 0.82);
   border: 1px solid rgba(148, 163, 184, 0.2);
   flex-wrap: wrap;
+  flex-shrink: 0;
 }
 
 .crisis-selector-bar.daily-lobby-bar {
   border-color: rgba(56, 189, 248, 0.48);
   background: linear-gradient(90deg, rgba(14, 30, 56, 0.9), rgba(32, 18, 56, 0.88));
+}
+
+.crisis-selector-bar.endless-lobby-bar {
+  border-color: rgba(251, 191, 36, 0.48);
+  background: linear-gradient(90deg, rgba(42, 24, 10, 0.9), rgba(26, 18, 48, 0.88));
+}
+
+.endless-rule-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 900;
+  color: #fef08a;
+  background: rgba(251, 191, 36, 0.18);
+  border: 1px solid rgba(251, 191, 36, 0.52);
+  white-space: nowrap;
+}
+
+@media (orientation: portrait), (max-width: 560px) {
+  /* 锁死三模式（主线危机 / ∞ 无尽规则 / ⚡ 今日异变）统一高度，切图零上下跳动！ */
+  .crisis-selector-bar {
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: center;
+    flex-wrap: nowrap;
+    gap: 4px;
+    height: 54px;
+    min-height: 54px;
+    max-height: 54px;
+    padding: 5px 9px;
+    box-sizing: border-box;
+    overflow: hidden;
+  }
+
+  .crisis-bar-left {
+    flex-wrap: nowrap;
+    overflow: hidden;
+    gap: 5px;
+  }
+
+  .crisis-bar-desc {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 10.5px;
+  }
 }
 
 .crisis-bar-left {
@@ -10097,6 +10212,121 @@ html.has-capsule .result-card-compact {
   background: rgba(10, 16, 34, 0.88);
   border: 1px solid currentColor;
   white-space: nowrap;
+}
+
+/* V1.45 场地强化 Buff 高可读胶囊（带实时倒计时进度底条与临期闪烁预告） */
+.hud-buff-pill {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px 4px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  background: rgba(10, 16, 34, 0.92);
+  border: 1.5px solid #fbbf24;
+  color: #fef08a;
+}
+
+.hud-buff-pill.overdrive {
+  border-color: #fbbf24;
+  color: #fef08a;
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.35);
+}
+
+.hud-buff-pill.nanoshield {
+  border-color: #34d399;
+  color: #a7f3d0;
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.32);
+}
+
+.hud-buff-pill strong {
+  font-variant-numeric: tabular-nums;
+  color: #ffffff;
+}
+
+.hud-buff-bar {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2.5px;
+  background: currentColor;
+  transition: width 0.1s linear;
+}
+
+.hud-buff-pill.ending {
+  animation: hudBuffBlink 0.34s ease-in-out infinite alternate;
+}
+
+@keyframes hudBuffBlink {
+  from { opacity: 1; }
+  to { opacity: 0.42; }
+}
+
+/* V1.45 场地道具/祭坛顶部非阻塞微横幅（严禁 backdrop-filter，保证 120 FPS） */
+.arena-buff-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 42;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px 6px 10px;
+  border-radius: 999px;
+  background: rgba(9, 14, 28, 0.92);
+  border: 1.5px solid var(--ab-accent, #fbbf24);
+  box-shadow: 0 6px 20px rgba(2, 6, 23, 0.65), 0 0 12px color-mix(in srgb, var(--ab-accent, #fbbf24) 36%, transparent);
+}
+
+.arena-buff-banner.pop {
+  animation: arenaBannerPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.arena-buff-banner .ab-copy {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.arena-buff-banner .ab-title {
+  font-size: 12.5px;
+  font-weight: 900;
+  color: var(--ab-accent, #fbbf24);
+  letter-spacing: 0.3px;
+}
+
+.arena-buff-banner .ab-detail {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+@keyframes arenaBannerPop {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+
+@media (max-width: 640px) {
+  .arena-buff-banner {
+    top: 62px;
+    padding: 5px 11px 5px 8px;
+    gap: 6px;
+  }
+  .arena-buff-banner .ab-title { font-size: 11.5px; }
+  .arena-buff-banner .ab-detail { font-size: 10.5px; }
 }
 
 .build-rules-bar {

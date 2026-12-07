@@ -123,7 +123,7 @@ export function getSkillIconSvg(kind: string, size = 30): string {
 /**
  * 章节地图与无尽模式赛博主题徽章 SVG（让地图选择一眼可辨、脱离纯文本感）
  */
-export function getChapterEmblemSvg(chapterId: 'bamboo' | 'shrine' | 'void' | 'endless', size = 38): string {
+export function getChapterEmblemSvg(chapterId: 'bamboo' | 'shrine' | 'void' | 'endless' | 'daily', size = 38): string {
   switch (chapterId) {
     case 'bamboo':
       // CH.01 夜竹幽林：霓虹翠竹 + 弯月
@@ -152,6 +152,14 @@ export function getChapterEmblemSvg(chapterId: 'bamboo' | 'shrine' | 'void' | 'e
         <polygon points="20,7 31,13.5 31,26.5 20,33 9,26.5 9,13.5" stroke="#c084fc" stroke-width="1.9" fill="#a855f7" fill-opacity="0.16"/>
         <polygon points="20,12.5 26,16 26,24 20,27.5 14,24 14,16" stroke="#38bdf8" stroke-width="1.6" fill="#38bdf8" fill-opacity="0.18"/>
         <circle cx="20" cy="20" r="2.8" fill="#f0abfc"/>
+      </svg>`;
+    case 'daily':
+      // DAILY 每日特训：星穹青电脉冲核
+      return `<svg class="ch-emblem-svg" width="${size}" height="${size}" viewBox="0 0 40 40" fill="none" aria-hidden="true">
+        <defs><radialGradient id="chBgDaily" cx="50%" cy="50%" r="55%"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.42"/><stop offset="100%" stop-color="#082f49" stop-opacity="0.08"/></radialGradient></defs>
+        <rect x="2" y="2" width="36" height="36" rx="8" fill="url(#chBgDaily)" stroke="#38bdf8" stroke-opacity="0.72" stroke-width="1.4"/>
+        <circle cx="20" cy="20" r="11.5" stroke="#67e8f9" stroke-opacity="0.45" stroke-width="1.4" stroke-dasharray="4 3"/>
+        <polygon points="22,8.5 12.5,21.5 19.2,21.5 17.5,31.5 27.5,18.5 20.8,18.5" fill="#fde047" stroke="#0f172a" stroke-width="1.4" stroke-linejoin="round"/>
       </svg>`;
     default:
       // ENDLESS 无尽突围：鎏金无限符 + 冲榜皇冠芒

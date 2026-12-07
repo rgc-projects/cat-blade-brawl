@@ -4984,6 +4984,28 @@ export class SoundEngine {
         });
         break;
 
+      case 'overdrive_activate':
+        // 过载超频专属：涡轮高频疾速拉升 + 炽金电光和弦（一听就知道进入攻速狂飙态！）
+        this.noiseBurst(2200, 7600, 0.16, 0.14, 'bandpass', 2.4, 0, 'high');
+        this.tone(330, 1320, 0.22, 'sawtooth', 0.12, 0, 3400, 'high');
+        [587.33, 880.0, 1174.66, 1760.0].forEach((f, idx) => {
+          this.tone(f, f * 1.04, 0.19, 'triangle', 0.13, 0.03 + idx * 0.035, 5200, 'high');
+        });
+        break;
+
+      case 'magnet_pulse':
+        // 星涡磁铁专属：青蓝引力由外向内回旋脉冲
+        this.tone(1180, 360, 0.18, 'sine', 0.16, 0, undefined, 'high');
+        this.tone(420, 1480, 0.24, 'triangle', 0.14, 0.09, 4400, 'high');
+        break;
+
+      case 'altar_tick':
+        // 祭坛站圈蓄能轻量递增提示音
+        if (this.throttle('altar_tick', 260)) {
+          this.tone(440, 587.33, 0.09, 'triangle', 0.11, 0, 2600, 'high');
+        }
+        break;
+
       case 'altar_pact':
         this.duckBgm(0.76, 0.36, 0.2);
         [293.66, 440.0, 659.25, 880.0].forEach((f, idx) => {

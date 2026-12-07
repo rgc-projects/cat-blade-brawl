@@ -103,6 +103,7 @@ const bossFillEl = document.getElementById('hud-boss-fill')!;
 const bossWarnEl = document.getElementById('hud-boss-warning')!;
 const bossWarnNameEl = document.getElementById('hud-boss-warning-name')!;
 const swarmBannerEl = document.getElementById('hud-swarm-banner')!;
+const arenaBannerEl = document.getElementById('hud-arena-banner')!;
 const ftueCombatTipEl = document.getElementById('hud-ftue-tip')!;
 const dismissFtueBtn = document.getElementById('btn-dismiss-ftue')!;
 const hudSynergies = document.getElementById('hud-synergies')!;
@@ -1274,6 +1275,7 @@ const hudCache = {
   showHud: false,
   hpStr: '',
   hpWidth: '',
+  hpPulseState: '',
   goldStr: '',
   killsStr: '',
   showCombo: false,
@@ -1283,6 +1285,8 @@ const hudCache = {
   waveTimerStr: '',
   waveTimerColor: '',
   showBoss: false,
+  arenaBannerId: 0,
+  arenaBannerVisible: false,
   bossNameStr: '',
   bossHpStr: '',
   bossWidth: '',
@@ -1317,10 +1321,30 @@ function syncHud(): void {
     hudCache.hpStr = hpStr;
     hpText.textContent = hpStr;
   }
+function getArenaPropSvg(kind: 'heal' | 'overdrive' | 'magnet' | 'altar', size = 15): string {
+  if (kind === 'heal') {
+    return `<svg class="arena-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><rect x="3" y="3" width="18" height="18" rx="5" fill="#10b981" stroke="#0f172a" stroke-width="2"/><path d="M12 7v10M7 12h10" stroke="#ffffff" stroke-width="3" stroke-linecap="square"/></svg>`;
+  }
+  if (kind === 'overdrive') {
+    return `<svg class="arena-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><polygon points="12,2 21,7 21,17 12,22 3,17 3,7" fill="#f59e0b" stroke="#0f172a" stroke-width="2"/><polygon points="13.5,5.5 7,13 11.5,13 10,18.5 17,11 12.5,11" fill="#ffffff" stroke="#7c2d12" stroke-width="1"/></svg>`;
+  }
+  if (kind === 'magnet') {
+    return `<svg class="arena-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9.5" fill="#0284c7" stroke="#0f172a" stroke-width="2"/><path d="M8 14v-3a4 4 0 0 1 4-4" stroke="#f43f5e" stroke-width="3.2" stroke-linecap="butt"/><path d="M16 14v-3a4 4 0 0 0-4-4" stroke="#38bdf8" stroke-width="3.2" stroke-linecap="butt"/><rect x="6.4" y="13.8" width="3.2" height="2.8" fill="#ffffff"/><rect x="14.4" y="13.8" width="3.2" height="2.8" fill="#ffffff"/></svg>`;
+  }
+  return `<svg class="arena-svg" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none"><polygon points="12,2.5 19,12 12,21.5 5,12" fill="#7e22ce" stroke="#0f172a" stroke-width="2"/><polygon points="12,7 15.5,12 12,17 8.5,12" fill="#f43f5e"/><circle cx="12" cy="12" r="2" fill="#fef08a"/></svg>`;
+}
+
   const hpWidth = `${Math.max(0, (engine.playerHp / engine.stats.maxHp) * 100).toFixed(1)}%`;
   if (hudCache.hpWidth !== hpWidth) {
     hudCache.hpWidth = hpWidth;
     hpFill.style.width = hpWidth;
+  }
+  const hpPulseState =
+    engine.playerHealFlashTimer > 0 ? 'heal' : engine.playerAltarFlashTimer > 0 ? 'pact' : '';
+  if (hudCache.hpPulseState !== hpPulseState) {
+    hudCache.hpPulseState = hpPulseState;
+    hpFill.classList.toggle('heal-pulse', hpPulseState === 'heal');
+    hpFill.classList.toggle('pact-pulse', hpPulseState === 'pact');
   }
   const goldStr = `${engine.gold}`;
   if (hudCache.goldStr !== goldStr) {
@@ -1375,13 +1399,40 @@ function syncHud(): void {
     statusChips.push(`<span class="hud-status-chip" style="color:#38bdf8;">🌀回响 ${engine.ultEchoTimer.toFixed(0)}s</span>`);
   }
   if (engine.playerOverdriveTimer > 0) {
-    statusChips.push(`<span class="hud-status-chip" style="color:#fbbf24;">⚡过载 ${engine.playerOverdriveTimer.toFixed(0)}s</span>`);
+    const odPct = Math.max(0, Math.min(100, (engine.playerOverdriveTimer / Math.max(1, engine.playerOverdriveMax)) * 100));
+    const endingCls = engine.playerOverdriveTimer < 1.5 ? ' ending' : '';
+    statusChips.push(
+      `<span class="hud-buff-pill overdrive${endingCls}">${getArenaPropSvg('overdrive', 13)}<span>过载 ×1.50</span><strong>${engine.playerOverdriveTimer.toFixed(1)}s</strong><i class="hud-buff-bar" style="width:${odPct.toFixed(0)}%;"></i></span>`,
+    );
+  }
+  if (engine.playerTempShieldTimer > 0) {
+    const shPct = Math.max(0, Math.min(100, (engine.playerTempShieldTimer / 8.0) * 100));
+    const endingCls = engine.playerTempShieldTimer < 1.5 ? ' ending' : '';
+    statusChips.push(
+      `<span class="hud-buff-pill nanoshield${endingCls}">${getArenaPropSvg('heal', 13)}<span>纳米护盾</span><strong>${engine.playerTempShieldTimer.toFixed(1)}s</strong><i class="hud-buff-bar" style="width:${shPct.toFixed(0)}%;"></i></span>`,
+    );
   }
   const nextStatusHtml = statusChips.join('');
   if (hudCache.statusStripHtml !== nextStatusHtml) {
     hudCache.statusStripHtml = nextStatusHtml;
     hudStatusStrip.innerHTML = nextStatusHtml;
     hudStatusStrip.classList.toggle('hidden', nextStatusHtml.length === 0);
+  }
+
+  // V1.45 场地道具/祭坛顶部非阻塞微横幅（1.55s 自动淡出，确保远程流弹击碎也能一眼看清收益）
+  const banner = engine.lastArenaBanner;
+  const bannerVisible = Boolean(banner && engine.elapsedSec - banner.createdAt < 1.55);
+  if (banner && bannerVisible && hudCache.arenaBannerId !== banner.id) {
+    hudCache.arenaBannerId = banner.id;
+    arenaBannerEl.style.setProperty('--ab-accent', banner.accent);
+    arenaBannerEl.innerHTML = `${getArenaPropSvg(banner.kind, 18)}<div class="ab-copy"><strong class="ab-title">${banner.title}</strong><span class="ab-detail">${banner.detail}</span></div>`;
+    arenaBannerEl.classList.remove('pop');
+    void arenaBannerEl.offsetWidth;
+    arenaBannerEl.classList.add('pop');
+  }
+  if (hudCache.arenaBannerVisible !== bannerVisible) {
+    hudCache.arenaBannerVisible = bannerVisible;
+    arenaBannerEl.classList.toggle('hidden', !bannerVisible);
   }
 
   const spec = engine.getCurrentWaveSpec();
@@ -1937,9 +1988,14 @@ function renderLobbyOverlay(): void {
 
   const endlessUnlocked = progressStore.isEndlessUnlocked();
   const curChapter = CHAPTERS[selectedChapterId];
-  const modeOptions: Array<{ key: ChapterId | 'endless'; unlocked: boolean; lockMsg: string }> = [
+  const dailySpec = getDailyChallengeSpec(snap.daily.dateKey);
+  const dailyState = progressStore.getDailyChallengeState();
+  const dailyHero = HEROES[dailySpec.heroId];
+  const dailyChapter = CHAPTERS[dailySpec.chapterId];
+
+  const modeOptions: Array<{ key: ChapterId | 'endless' | 'daily'; unlocked: boolean; lockMsg: string }> = [
     ...CHAPTER_LIST.map((ch) => ({
-      key: ch.id as ChapterId | 'endless',
+      key: ch.id as ChapterId | 'endless' | 'daily',
       unlocked: progressStore.isChapterUnlocked(ch.id),
       lockMsg: `${ch.code} ${ch.name}：${ch.unlockLabel}`,
     })),
@@ -1948,12 +2004,34 @@ function renderLobbyOverlay(): void {
       unlocked: endlessUnlocked,
       lockMsg: '∞ 无尽突围：任意通关第 1 章后解锁',
     },
+    {
+      key: 'daily',
+      unlocked: true,
+      lockMsg: '',
+    },
   ];
-  const curModeIdx = selectedEndless
+  const curModeIdx = selectedDailyChallenge
     ? modeOptions.length - 1
-    : Math.max(0, modeOptions.findIndex((m) => m.key === selectedChapterId));
-  const mobStepperAccent = selectedEndless ? '#fbbf24' : curChapter.accentColor;
-  const mobChapterKey = selectedEndless ? 'endless' : curChapter.id;
+    : selectedEndless
+      ? modeOptions.length - 2
+      : Math.max(0, modeOptions.findIndex((m) => m.key === selectedChapterId));
+  const mobStepperAccent = selectedDailyChallenge
+    ? '#38bdf8'
+    : selectedEndless
+      ? '#fbbf24'
+      : curChapter.accentColor;
+  const mobChapterKey: ChapterId | 'endless' | 'daily' = selectedDailyChallenge
+    ? 'daily'
+    : selectedEndless
+      ? 'endless'
+      : curChapter.id;
+  const mobModeTabsHtml = `
+    <div class="mob-mode-tabs" role="tablist" aria-label="玩法模式切换">
+      <button id="btn-mob-mode-story" class="mob-mode-tab ${!selectedEndless && !selectedDailyChallenge ? 'active' : ''}" type="button">主线章节</button>
+      <button id="btn-mob-mode-endless" class="mob-mode-tab endless ${selectedEndless && !selectedDailyChallenge ? 'active' : ''} ${endlessUnlocked ? '' : 'locked'}" type="button">${endlessUnlocked ? '∞ 无尽突围' : `${ICONS.lock(10)} 无尽`}</button>
+      <button id="btn-mob-mode-daily" class="mob-mode-tab daily ${selectedDailyChallenge ? 'active' : ''}" type="button">⚡ 每日特训${dailyState.clearedToday ? ' ✓' : ''}</button>
+    </div>
+  `;
   const mobChapterBannerHtml = `
     <div class="mob-chapter-banner" style="--ch-color:${mobStepperAccent}">
       <button id="btn-mob-ch-prev" class="mob-ch-arrow" type="button" aria-label="上一关">‹</button>
@@ -1962,22 +2040,17 @@ function renderLobbyOverlay(): void {
         <span class="mob-ch-center">
           <span class="mob-ch-top">
             <span class="mob-ch-badge" style="color:${mobStepperAccent};border-color:${mobStepperAccent}66">
-              ${selectedEndless ? 'ENDLESS · ∞' : `${curChapter.code} ${curChapter.difficultyStars}`}
+              ${selectedDailyChallenge ? (dailyState.clearedToday ? 'DAILY · 已破' : 'DAILY · 免费') : selectedEndless ? 'ENDLESS · ∞' : `${curChapter.code} ${curChapter.difficultyStars}`}
             </span>
-            <span class="mob-ch-title">${selectedEndless ? '无尽突围' : curChapter.name}</span>
+            <span class="mob-ch-title">${selectedDailyChallenge ? '每日特训' : selectedEndless ? '无尽突围' : curChapter.name}</span>
           </span>
-          <span class="mob-ch-sub">${selectedEndless ? `最高第 ${snap.bestEndlessWave} 波 · 极限冲榜` : curChapter.subtitle}</span>
+          <span class="mob-ch-sub">${selectedDailyChallenge ? `${dailyChapter.name} · ${dailyHero.name} · ${dailySpec.boon.name} × ${dailySpec.risk.name}` : selectedEndless ? `最高第 ${snap.bestEndlessWave} 波 · 极限冲榜` : curChapter.subtitle}</span>
         </span>
         <span class="mob-ch-switch-chip">换图 ▾</span>
       </button>
       <button id="btn-mob-ch-next" class="mob-ch-arrow" type="button" aria-label="下一关">›</button>
     </div>
   `;
-
-  const dailySpec = getDailyChallengeSpec(snap.daily.dateKey);
-  const dailyState = progressStore.getDailyChallengeState();
-  const dailyHero = HEROES[dailySpec.heroId];
-  const dailyChapter = CHAPTERS[dailySpec.chapterId];
 
   const chapterStripHtml = `
     <div class="chapter-strip">
@@ -2036,7 +2109,16 @@ function renderLobbyOverlay(): void {
         <span class="crisis-bar-desc" style="color:${activeCrisisDef.color};">${activeCrisisDef.summary}</span>
       </div>
     `
-    : '';
+    : `
+      <div class="crisis-selector-bar endless-lobby-bar">
+        <div class="crisis-bar-left">
+          <span class="endless-rule-badge">∞ 无尽规则</span>
+          <span class="mutator-chip boon" style="color:#fbbf24;border-color:rgba(251,191,36,0.5);">⚡ 超限锻造开放</span>
+          <span class="mutator-chip boon" style="color:#c084fc;border-color:rgba(192,132,252,0.5);">✦ 首领圣遗物</span>
+        </div>
+        <span class="crisis-bar-desc" style="color:#fde047;">历史最高第 ${snap.bestEndlessWave} 波 · W31+ 深渊平滑冲榜</span>
+      </div>
+    `;
 
   const rarityCls = activeHero.rarity === '稀有' ? 'rare' : activeHero.rarity === '强力' ? 'strong' : '';
 
@@ -2989,6 +3071,7 @@ function renderLobbyOverlay(): void {
             <div class="mob-section-label">选择英雄</div>
             <div class="roster-grid">${rosterCardsHtml}</div>
             ${chapterStripHtml}
+            ${mobModeTabsHtml}
             ${crisisBarHtml}
             ${mobChapterBannerHtml}
             ${resumeBannerHtml}
@@ -3598,7 +3681,7 @@ function renderLobbyOverlay(): void {
                 <div class="mob-drawer-chapter-list">
                   ${CHAPTER_LIST.map((ch) => {
                     const unlocked = progressStore.isChapterUnlocked(ch.id);
-                    const isActive = !selectedEndless && selectedChapterId === ch.id;
+                    const isActive = !selectedEndless && !selectedDailyChallenge && selectedChapterId === ch.id;
                     return `
                       <button class="mob-drawer-chapter-card ${isActive ? 'selected' : ''} ${unlocked ? '' : 'locked'}" style="--ch-color:${ch.accentColor}" type="button" data-drawer-chapter="${ch.id}">
                         <span class="mob-drawer-ch-emblem">${getChapterEmblemSvg(ch.id, 44)}</span>
@@ -3615,7 +3698,7 @@ function renderLobbyOverlay(): void {
                       </button>
                     `;
                   }).join('')}
-                  <button id="btn-drawer-endless" class="mob-drawer-chapter-card ${selectedEndless ? 'selected' : ''} ${endlessUnlocked ? '' : 'locked'}" style="--ch-color:#fbbf24" type="button">
+                  <button id="btn-drawer-endless" class="mob-drawer-chapter-card ${selectedEndless && !selectedDailyChallenge ? 'selected' : ''} ${endlessUnlocked ? '' : 'locked'}" style="--ch-color:#fbbf24" type="button">
                     <span class="mob-drawer-ch-emblem">${getChapterEmblemSvg('endless', 44)}</span>
                     <span class="mob-drawer-ch-info">
                       <span class="mob-drawer-ch-head">
@@ -3624,8 +3707,21 @@ function renderLobbyOverlay(): void {
                       </span>
                       <span class="mob-drawer-ch-sub">${endlessUnlocked ? `历史最高第 ${snap.bestEndlessWave} 波 · 极限冲榜挑战` : '任意通关第 1 章后解锁'}</span>
                     </span>
-                    <span class="mob-drawer-ch-state ${selectedEndless ? 'active' : ''}">
-                      ${!endlessUnlocked ? `${ICONS.lock(12)} 未解锁` : selectedEndless ? '✓ 出战中' : '切换 ›'}
+                    <span class="mob-drawer-ch-state ${selectedEndless && !selectedDailyChallenge ? 'active' : ''}">
+                      ${!endlessUnlocked ? `${ICONS.lock(12)} 未解锁` : selectedEndless && !selectedDailyChallenge ? '✓ 出战中' : '切换 ›'}
+                    </span>
+                  </button>
+                  <button id="btn-drawer-daily" class="mob-drawer-chapter-card ${selectedDailyChallenge ? 'selected' : ''}" style="--ch-color:#38bdf8" type="button">
+                    <span class="mob-drawer-ch-emblem">${getChapterEmblemSvg('daily', 44)}</span>
+                    <span class="mob-drawer-ch-info">
+                      <span class="mob-drawer-ch-head">
+                        <span class="mob-ch-badge" style="color:#67e8f9;border-color:rgba(56,189,248,0.6)">DAILY · ${dailyState.clearedToday ? '今日已破' : '免费试玩'}</span>
+                        <span class="mob-drawer-ch-name">⚡ 每日特训</span>
+                      </span>
+                      <span class="mob-drawer-ch-sub">${dailyChapter.name} · ${dailyHero.name} · ${dailySpec.boon.name} × ${dailySpec.risk.name}</span>
+                    </span>
+                    <span class="mob-drawer-ch-state ${selectedDailyChallenge ? 'active' : ''}">
+                      ${selectedDailyChallenge ? '✓ 出战中' : '切换 ›'}
                     </span>
                   </button>
                 </div>
@@ -3933,15 +4029,46 @@ function renderLobbyOverlay(): void {
       return;
     }
     sound.playUiClick();
-    if (target.key === 'endless') {
+    if (target.key === 'daily') {
+      selectedDailyChallenge = true;
+      selectedEndless = false;
+    } else if (target.key === 'endless') {
+      selectedDailyChallenge = false;
       selectedEndless = true;
     } else {
       progressStore.selectChapter(target.key);
       selectedChapterId = target.key;
       selectedEndless = false;
+      selectedDailyChallenge = false;
     }
     renderLobbyOverlay();
   };
+
+  document.getElementById('btn-mob-mode-story')?.addEventListener('click', () => {
+    sound.playUiClick();
+    selectedEndless = false;
+    selectedDailyChallenge = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-mob-mode-endless')?.addEventListener('click', () => {
+    if (!progressStore.isEndlessUnlocked()) {
+      sound.playUiClick();
+      showToast('∞ 无尽突围：任意通关第 1 章后解锁', true);
+      return;
+    }
+    sound.playUiClick();
+    selectedEndless = true;
+    selectedDailyChallenge = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-mob-mode-daily')?.addEventListener('click', () => {
+    sound.playUiClick();
+    selectedDailyChallenge = true;
+    selectedEndless = false;
+    renderLobbyOverlay();
+  });
 
   document.getElementById('btn-mob-ch-prev')?.addEventListener('click', () => stepMobileChapter(-1));
   document.getElementById('btn-mob-ch-next')?.addEventListener('click', () => stepMobileChapter(1));
@@ -3964,6 +4091,7 @@ function renderLobbyOverlay(): void {
       progressStore.selectChapter(cid);
       selectedChapterId = cid;
       selectedEndless = false;
+      selectedDailyChallenge = false;
       mobileDrawer = null;
       renderLobbyOverlay();
     });
@@ -3977,6 +4105,15 @@ function renderLobbyOverlay(): void {
     }
     sound.playUiClick();
     selectedEndless = true;
+    selectedDailyChallenge = false;
+    mobileDrawer = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-drawer-daily')?.addEventListener('click', () => {
+    sound.playUiClick();
+    selectedDailyChallenge = true;
+    selectedEndless = false;
     mobileDrawer = null;
     renderLobbyOverlay();
   });
