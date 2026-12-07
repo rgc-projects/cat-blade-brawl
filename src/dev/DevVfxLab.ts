@@ -3195,7 +3195,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     bDspToggle.type = 'button';
     bDspToggle.className = `dev-lab-aud-pill-sm${state.audioDspOpen ? ' dsp-open' : ''}`;
     bDspToggle.textContent = state.audioDspOpen ? '🎛️▴' : '🎛️▾';
-    bDspToggle.title = '展开/收起实时音色微调（音量/音高/亮度/冷却间隔）';
+    bDspToggle.title = '展开/收起实时音色微调（音量/音高/低通截止/触发冷却）';
     bDspToggle.onclick = () => {
       state.audioDspOpen = !state.audioDspOpen;
       renderPanel();
@@ -3207,7 +3207,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       bReset.type = 'button';
       bReset.className = 'dev-lab-aud-pill-sm';
       bReset.textContent = '↺';
-      bReset.title = '还原此音效的音量/音高/亮度/间隔/无音效状态为默认';
+      bReset.title = '还原此音效的音量/音高/低通截止/冷却/无音效状态为默认';
       bReset.onclick = () => {
         audioComparator?.resetSoundDsp(focusKey);
         updateAudioBusTelemetry(true);
@@ -3326,7 +3326,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       synthBox.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding-top:4px;border-top:1px dashed rgba(34,211,238,0.42);';
       const synthHdr = document.createElement('div');
       synthHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;font-size:9.4px;color:#67e8f9;font-weight:700;';
-      synthHdr.innerHTML = '<span>⚡ E默认 · 经典镭射能量束</span><span style="color:#94a3b8;font-weight:500;">参考镭射#01 声学设计</span>';
+      synthHdr.innerHTML = '<span>⚡ E默认 · 脉冲能量炮光束</span><span style="color:#94a3b8;font-weight:500;">脉冲能量炮声学建模</span>';
       const synthRow = document.createElement('div');
       synthRow.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;';
       const useProd = labSound?.getLaserUseProdSample() ?? false;
@@ -3344,7 +3344,12 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         sb.title = st.desc;
         sb.onclick = () => {
           labSound?.setLaserStyle(st.id);
-          audioComparator?.updateSoundDsp('laser', { muted: false });
+          if (isLaserUsingB) {
+            // 跨 B开源 → E默认 切换时自动清除旧版遗留的音高/低通截止偏移，保证听到 1.00× 真实原声
+            audioComparator?.resetSoundDsp('laser');
+          } else {
+            audioComparator?.updateSoundDsp('laser', { muted: false });
+          }
           if (!isLaserUsingE) {
             audioComparator?.setCustomPick('laser', 'v144_default');
             if (state.audioVersion !== 'custom_mix') setLabAudioVersion('custom_mix', false);
@@ -3360,18 +3365,22 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       prodBtn.className = `dev-lab-aud-vpill${useProd && isLaserUsingE ? ' active' : ''}`;
       prodBtn.style.setProperty('--ver-col', '#22d3ee');
       prodBtn.style.cssText += ';padding:3.5px 4px;font-size:9.3px;';
-      prodBtn.textContent = '◈ 电浆CC0实录';
-      prodBtn.title = '内置 CC0 电浆聚焦复合母带实录（19.9 KB）对照';
+      prodBtn.textContent = '★ 脉动能量涡流·默认';
+      prodBtn.title = '正式版默认 CC0 1.0 脉动能量涡流母带（Freesound #524165，48Hz 高通除闷 + 45ms 平滑防破音）';
       prodBtn.onclick = () => {
         labSound?.setLaserUseProdSample(true);
-        audioComparator?.updateSoundDsp('laser', { muted: false });
+        if (isLaserUsingB) {
+          audioComparator?.resetSoundDsp('laser');
+        } else {
+          audioComparator?.updateSoundDsp('laser', { muted: false });
+        }
         if (!isLaserUsingE) {
           audioComparator?.setCustomPick('laser', 'v144_default');
           if (state.audioVersion !== 'custom_mix') setLabAudioVersion('custom_mix', false);
         }
         auditionInSpecificVersion('v144_default', 'laser');
       };
-      synthRow.appendChild(prodBtn);
+      synthRow.prepend(prodBtn);
 
       synthBox.append(synthHdr, synthRow);
       focusCard.appendChild(synthBox);
@@ -3380,7 +3389,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       cc0Box.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding-top:4px;border-top:1px dashed rgba(245,158,11,0.34);';
       const cc0Hdr = document.createElement('div');
       cc0Hdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;font-size:9.4px;color:#fcd34d;font-weight:700;';
-      cc0Hdr.innerHTML = '<span>🔬 真实能量/电浆光束库 (8选1 · CC0)</span><span style="color:#94a3b8;font-weight:500;">点选实时持续播放</span>';
+      cc0Hdr.innerHTML = '<span>🔬 真实能量/脉冲炮库 (14选1 · CC0)</span><span style="color:#94a3b8;font-weight:500;">点选实时持续播放</span>';
       const cc0Row = document.createElement('div');
       cc0Row.style.cssText = 'display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px;';
       const curLaserId = audioComparator?.getSelectedCc0LaserId() ?? 'cc0_beam_plasma_hybrid';
@@ -3394,7 +3403,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         cb.style.cssText += ';padding:3.5px 4px;font-size:9.3px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;';
         if (isSel && !isLaserUsingB) cb.style.borderColor = 'rgba(245,158,11,0.55)';
         cb.textContent = cand.label;
-        cb.title = `${cand.desc}（点击立即实时持续播放，支持下方音高/亮度/音量微调）`;
+        cb.title = `${cand.desc}（点击立即实时持续播放，支持下方音高/低通截止/音量微调）`;
         cb.onclick = () => {
           audioComparator?.setSelectedCc0LaserId(cand.id);
           audioComparator?.updateSoundDsp('laser', { muted: false });
@@ -3417,8 +3426,45 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       focusCard.appendChild(cc0Box);
     }
 
-    // FMOD/Wwise 级 2×2 实时音色 DSP 调音滑块（全 44 类音效拖拽即刻生效！）
+    // FMOD/Wwise 级 2×2 实时音色 DSP 调音滑块（全 44 类音效拖拽即刻生效！支持单滑块双击复原 + 一键恢复默认）
     if (state.audioDspOpen) {
+      const dspHdr = document.createElement('div');
+      dspHdr.style.cssText =
+        'display:flex;align-items:center;justify-content:space-between;gap:6px;padding-top:4px;border-top:1px dashed rgba(148,163,184,0.28);font-size:9.3px;';
+      const dspHdrTitle = document.createElement('span');
+      dspHdrTitle.style.cssText = 'color:#94a3b8;font-weight:600;';
+      dspHdrTitle.textContent = '🎛️ 参数微调（双击滑块可单项复原）';
+
+      const bDspReset = document.createElement('button');
+      bDspReset.type = 'button';
+      bDspReset.id = 'dev-lab-dsp-reset-btn';
+      bDspReset.className = 'dev-lab-aud-pill-sm';
+      const hasAnyDspChange =
+        Math.abs(curDsp.gain - 1) >= 0.015 ||
+        Math.abs(curDsp.pitch - 1) >= 0.015 ||
+        curDsp.lowpassHz < 15500 ||
+        curDsp.cooldownMs > 0 ||
+        curDsp.muted;
+      bDspReset.textContent = '↺ 恢复默认';
+      bDspReset.title = '一键还原当前音效的音量(100%) / 音高(1.00×) / 低通截止(全频) / 冷却(默认)';
+      bDspReset.disabled = !hasAnyDspChange;
+      bDspReset.style.cssText = hasAnyDspChange
+        ? 'padding:2px 7px;font-size:9.3px;font-weight:700;color:#fde68a;border-color:rgba(245,158,11,0.68);background:rgba(245,158,11,0.16);cursor:pointer;'
+        : 'padding:2px 7px;font-size:9.3px;opacity:0.42;cursor:default;';
+      bDspReset.onclick = () => {
+        audioComparator?.resetSoundDsp(focusKey);
+        updateAudioBusTelemetry(true);
+        syncAudioStageBar();
+        if (state.audioSoloSilenceCombat || state.paused) {
+          const tuningPreview =
+            focusKey === 'laser' && labSound?.tuneLaserPreview(audioComparator?.getSoundDsp('laser'));
+          if (!tuningPreview) auditionInSpecificVersion(state.audioVersion, focusKey);
+        }
+        renderPanel();
+      };
+      dspHdr.append(dspHdrTitle, bDspReset);
+      focusCard.appendChild(dspHdr);
+
       const dspGrid = document.createElement('div');
       dspGrid.className = 'dev-lab-aud-dsp-grid';
 
@@ -3429,14 +3475,17 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         max: number,
         step: number,
         val: number,
+        defaultVal: number,
         fmt: (v: number) => string,
         isMod: (v: number) => boolean,
         onInput: (v: number) => void,
+        tooltip?: string,
       ) => {
         const cell = document.createElement('div');
         cell.className = 'dev-lab-aud-dsp-cell';
         const lbl = document.createElement('div');
         lbl.className = 'dev-lab-aud-dsp-lbl';
+        lbl.title = tooltip ?? '双击恢复该项默认值';
         const nameEl = document.createElement('span');
         nameEl.textContent = label;
         const valEl = document.createElement('b');
@@ -3451,11 +3500,31 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         inp.max = String(max);
         inp.step = String(step);
         inp.value = String(val);
+        const applySingleReset = () => {
+          inp.value = String(defaultVal);
+          valEl.textContent = fmt(defaultVal);
+          valEl.classList.toggle('mod', isMod(defaultVal));
+          onInput(defaultVal);
+          updateAudioBusTelemetry(true);
+          if (state.audioSoloSilenceCombat || state.paused) {
+            const tuningPreview =
+              focusKey === 'laser' && labSound?.tuneLaserPreview(audioComparator?.getSoundDsp('laser'));
+            if (!tuningPreview) auditionInSpecificVersion(state.audioVersion, focusKey);
+          } else {
+            syncAudioStageBar();
+          }
+          renderPanel();
+        };
+        lbl.addEventListener('dblclick', applySingleReset);
+        inp.addEventListener('dblclick', applySingleReset);
         inp.addEventListener('input', () => {
           const num = Number(inp.value);
           valEl.textContent = fmt(num);
           valEl.classList.toggle('mod', isMod(num));
           onInput(num);
+          bDspReset.disabled = false;
+          bDspReset.style.cssText =
+            'padding:2px 7px;font-size:9.3px;font-weight:700;color:#fde68a;border-color:rgba(245,158,11,0.68);background:rgba(245,158,11,0.16);cursor:pointer;';
           if (!state.audioSoloSilenceCombat && !state.paused) {
             state.audioMomentaryMuteUntil = 0;
           }
@@ -3482,6 +3551,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           200,
           5,
           Math.round(curDsp.gain * 100),
+          100,
           (v) => `${v}%`,
           (v) => Math.abs(v - 100) >= 2,
           (v) => {
@@ -3495,6 +3565,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           160,
           5,
           Math.round(curDsp.pitch * 100),
+          100,
           (v) => `${(v / 100).toFixed(2)}×`,
           (v) => Math.abs(v - 100) >= 2,
           (v) => {
@@ -3503,16 +3574,18 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         ),
         makeDspSlider(
           'dev-lab-dsp-lp',
-          '✨ 亮度',
+          '〰 低通截止',
           800,
           16000,
           200,
           Math.round(curDsp.lowpassHz),
-          (v) => (v >= 15600 ? '全频' : `${(v / 1000).toFixed(1)}k`),
+          16000,
+          (v) => (v >= 15600 ? '全频' : `${(v / 1000).toFixed(1)}kHz`),
           (v) => v < 15500,
           (v) => {
             audioComparator?.updateSoundDsp(focusKey, { lowpassHz: v });
           },
+          '低通滤波截止频率 (LPF Cutoff)：往左切掉高频更柔和沉闷，拉满 16kHz 为全频直通（双击恢复默认）',
         ),
         makeDspSlider(
           'dev-lab-dsp-cd',
@@ -3521,6 +3594,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           400,
           10,
           Math.round(curDsp.cooldownMs),
+          0,
           (v) => (v <= 0 ? '默认' : `${v}ms`),
           (v) => v > 0,
           (v) => {

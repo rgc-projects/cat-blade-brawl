@@ -1,5 +1,6 @@
 import { HitMaterialKind, SoundEvent } from '@core/GameEngine';
 import {
+  buildSeamlessLoopBuffer,
   DEFAULT_LASER_STYLE,
   LASER_IGNITION_FRAMES,
   LASER_LOOP_FRAMES,
@@ -9,7 +10,7 @@ import {
   type LaserSynthStyle,
 } from './laserBeam';
 
-export { DEFAULT_LASER_STYLE, type LaserSynthStyle } from './laserBeam';
+export { buildSeamlessLoopBuffer, DEFAULT_LASER_STYLE, type LaserSynthStyle } from './laserBeam';
 export const LASER_PREVIEW_SECONDS = 1.25;
 
 interface LaserBeamDsp {
@@ -1060,7 +1061,7 @@ export class SoundEngine {
   private readonly prodSfxBufs = new Map<string, AudioBuffer>();
   private readonly prodSfxLoading = new Set<string>();
   private arcProdRR = 0;
-  private laserUseProdSample = false;
+  private laserUseProdSample = true;
   private laserStyle: LaserSynthStyle = DEFAULT_LASER_STYLE;
   private readonly laserBuffers = new Map<LaserSynthStyle, AudioBuffer>();
   private laserVoice: LaserBeamVoice | null = null;
@@ -4118,7 +4119,8 @@ export class SoundEngine {
           const curCtx = this.ctx;
           if (!curCtx || typeof curCtx.decodeAudioData !== 'function') return;
           const buf = await curCtx.decodeAudioData(arr.slice(0));
-          this.prodSfxBufs.set(f.key, buf);
+          const finalBuf = f.key === 'laser_beam' ? buildSeamlessLoopBuffer(curCtx, buf) : buf;
+          this.prodSfxBufs.set(f.key, finalBuf);
         } catch {
           // 离线或无音频环境自动降级到纯合成电弧
         } finally {
@@ -4228,13 +4230,13 @@ export class SoundEngine {
     let startOffset = 0;
     let voiceMix = mix;
     if (prodBuf && prodBuf.duration > 0.2) {
-      const pad = Math.min(0.055, prodBuf.duration * 0.08);
       source.buffer = prodBuf;
       source.loop = true;
-      source.loopStart = pad;
-      source.loopEnd = Math.max(pad + 0.1, prodBuf.duration - pad);
-      startOffset = pad;
-      voiceMix = mix * 0.58;
+      // prodBuf 已经在解码后于内存中完成去 MP3 延迟头尾 + 等功率无缝闭环拼接，0..duration 全程零跳变
+      source.loopStart = 0;
+      source.loopEnd = prodBuf.duration;
+      startOffset = 0;
+      voiceMix = mix * 0.54;
     } else {
       source.buffer = this.getLaserBuffer(ctx);
       source.loop = true;
@@ -4249,8 +4251,12 @@ export class SoundEngine {
     const envelope = ctx.createGain();
     const now = ctx.currentTime;
     if (prodBuf) {
-      envelope.gain.setValueAtTime(0.001, now);
-      envelope.gain.setTargetAtTime(1, now, 0.007);
+      envelope.gain.setValueAtTime(0.0001, now);
+      if (typeof envelope.gain.linearRampToValueAtTime === 'function') {
+        envelope.gain.linearRampToValueAtTime(1, now + 0.05);
+      } else {
+        envelope.gain.setTargetAtTime(1, now, 0.016);
+      }
     } else {
       envelope.gain.setValueAtTime(1, now);
     }
@@ -4296,7 +4302,10 @@ export class SoundEngine {
     this.scheduleLaserPitchDrop(voice, at);
     this.scheduleLaserDarkening(voice, at);
     const envelope = voice.envelope.gain;
+    const now = this.ctx?.currentTime ?? at;
+    const anchor = at <= now + 0.002 ? Math.max(0.0001, envelope.value) : 1;
     envelope.cancelScheduledValues(at);
+    envelope.setValueAtTime(anchor, at);
     envelope.setTargetAtTime(0, at, 0.016);
     envelope.setValueAtTime(0, end);
     voice.source.stop(end);

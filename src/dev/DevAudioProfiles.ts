@@ -9,11 +9,11 @@
  */
 
 import { HitMaterialKind, SoundEvent } from '@core/GameEngine';
-import { BossVoiceKind, DEFAULT_MUTED_PROD_SOUND_EVENTS, LaserSynthStyle, SoundEngine } from '@render/SoundEngine';
+import { BossVoiceKind, buildSeamlessLoopBuffer, DEFAULT_MUTED_PROD_SOUND_EVENTS, LaserSynthStyle, SoundEngine } from '@render/SoundEngine';
 
 export const LASER_BEAM_STYLES: readonly { id: LaserSynthStyle; label: string; desc: string }[] = [
-  { id: 'laser_classic', label: '⚡ 镭射原味·默认', desc: '参考 B站镭射#01 声学结构：55ms 下扫起束 + 94Hz 圆润顺滑持续能量嗡鸣（零刺耳/零摇晃）' },
-  { id: 'laser_cyber', label: '✦ 赛博轻盈束', desc: '同款镭射能量 DNA，基频微抬至 114Hz + 细腻电光微滋，更贴合快节奏赛博战斗' },
+  { id: 'laser_classic', label: '⚡ 脉冲能量炮·合成', desc: '纯代码 A计权脉冲炮合成（离线兜底轨）：空气涡轮充能 + 65.6Hz 呼吸反应堆 + 919Hz 晶振' },
+  { id: 'laser_cyber', label: '✦ 脉冲光束·高亮合成', desc: '同款纯代码高亮脉冲炮，基频 75Hz + 1.05kHz 晶振' },
   { id: 'neon_beam', label: '◇ 霓虹共振流', desc: '高频共振峰群光束，偏轻透空灵质感' },
 ];
 
@@ -148,19 +148,25 @@ export const VERSION_META_BY_ID: Record<LabAudioVersionId, LabAudioVersionMeta> 
 const VALID_BASE_IDS = new Set<string>(LAB_BASE_VERSIONS.map((v) => v.id));
 
 export const CC0_LASER_CANDIDATES = [
-  { id: 'cc0_beam_plasma_hybrid', label: '① 电浆聚焦·母带★', desc: 'CC0 连续激光核 + 高压电弧微滋复合母带（1.6kHz，零沉闷低频）' },
-  { id: 'cc0_beam_energy_hybrid', label: '② 高能电浆炮★', desc: 'CC0 能量束主干 + 真实电弧颗粒（命运追踪步枪 / 虚空辉光感）' },
-  { id: 'cc0_beam_unfa', label: '③ FPS离子光束', desc: '知名开源游戏音效师 unfa 制作的专业 CC0 FPS 光束武器循环' },
-  { id: 'cc0_beam_light', label: '④ 赛博光棱束', desc: 'CC0 明亮科幻光棱射线 + 轻盈电火花（80% 中高频聚焦）' },
-  { id: 'cc0_beam_continuous', label: '⑤ 纯净连续激光', desc: 'CC0 Laser Beam Continuous 纯净原版（0% 低频，1.3kHz 专注滋鸣）' },
-  { id: 'cc0_beam_electric_zap', label: '⑥ 高压电弧滋鸣', desc: 'CC0 Electric Zap Loop 真实高压电弧持续滋滋声（4.9kHz 颗粒感）' },
-  { id: 'cc0_beam_ion_stream', label: '⑦ 离子聚能流', desc: 'CC0 温润顺滑连续离子能量流（880Hz 均衡共鸣，极稳不刺耳）' },
-  { id: 'cc0_beam_ray_sharp', label: '⑧ 锐利等离子线', desc: 'CC0 游戏专用高频等离子射线循环（jobro 制作，锋利轻快）' },
+  { id: 'cc0_pulse_vortex', label: '★① 脉动能量涡流(新)', desc: 'CC0 1.0 (julianmateo_ #524165)：深邃科幻脉冲能量场，零刺耳啸叫，最贴近脉冲能量炮科技感' },
+  { id: 'cc0_pulse_cannon_master', label: '★② 脉冲炮复合母带(新)', desc: 'CC0 1.0 三轨复合母带 (#524165+#883509+#768431)：深邃脉动 + 晶亮光学束 + 紧致低频激光核' },
+  { id: 'cc0_pulse_scanner', label: '★③ 科幻晶亮光束(新)', desc: 'CC0 1.0 (Qvantor #883509)：极其清澈高亮的未来光学激光束，手机外放穿透力极佳' },
+  { id: 'cc0_pulse_tractor', label: '★④ 丝滑聚能光柱(新)', desc: 'CC0 1.0 (Qvantor #883865)：明亮丝滑持续能量牵引光束，久听不累' },
+  { id: 'cc0_pulse_bass', label: '★⑤ 重低音脉冲激光(新)', desc: 'CC0 1.0 (bullsquid_ #768431)：紧致有力的低频脉冲光柱循环，打击感强' },
+  { id: 'cc0_pulse_heavy', label: '★⑥ 电影级重炮光束(新)', desc: 'CC0 1.0 (marlonnnnnn #831471)：宏大厚重的科幻能量重炮光束' },
+  { id: 'cc0_beam_plasma_hybrid', label: '⑦ 电浆聚焦·母带', desc: 'CC0 连续激光核 + 高压电弧微滋复合母带（1.6kHz，零沉闷低频）' },
+  { id: 'cc0_beam_energy_hybrid', label: '⑧ 高能电浆炮', desc: 'CC0 能量束主干 + 真实电弧颗粒（命运追踪步枪 / 虚空辉光感）' },
+  { id: 'cc0_beam_unfa', label: '⑨ FPS离子光束', desc: '知名开源游戏音效师 unfa 制作的专业 CC0 FPS 光束武器循环' },
+  { id: 'cc0_beam_light', label: '⑩ 赛博光棱束', desc: 'CC0 明亮科幻光棱射线 + 轻盈电火花（80% 中高频聚焦）' },
+  { id: 'cc0_beam_continuous', label: '⑪ 纯净连续激光', desc: 'CC0 Laser Beam Continuous 纯净原版（0% 低频，1.3kHz 专注滋鸣）' },
+  { id: 'cc0_beam_electric_zap', label: '⑫ 高压电弧滋鸣', desc: 'CC0 Electric Zap Loop 真实高压电弧持续滋滋声（4.9kHz 颗粒感）' },
+  { id: 'cc0_beam_ion_stream', label: '⑬ 离子聚能流', desc: 'CC0 温润顺滑连续离子能量流（880Hz 均衡共鸣，极稳不刺耳）' },
+  { id: 'cc0_beam_ray_sharp', label: '⑭ 锐利等离子线', desc: 'CC0 游戏专用高频等离子射线循环（jobro 制作，锋利轻快）' },
 ] as const;
 
 export type Cc0LaserCandidateId = (typeof CC0_LASER_CANDIDATES)[number]['id'];
 
-const CUSTOM_MIX_STORAGE_KEY = 'cat_blade_dev_audio_mix_v2';
+const CUSTOM_MIX_STORAGE_KEY = 'cat_blade_dev_audio_mix_v3';
 const CUSTOM_DSP_STORAGE_KEY = 'cat_blade_dev_audio_dsp_v2';
 const SNAPSHOTS_STORAGE_KEY = 'cat_blade_dev_audio_snapshots_v1';
 const CC0_LASER_PICK_KEY = 'cat_blade_dev_cc0_laser_v1';
@@ -461,6 +467,9 @@ export class DevAudioComparator {
 
   public resetSoundDsp(key: AuditionTargetKey): void {
     this.liveDsp.delete(key);
+    if (key === 'laser') {
+      this.sound.tuneLaserPreview(this.getSoundDsp('laser'));
+    }
     this.saveCustomPicks();
   }
 
@@ -578,13 +587,13 @@ export class DevAudioComparator {
         k === 'laser' && v === 'cc0_raw'
           ? ` [${CC0_LASER_CANDIDATES.find((c) => c.id === this.selectedCc0LaserId)?.label ?? this.selectedCc0LaserId}: ${this.selectedCc0LaserId}]`
           : k === 'laser' && (v === 'v144_default' || v === 'material_impact')
-            ? ` [${this.sound.getLaserUseProdSample() ? '⚡ 电浆聚焦·实录默认' : (LASER_BEAM_STYLES.find((s) => s.id === this.sound.getLaserStyle())?.label ?? this.sound.getLaserStyle())}]`
+            ? ` [${this.sound.getLaserUseProdSample() ? '★ 脉动能量涡流·正式默认(CC0)' : (LASER_BEAM_STYLES.find((s) => s.id === this.sound.getLaserStyle())?.label ?? this.sound.getLaserStyle())}]`
             : '';
       const parts: string[] = [`${baseName}${laserNote}`];
       if (dsp) {
         if (Math.abs(dsp.gain - 1) > 0.015) parts.push(`音量${Math.round(dsp.gain * 100)}%`);
         if (Math.abs(dsp.pitch - 1) > 0.015) parts.push(`音高${dsp.pitch.toFixed(2)}×`);
-        if (dsp.lowpassHz < 15500) parts.push(`亮度${(dsp.lowpassHz / 1000).toFixed(1)}kHz`);
+        if (dsp.lowpassHz < 15500) parts.push(`低通LPF ${(dsp.lowpassHz / 1000).toFixed(1)}kHz`);
         if (dsp.cooldownMs > 0) parts.push(`间隔${dsp.cooldownMs}ms`);
       }
       lines.push(`- ${labelLookup(k)} (${k}) => ${parts.join(' · ')}`);
@@ -614,7 +623,8 @@ export class DevAudioComparator {
           const ctx = bus?.ctx ?? this.sound.getSfxBusTarget()?.ctx;
           if (!ctx || typeof ctx.decodeAudioData !== 'function') return;
           const decoded = await ctx.decodeAudioData(arr.slice(0));
-          this.bufCache.set(id, decoded);
+          const isContinuousLaser = id.startsWith('cc0_pulse_') || id.startsWith('cc0_beam_');
+          this.bufCache.set(id, isContinuousLaser ? buildSeamlessLoopBuffer(ctx, decoded) : decoded);
         } catch {
           // ignore until AudioContext unlocked
         } finally {
@@ -754,7 +764,17 @@ export class DevAudioComparator {
     src.buffer = buf;
     src.playbackRate.setValueAtTime(Math.max(0.45, Math.min(2.2, effRate)), now);
     const g = ctx.createGain();
-    g.gain.setValueAtTime(Math.max(0.005, effGain), now);
+    const safeGain = Math.max(0.005, effGain);
+    if (buf.duration >= 0.45) {
+      // 长音频/循环母带加 10ms 平滑防破音淡入淡出，杜绝首帧爆音
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(safeGain, now + 0.01);
+      const fadeOutStart = Math.max(now + 0.02, now + buf.duration / Math.max(0.45, effRate) - 0.02);
+      g.gain.setValueAtTime(safeGain, fadeOutStart);
+      g.gain.linearRampToValueAtTime(0.0001, fadeOutStart + 0.018);
+    } else {
+      g.gain.setValueAtTime(safeGain, now);
+    }
     src.connect(g);
     g.connect(out);
     src.onended = () => {
@@ -851,19 +871,25 @@ export class DevAudioComparator {
       }
     };
     const bus = this.sound.getSfxBusTarget();
-    if (immediate || !bus) {
+    if (!bus) {
       dispose();
       return;
     }
     const now = bus.ctx.currentTime;
+    const fadeSec = immediate ? 0.014 : 0.095;
     try {
       loop.gain.gain.cancelScheduledValues(now);
       loop.gain.gain.setValueAtTime(Math.max(0.0001, loop.gain.gain.value), now);
-      loop.gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+      loop.gain.gain.linearRampToValueAtTime(0.0001, now + fadeSec);
     } catch {
       // ignore
     }
-    loop.stopTimer = window.setTimeout(dispose, 120);
+    if (immediate && this.cc0LaserLoop === loop) {
+      // 切曲时立刻解绑引用，让旧声道平滑 14ms 淡出销毁，避免强切产生一帧咔哒破音
+      this.cc0LaserLoop = null;
+      this.cc0LaserLoopActive = false;
+    }
+    loop.stopTimer = window.setTimeout(dispose, Math.round(fadeSec * 1000) + 25);
   }
 
   private syncCc0LaserLoop(active: boolean, intensity: number, dsp?: PerSoundLiveDsp): void {
@@ -892,23 +918,30 @@ export class DevAudioComparator {
     }
     const now = bus.ctx.currentTime;
     if (this.cc0LaserLoop) {
-      if (this.cc0LaserLoop.stopTimer !== null) {
-        window.clearTimeout(this.cc0LaserLoop.stopTimer);
+      const wasStopping = this.cc0LaserLoop.stopTimer !== null;
+      if (wasStopping) {
+        window.clearTimeout(this.cc0LaserLoop.stopTimer!);
         this.cc0LaserLoop.stopTimer = null;
       }
       this.cc0LaserLoopActive = true;
       this.cc0LaserLoop.src.playbackRate.setTargetAtTime(pitch, now, 0.03);
       this.cc0LaserLoop.lp.frequency.setTargetAtTime(lpHz, now, 0.035);
-      this.cc0LaserLoop.gain.gain.setTargetAtTime(targetGain, now, 0.035);
+      if (wasStopping) {
+        // 先取消未完成的淡出斜坡再平滑拉回目标增益，杜绝自动机碰撞导致的一帧破音
+        const curG = Math.max(0.0001, this.cc0LaserLoop.gain.gain.value);
+        this.cc0LaserLoop.gain.gain.cancelScheduledValues(now);
+        this.cc0LaserLoop.gain.gain.setValueAtTime(curG, now);
+      }
+      this.cc0LaserLoop.gain.gain.setTargetAtTime(targetGain, now, 0.028);
       return;
     }
 
     const src = bus.ctx.createBufferSource();
     src.buffer = buf;
-    const pad = Math.min(0.055, buf.duration * 0.08);
     src.loop = true;
-    src.loopStart = pad;
-    src.loopEnd = Math.max(pad + 0.1, buf.duration - pad);
+    // buf 解码后已通过 buildSeamlessLoopBuffer 完成去 MP3 头尾延迟与等功率闭环拼接，0..duration 全程零破音
+    src.loopStart = 0;
+    src.loopEnd = buf.duration;
     src.playbackRate.setValueAtTime(pitch, now);
 
     const lp = bus.ctx.createBiquadFilter();
@@ -918,12 +951,12 @@ export class DevAudioComparator {
 
     const gain = bus.ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(targetGain, now + 0.03);
+    gain.gain.linearRampToValueAtTime(targetGain, now + 0.05);
 
     src.connect(lp);
     lp.connect(gain);
     gain.connect(bus.out);
-    src.start(now, pad);
+    src.start(now, 0);
 
     this.cc0LaserLoop = { clipId, src, lp, gain, stopTimer: null };
     this.cc0LaserLoopActive = true;

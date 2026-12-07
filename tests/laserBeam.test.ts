@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildSeamlessLoopBuffer,
   DEFAULT_LASER_STYLE,
   LASER_IGNITION_FRAMES,
   LASER_LOOP_FRAMES,
@@ -167,5 +168,46 @@ describe('continuous laser audio', () => {
     expect(first.stop).toHaveBeenLastCalledWith(1.3 + LASER_RELEASE_SECONDS);
     first.onended?.();
     expect(sound.tuneLaserPreview()).toBe(true);
+  });
+
+  it('rebuilds decoded MP3 audio into a click-free seamless PCM loop regardless of encoder padding', () => {
+    const sr = 44100;
+    const len = sr * 2; // 2.0s with simulated MP3 padding spikes at both edges
+    const left = new Float32Array(len);
+    const right = new Float32Array(len);
+    for (let i = 0; i < len; i++) {
+      // Non-integer frequency inside MP3 so raw start & end never align naturally
+      const v = 0.6 * Math.sin((2 * Math.PI * 67.3 * i) / sr);
+      left[i] = i < 1200 || i > len - 1200 ? 0 : v;
+      right[i] = i < 1200 || i > len - 1200 ? 0 : v * 0.9;
+    }
+    const raw = {
+      sampleRate: sr,
+      length: len,
+      duration: len / sr,
+      numberOfChannels: 2,
+      getChannelData: (ch: number) => (ch === 0 ? left : right),
+    } as unknown as AudioBuffer;
+    const ctx = {
+      createBuffer: (channels: number, length: number, sampleRate: number) => {
+        const data = Array.from({ length: channels }, () => new Float32Array(length));
+        return {
+          sampleRate,
+          length,
+          duration: length / sampleRate,
+          numberOfChannels: channels,
+          getChannelData: (ch: number) => data[ch],
+        };
+      },
+    } as unknown as AudioContext;
+
+    const looped = buildSeamlessLoopBuffer(ctx, raw);
+    expect(looped.length).toBeGreaterThan(sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = looped.getChannelData(ch);
+      // Wrap from last sample back to sample 0 must be continuous (<= normal adjacent step delta)
+      const wrapJump = Math.abs(d[d.length - 1] - d[0]);
+      expect(wrapJump).toBeLessThan(0.01);
+    }
   });
 });

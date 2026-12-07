@@ -1,0 +1,53 @@
+{
+  "license": "CC0 1.0 Universal (Public Domain Dedication)",
+  "verifiedAt": "2026-12-07",
+  "tracks": [
+    {
+      "file": "cc0_pulse_vortex.mp3",
+      "sourceId": "freesound:524165",
+      "author": "julianmateo_",
+      "title": "Energy, vortexes, field, sci-fi, pulses",
+      "url": "https://freesound.org/people/julianmateo_/sounds/524165/",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "file": "cc0_pulse_scanner.mp3",
+      "sourceId": "freesound:883509",
+      "author": "Qvantor",
+      "title": "Sci-Fi Scanner Beam",
+      "url": "https://freesound.org/people/Qvantor/sounds/883509/",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "file": "cc0_pulse_tractor.mp3",
+      "sourceId": "freesound:883865",
+      "author": "Qvantor",
+      "title": "UFO Tractor Beam Loop",
+      "url": "https://freesound.org/people/Qvantor/sounds/883865/",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "file": "cc0_pulse_heavy.mp3",
+      "sourceId": "freesound:831471",
+      "author": "marlonnnnnn",
+      "title": "Sci-Fi Beam Device - Hollow Distorted",
+      "url": "https://freesound.org/people/marlonnnnnn/sounds/831471/",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "file": "cc0_pulse_bass.mp3",
+      "sourceId": "freesound:768431",
+      "author": "bullsquid_",
+      "title": "laser",
+      "url": "https://freesound.org/people/bullsquid_/sounds/768431/",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    },
+    {
+      "file": "cc0_pulse_cannon_master.mp3",
+      "sourceId": "hybrid:freesound:524165+883509+768431",
+      "author": "julianmateo_ + Qvantor + bullsquid_ (CC0 composite)",
+      "title": "Pulse Energy Cannon Composite Master",
+      "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+    }
+  ]
+}
