@@ -1,4 +1,4 @@
-# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.32）
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.44）
 
 ## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
@@ -11,11 +11,11 @@
 | 目录 | 职责 | 边界红线 |
 | :--- | :--- | :--- |
 | `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
-| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
-| `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）、数值平衡实验室（`DevBalanceLab.ts`）、无头与连续成长模拟器（`BalanceSimulator.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
+| `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）、持续激光光束 DSP 引擎（`laserBeam.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
+| `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）、实时音效对比引擎（`DevAudioProfiles.ts` + `src/dev/audio/`）、数值平衡实验室（`DevBalanceLab.ts`）、无头与连续成长模拟器（`BalanceSimulator.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
 | `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
 | `src/main.ts` & `src/styles.css` | UI 渲染（品牌开屏、大厅/暂停分类设置、全图鉴二级筛选、军械库、终局战报）、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环与响应式适配 | 保持轻 DOM，战斗期高频更新走脏检查缓存；严禁暴露工程术语或写死「零内购」承诺 |
-| `tests/` | Vitest 单元测试（`tests/engine.test.ts`，66 项） | 任何核心机制、数值公式、实验室校准/固定步长/连续模拟、灼烧 DoT 击杀结算、渲染 DPR、音频烘焙与合规文案修改均需补充断言并全部通过 |
+| `tests/` | Vitest 单元测试（`tests/engine.test.ts` 72 项 + `tests/laserBeam.test.ts` 6 项，共 78 项） | 任何核心机制、数值公式、实验室校准/固定步长/连续模拟、持续激光波形与生命周期、灼烧 DoT 击杀结算、渲染 DPR、音频烘焙与合规文案修改均需补充断言并全部通过 |
 
 ---
 
@@ -47,6 +47,10 @@
      - 影皇「影界绝狱」深紫旋涡上严禁用 `source-over` 盖黄/金光晕（会互补发灰发棕），须保持「纯黑事件视界 → 完整 360° 帝王金光子环 → `0.90r` 钟形 `lighter` 暖金中域 → ~30% 深暗紫外圈」的分区层次；
      - 霰弹枪弹丸保持紧凑金属弹丸比例（`36×10`），Boss 线性/激光预警采用柔边羽化警戒带 + 中心细锐引导线，禁止密集条纹墙。
    - **原子化切曲与拍点对齐转阶段**：业务层统一调用 `sound.setMusicState(theme, mode, phase)`，严禁分步触发 `setMusicTheme / setBossPhase / setMusicMode` 造成中间态误切；同主题 Boss 转阶段走下一四分音符拍点对齐 + 同小节同拍位置交叉淡化；大厅待机音色禁止高 Q 滤波器直接灌入硬饱和削波（避免低中频“bo bo”失真）；战斗中途开精英宝箱保持当前战斗曲不断流。
+   - **V1.44 持续激光声道与实录音频红线**：
+     - `src/main.ts` 主循环同步持续激光时必须受 `isDevLabActive` 保护，防止 Dev 实验室打开期间主循环每帧误调 `sound.syncContinuousLaser(false)` 掐断实验室激光声道；
+     - 持续激光循环 MP3 播放必须用 `pad = Math.min(0.055, buf.duration * 0.08)` 跳过 LAME 编码器首尾静默帧（`loopStart = pad`, `loopEnd = buf.duration - pad`, `start(now, pad)`）；纯数学持续激光（`laserBeam.ts`）须保证载波与调制器均对齐整周期且 `channel[0] === 0`，并通过 `tests/laserBeam.test.ts` 稳幅与接缝单测；
+     - 正式包 `public/audio/sfx/` 仅存放已定稿超轻量 CC0 音频（当前 `arc_zap_a/b.mp3` + `laser_beam.mp3` 合计 ~28 KB）；所有实验音库（`src/dev/audio/cc0/` 与 `src/dev/audio/stylized/`）均属 DEV ONLY，必须由 `scripts/check-prod-bundle.mjs` 校验 0 字节泄漏。
 
 ---
 

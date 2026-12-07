@@ -1,6 +1,6 @@
-# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.32）
+# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.44）
 
-> 最后更新：2026-12-06 ｜ 当前版本：**V1.32** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
+> 最后更新：2026-12-07 ｜ 当前版本：**V1.44** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
 
 ---
 
@@ -8,12 +8,12 @@
 
 | 项目项 | 当前状态 |
 | :--- | :--- |
-| **当前版本** | `CYBER BLADE // V1.32`（暂停/商店/祝福一键无损暂存回大厅与大厅防覆盖拦截弹窗 + 动态递减祝福卡面 + 共享固定步长实验室与全字段构筑校验 + 灼烧 DoT 尾刀击杀结算修复 + V1.32 无尽 Boss/星核/狂契/护盾塔/常态移速 5 项温和调优） |
+| **当前版本** | `CYBER BLADE // V1.44`（V1.44 正式默认音效定稿 + 经典连续激光柱纯数学 DSP 引擎 + 机械弩箭/CC0 跳弧/四材质打击分流 + 实时音效实验室 2.0 + 四大首领专属崩解演出；承接 V1.33–V1.38 成就/危机/每日特训/LUFS 音频与无损洗点） |
 | **本地工作区** | `e:\AI\google\cat-blade-brawl`（工作区全局规范见 `e:\AI\google\AGENTS.md` 与 `e:\AI\google\GAME_DEV_MASTER_ARCHITECTURE.md`） |
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
 | **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（`npm run pack:h5` 一键生成；未获用户明确确认前绝不提交审核） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **66/66 全部通过**；`vite build`（`dist/` 69 文件 `6.07 MB`）；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` **0 字节**；24 局主对照压测共通过 544 个 Boss 波、正式 Boss 耗时记录 **544/544（漏记 0）**；全 22 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；桌面 `1280×800` 及 6 档手机竖/横屏（`360×740 / 375×667 / 390×844 / 412×915 / 667×375 / 844×390`）全页面逐屏实拍目视验收通过（0 报错） |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **78/78 全部通过**（72 项核心引擎单测 + 6 项持续激光波形/生命周期单测）；`vite build`（`dist/` 72 文件 `6.26 MB`）；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全 22 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；桌面 `1280×800` 及 6 档手机竖/横屏全页面与实时音效实验室实拍目视验收通过（0 报错） |
 
 ---
 
@@ -38,9 +38,12 @@ cat-blade-brawl/
 │   │   ├── weaponSprites.ts     # 12 把高清霓虹晶钻武器 PNG 加载、锚点校准与突刺音爆锥渲染
 │   │   ├── weaponFx.ts          # 轮廓优先动静分离实时附魔积木（后景星象环/微羽翼/14Hz 跳弧/星环自转）
 │   │   ├── visualProfile.ts     # 插件化视觉版本注册表（支持路线 B 与现网原版 classic_v1 零重启热切）
-│   │   └── SoundEngine.ts       # Web Audio 工作室级音频引擎（混响/延迟/侧链/FM/Supersaw + 4张地图原声 + 4首Boss专属曲 + 2首无尽激燃战曲）
+│   │   ├── laserBeam.ts         # 纯数学持续激光光束 DSP 引擎（整周期无缝循环、55ms 下扫起束、110ms 降频收束，零下载体积）
+│   │   └── SoundEngine.ts       # Web Audio 工作室级音频引擎（V1.44 默认混音定稿、连续激光同步、机械弩箭、CC0 跳弧、四材质打击分流 + 22 首原声）
 │   ├── dev/                     # 纯开发期工具（Vite 编译期 0 字节剥离，严禁业务静态引用）
-│   │   ├── DevVfxLab.ts         # 实机特效图书馆（F9 呼出：6 槽混搭/1~40怪/Boss入场大招击败一键演播/5战将召唤/视觉热切/画质限帧/性能监控）
+│   │   ├── DevVfxLab.ts         # 实机特效与音效实验室（F9 呼出：视觉热切/6 槽混搭/Boss 演播 + 🔊 实时音效实验室 2.0）
+│   │   ├── DevAudioProfiles.ts  # 实时多版本音效对比与调音引擎（E/F/D/B/C/A/★ 7 轨、44 类静音/独奏/DSP、快照与 JSON 导出、8 轨 CC0 能量光束）
+│   │   ├── audio/               # 纯开发期对照素材库（48 条 CC0 实录 + 32 条风格母带 MP3，0 字节进 dist/）
 │   │   ├── DevBalanceLab.ts     # 数值平衡实验室（📊 数值页签：平均/5s/Boss单体DPS、EHP、敌方档案、固定种子、合法性校验、导出JSON/MD、整局连续成长模拟）
 │   │   ├── BalanceSimulator.ts  # 无头确定性模拟器（单波固定构筑扫描 + 整局连续成长模拟 + balanced/no_star_core/afk_after_w30 对照）
 │   │   └── packs/               # 实验性对比特效插件（如 pixelfxVfxPack.ts）
@@ -53,11 +56,13 @@ cat-blade-brawl/
 │   └── styles.css               # 桌面横屏 + 手机竖屏/横屏完整响应式样式（含开屏星环流光、分类设置与胶囊筛选条）
 │   ├── public/
 │   │   ├── audio/bgm/           # 22 首预烘焙 192kbps 严格周期无接缝静态 MP3 原声（4 地图 × 5 轨道 + 2 首无尽激燃战曲）
+│   │   ├── audio/sfx/           # 正式包超轻 CC0 实录音效（arc_zap_a/b.mp3 7.6 KB + laser_beam.mp3 19.9 KB）
 │   │   ├── weapons/             # 12 张预烘焙霓虹晶钻透明底高清武器 PNG 精灵（去糊雾、统一饱满中明度）
 │   │   ├── enemies/             # 12 张主角同源实心赛博矢量常规妖灵高清 PNG 精灵
 │   │   └── items/               # 20 张星穹军械库高清模组图标 PNG
 ├── tests/
-│   └── engine.test.ts           # 64 项核心单测（IK、经济、三阶段Boss、百层无尽、实验室6项校准与连续成长模拟、近战升维、合规门禁、音频零偏置与拍点对齐）
+│   ├── engine.test.ts           # 72 项核心单测（IK、经济、三阶段Boss、百层无尽、成就/危机/每日特训、命中材质/激光状态、合规与音频烘焙）
+│   └── laserBeam.test.ts        # 6 项持续激光波形稳幅、整周期零接缝对齐、暂停释放与实时调音单测
 ├── scripts/
 │   ├── bake-bgm-mp3.mjs         # Headless Chrome OfflineAudioContext + ffmpeg 192kbps 静态 MP3 批量烘焙脚本
 │   ├── check-prod-bundle.mjs    # 生产构建 0 字节 DevVfxLab/实验资产剥离强门禁
@@ -244,6 +249,18 @@ cat-blade-brawl/
   - **24 局主对照（6 路线 × 4 种子，AI 已开启优先拆塔）**：满培养影皇 0/1/3 层狂契 **12/12 全通 W125**（Boss P90 `44.5~49.2s`、Max `72.4s`）；禁星核影皇 W100 到达 `3/4`、Boss Max 由 `141.3s` 降至 **`108.7s`**（机械猫神护盾塔存活由 `65~128s` 降至 `6.3~18.9s`）；中培养机甲猫 W100 到达 `3/4`、Boss Max `124.3s`；终态移速稳收 `517~550 px/s`。
   - **12 局正式受击链失误探针（4 路线 × 3 种子 × W50/W80/W100 = 36 计划探针）**：通过 `applyControlledPlayerHitForSim` 走完整正式受击链，实际触发 `35/36`（`3层狂契 s29` W80 探针阵亡未到 W100），存活 `33/35`、15s 恢复过波 `31/35`；正常血量（700+）无狂契/1层狂契稳吃 1~2 击，低血 RNG（`~460-490 HP`）与 3 层狂契仍具高危近死张力。
 
+### 阶段十：V1.39 – V1.44 正式音效定稿、经典持续激光 DSP、实时音效实验室 2.0 与四大首领定制崩解演出
+- **生产默认混音定稿（`E · V1.44 正式默认`，`SoundEngine.ts` + `laserBeam.ts`）**：
+  - **12 项高频底噪默认静默（`DEFAULT_MUTED_PROD_SOUND_EVENTS`）**：按实机调音清单默认关闭 `hit / crit / kill / elite_kill / res_plasma / res_shatter / res_maglock / boss_atk / boss_telegraph / boss_phase / low_hp / player_dodge`，突出主武器手感与 Boss 关键演出；`boss_warning` 默认沿用经典四连警报并保留 V1.43 四首领定制版供对比。
+  - **聚能激光柱（`laser`）全新连续光束 DSP（`src/render/laserBeam.ts`）**：参考经典能量镭射声学结构，以纯数学离线合成 `55ms` 下扫共振放电起束 + `94 Hz`（默认 `laser_classic`）/ `114 Hz`（赛博轻盈 `laser_cyber`）整周期圆润奇次泛音与轻量 `35.5 / 39 Hz` 电浆侧带无缝循环 + `110ms` 降频收束；`main.ts`（含 `isDevLabActive` 保护防抢占）与 `DevVfxLab.ts` 共用 `syncContinuousLaser()` 逐帧驱动，支持实时拖拽音量/音高/亮度即时生效；同时内置 19.9 KB CC0 电浆复合母带（`public/audio/sfx/laser_beam.mp3`）作为实录对照项。
+  - **连发十字弩与磁暴电弧圈精修**：`crossbow` 重做为 4 层机械弩箭击发声（扳机扣响 + 限位顿击 + 滑槽摩擦 + 破空箭啸，零弹弓弦音）；`arc_zap` 正式采用 2 条超轻 CC0 高压跳弧实录（`public/audio/sfx/arc_zap_a/b.mp3`，共 7.6 KB）并保留离线纯合成降级。
+  - **AAA 四材质打击分流（`playMaterialImpact`）**：`GameEngine` 新增 `HitMaterialKind`（`blade / bullet / energy / heavy`）并透传 `lastHitMaterial`，供 `F · 分材质打击实验` 实时 A/B 对比。
+- **实时音效实验室 2.0（`F9 → 🔊 音效`，`DevAudioProfiles.ts` + `DevVfxLab.ts`，正式包 0 字节剥离）**：
+  - 升级为可无限横向扩展的数据驱动多版本注册表（`E默认★ / F分材质 / D V1.43 / B开源 / C母带 / A旧版 / ★混搭`），全 44 类音效均支持 **🔇 无音效（`0/M`）**、**⇄ A/B 瞬切（`X`）**、**S 独奏（`E`）**、**2×2 实时 DSP 滑块（音量/音高/亮度/间隔）**、**搜索与状态筛选（全/已改/无音）**、**命名快照与 JSON 导入/导出**，以及 **8 轨经 CC0 核验并无缝母带化的真实能量/电浆/离子/电弧光束库**（`src/dev/audio/cc0/cc0_beam_*.mp3`）。
+- **四大首领定制崩解异象与数值实验室 HUD 增强（`RigRenderer.ts` + `DevBalanceLab.ts`）**：
+  - 4 位关底首领击败阶段 1 拆分为各自专属崩解演出（剑豪居合交叉裂刃 / 妖狐九尾炎涡 / 猫神高压短路电弧 / 终焉皇权星裂）；数值实验室底部实时条补充英雄奥义名称与剩余持续时间展示，并支持面板收起联动。
+- **测试与门禁补强**：新增 `tests/laserBeam.test.ts`（6 项持续激光稳幅、零接缝、启停释放与实时调音测试），单测总数提升至 **78 / 78 全部通过**，`scripts/check-prod-bundle.mjs` 同步守卫 `DevAudioProfiles` 与全部 DEV 音频资产 0 字节进入 `dist/`。
+
 ---
 
 ## 4. 关键数值与机制速查表（交接必看）
@@ -289,7 +306,7 @@ npm run build
 node scripts/check-prod-bundle.mjs
 npm run pack:h5
 ```
-- 确认 `66/66` 单测全绿、`DevVfxLab` / `DevBalanceLab` 正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
+- 确认 `78/78` 单测全绿、`DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` 与实验音频正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
 
 ### 通过 WSL `gh` 推送 GitHub 与 Cloudflare Workers 自动部署
 ```powershell

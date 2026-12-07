@@ -1,4 +1,55 @@
-import { SoundEvent } from '@core/GameEngine';
+import { HitMaterialKind, SoundEvent } from '@core/GameEngine';
+import {
+  DEFAULT_LASER_STYLE,
+  LASER_IGNITION_FRAMES,
+  LASER_LOOP_FRAMES,
+  LASER_RELEASE_SECONDS,
+  LASER_SAMPLE_RATE,
+  renderLaserBeam,
+  type LaserSynthStyle,
+} from './laserBeam';
+
+export { DEFAULT_LASER_STYLE, type LaserSynthStyle } from './laserBeam';
+export const LASER_PREVIEW_SECONDS = 1.25;
+
+interface LaserBeamDsp {
+  pitch?: number;
+  gain?: number;
+  lowpassHz?: number;
+}
+
+interface LaserBeamVoice {
+  source: AudioBufferSourceNode;
+  color: BiquadFilterNode;
+  volume: GainNode;
+  envelope: GainNode;
+  mix: number;
+  pitch: number;
+  brightness: number;
+  level: number;
+  releaseAt: number;
+}
+
+type SfxDspOverride = LaserBeamDsp & { out: AudioNode; pitch: number; gain: number; cooldownOverrideMs?: number };
+
+export type BossVoiceKind = 'boss_samurai' | 'boss_fox' | 'boss_catgod' | 'boss';
+export type HeroVoiceId = 'star_cat' | 'flame_fox' | 'mecha_cat' | 'frost_blade' | 'cyber_rabbit' | 'shadow_king';
+
+/** V1.44 正式版默认静默的高频/冗余行为清单（按实机听感定稿：关闭杂乱底噪，保留核心武器与生死交互反馈） */
+export const DEFAULT_MUTED_PROD_SOUND_EVENTS: ReadonlySet<SoundEvent> = new Set<SoundEvent>([
+  'hit',
+  'crit',
+  'kill',
+  'elite_kill',
+  'res_plasma',
+  'res_shatter',
+  'res_maglock',
+  'boss_atk',
+  'boss_telegraph',
+  'boss_phase',
+  'low_hp',
+  'player_dodge',
+]);
 
 export type BgmMode = 'silent' | 'menu' | 'combat' | 'boss';
 export type BgmTheme = 'bamboo' | 'shrine' | 'void' | 'endless' | 'neon_rush' | 'crimson_storm';
@@ -983,6 +1034,8 @@ export class SoundEngine {
   private pausedMuffle = false;
   private sfxVolume = 0.85;
   private bgmVolume = 0.75;
+  private lastNonZeroSfxVolume = 0.85;
+  private lastNonZeroBgmVolume = 0.75;
   private targetBgmBusGain = 0;
   private targetSfxBusGain = 0;
   private lastAt = new Map<string, number>();
@@ -999,6 +1052,19 @@ export class SoundEngine {
   private lastGoldAt = 0;
   private bossBurstIndex = 0;
   private lastBossBurstAt = 0;
+  private activeBossKind: BossVoiceKind = 'boss';
+  private activeHeroId: HeroVoiceId = 'star_cat';
+  private sfxAnalyser: AnalyserNode | null = null;
+  private devDspOverride: SfxDspOverride | null = null;
+  private recentWeaponAt: number[] = [];
+  private readonly prodSfxBufs = new Map<string, AudioBuffer>();
+  private readonly prodSfxLoading = new Set<string>();
+  private arcProdRR = 0;
+  private laserUseProdSample = false;
+  private laserStyle: LaserSynthStyle = DEFAULT_LASER_STYLE;
+  private readonly laserBuffers = new Map<LaserSynthStyle, AudioBuffer>();
+  private laserVoice: LaserBeamVoice | null = null;
+  private laserPreview: LaserBeamVoice | null = null;
 
   private static detectMobileAudio(): boolean {
     if (typeof globalThis === 'undefined') return false;
@@ -1027,11 +1093,11 @@ export class SoundEngine {
   }
 
   public isBgmEnabled(): boolean {
-    return this.bgmEnabled && !this.muted;
+    return this.bgmEnabled && !this.muted && this.bgmVolume > 0.005;
   }
 
   public isSfxEnabled(): boolean {
-    return this.sfxEnabled && !this.muted;
+    return this.sfxEnabled && !this.muted && this.sfxVolume > 0.005;
   }
 
   public isPausedMuffled(): boolean {
@@ -1040,6 +1106,35 @@ export class SoundEngine {
 
   public isRunning(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
+  }
+
+  /** 供开发实验室 A/B/C/D 音频对比台复用同一音频总线与实时 VU 电平表（生产包无调用，零开销） */
+  public getSfxBusTarget(): { ctx: AudioContext; out: AudioNode; noiseBuffer: AudioBuffer | null } | null {
+    if (!this.isSfxAudible()) return null;
+    const ctx = this.ensureCtx();
+    const out = this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out) return null;
+    return { ctx, out, noiseBuffer: this.noiseBuffer };
+  }
+
+  public getSfxAnalyser(): AnalyserNode | null {
+    const ctx = this.ensureCtx();
+    const srcNode = this.sfxGain ?? this.sfxInputNode;
+    if (!ctx || !srcNode || typeof ctx.createAnalyser !== 'function') return null;
+    if (!this.sfxAnalyser) {
+      const an = ctx.createAnalyser();
+      an.fftSize = 256;
+      an.smoothingTimeConstant = 0.72;
+      srcNode.connect(an);
+      this.sfxAnalyser = an;
+    }
+    return this.sfxAnalyser;
+  }
+
+  public setDevDspOverride(
+    ov: SfxDspOverride | null,
+  ): void {
+    this.devDspOverride = ov;
   }
 
   public getAudioDebugState(): AudioDebugState {
@@ -1075,6 +1170,53 @@ export class SoundEngine {
     return this.bossPhase;
   }
 
+  public setActiveBossKind(kind?: string | null): void {
+    if (kind === 'boss_samurai' || kind === 'boss_fox' || kind === 'boss_catgod' || kind === 'boss') {
+      this.activeBossKind = kind;
+    }
+  }
+
+  public getActiveBossKind(): BossVoiceKind {
+    return this.activeBossKind;
+  }
+
+  public setActiveHeroId(heroId?: string | null): void {
+    if (
+      heroId === 'star_cat' ||
+      heroId === 'flame_fox' ||
+      heroId === 'mecha_cat' ||
+      heroId === 'frost_blade' ||
+      heroId === 'cyber_rabbit' ||
+      heroId === 'shadow_king'
+    ) {
+      this.activeHeroId = heroId;
+    }
+  }
+
+  public getActiveHeroId(): HeroVoiceId {
+    return this.activeHeroId;
+  }
+
+  /**
+   * 6 武器齐射智能防拥挤衰减（对标 Brotato / 吸血鬼幸存者音频预算机制）：
+   * - 170ms 滑动窗口内统计同时触发的武器开火密度；
+   * - 单武器清脆饱满 (1.0x)，3+ 把高频齐射时自动柔和衰减至 0.63x，杜绝后期糊成白噪音。
+   */
+  private getWeaponMixGain(): number {
+    const now = performance.now();
+    let keepFrom = 0;
+    while (keepFrom < this.recentWeaponAt.length && now - this.recentWeaponAt[keepFrom] > 170) {
+      keepFrom++;
+    }
+    if (keepFrom > 0) this.recentWeaponAt.splice(0, keepFrom);
+    this.recentWeaponAt.push(now);
+    const n = this.recentWeaponAt.length;
+    if (n <= 1) return 1.0;
+    if (n === 2) return 0.85;
+    if (n === 3) return 0.74;
+    return 0.63;
+  }
+
   public getCurrentTrackTitle(): string {
     return this.getActiveTrack().title;
   }
@@ -1090,9 +1232,11 @@ export class SoundEngine {
   public setVolumes(bgmVol: number, sfxVol: number): void {
     if (Number.isFinite(bgmVol)) {
       this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+      if (this.bgmVolume > 0.005) this.lastNonZeroBgmVolume = this.bgmVolume;
     }
     if (Number.isFinite(sfxVol)) {
       this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+      if (this.sfxVolume > 0.005) this.lastNonZeroSfxVolume = this.sfxVolume;
     }
     if (this.ctx && !this.bgMuted && !this.adMuted && !this.muted && this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -1105,6 +1249,7 @@ export class SoundEngine {
   public setBgmVolume(bgmVol: number, autoEnable = true): void {
     if (!Number.isFinite(bgmVol)) return;
     this.bgmVolume = Math.max(0, Math.min(1, bgmVol));
+    if (this.bgmVolume > 0.005) this.lastNonZeroBgmVolume = this.bgmVolume;
     if (autoEnable && this.bgmVolume > 0.001) {
       this.bgmEnabled = true;
       if (this.muted) this.muted = false;
@@ -1118,6 +1263,7 @@ export class SoundEngine {
   public setSfxVolume(sfxVol: number, autoEnable = true): void {
     if (!Number.isFinite(sfxVol)) return;
     this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
+    if (this.sfxVolume > 0.005) this.lastNonZeroSfxVolume = this.sfxVolume;
     if (autoEnable && this.sfxVolume > 0.001) {
       this.sfxEnabled = true;
       if (this.muted) this.muted = false;
@@ -1130,6 +1276,7 @@ export class SoundEngine {
   public setPausedMuffle(muffled: boolean): void {
     if (this.pausedMuffle === muffled) return;
     this.pausedMuffle = muffled;
+    if (muffled) this.syncContinuousLaser(false);
     this.applyBusGains();
   }
 
@@ -1142,39 +1289,53 @@ export class SoundEngine {
   }
 
   public toggleBgm(): boolean {
-    if (this.muted) {
+    if (this.isBgmEnabled()) {
+      this.bgmEnabled = false;
+    } else {
       this.muted = false;
       this.bgmEnabled = true;
-    } else {
-      this.bgmEnabled = !this.bgmEnabled;
+      if (this.bgmVolume <= 0.005) {
+        this.bgmVolume = this.lastNonZeroBgmVolume;
+      }
+      this.unlockAudio();
     }
-    if (this.bgmEnabled) this.unlockAudio();
     this.applyBusGains();
     this.syncBgmLoop();
-    return this.bgmEnabled;
+    return this.isBgmEnabled();
   }
 
   public toggleSfx(): boolean {
-    if (this.muted) {
+    if (this.isSfxEnabled()) {
+      this.sfxEnabled = false;
+    } else {
       this.muted = false;
       this.sfxEnabled = true;
-    } else {
-      this.sfxEnabled = !this.sfxEnabled;
+      if (this.sfxVolume <= 0.005) {
+        this.sfxVolume = this.lastNonZeroSfxVolume;
+      }
+      this.unlockAudio();
     }
-    if (this.sfxEnabled) this.unlockAudio();
     this.applyBusGains();
     this.syncBgmLoop();
-    return this.sfxEnabled;
+    return this.isSfxEnabled();
   }
 
   public setAdMuted(flag: boolean): void {
     this.adMuted = flag;
+    if (flag) {
+      this.syncContinuousLaser(false);
+      this.stopLaserPreview();
+    }
     this.applyBusGains();
     this.syncBgmLoop();
   }
 
   public setBackgroundMuted(flag: boolean): void {
     this.bgMuted = flag;
+    if (flag) {
+      this.syncContinuousLaser(false);
+      this.stopLaserPreview();
+    }
     if (this.ctx) {
       if (flag && this.ctx.state === 'running') void this.ctx.suspend();
       else if (!flag && !this.muted && !this.adMuted && this.ctx.state === 'suspended') void this.ctx.resume();
@@ -1192,6 +1353,7 @@ export class SoundEngine {
         this.syncBgmLoop();
       });
     }
+    this.warmUpProdSfx();
     this.applyBusGains();
     this.syncBgmLoop();
   }
@@ -3757,9 +3919,10 @@ export class SoundEngine {
   }
 
   private throttle(key: string, minMs: number): boolean {
+    const effMin = this.devDspOverride?.cooldownOverrideMs ?? minMs;
     const now = performance.now();
     const prev = this.lastAt.get(key) ?? 0;
-    if (now - prev < minMs) return false;
+    if (now - prev < effMin) return false;
     this.lastAt.set(key, now);
     return true;
   }
@@ -3801,19 +3964,23 @@ export class SoundEngine {
   ): void {
     if (!this.isSfxAudible() || peak <= 0.0005) return;
     const ctx = this.ensureCtx();
-    const out = this.sfxInputNode ?? this.sfxGain;
+    const ov = this.devDspOverride;
+    const out = ov?.out ?? this.sfxInputNode ?? this.sfxGain;
     if (!ctx || !out) return;
+    const effPeak = peak * (ov?.gain ?? 1);
+    if (effPeak <= 0.0005) return;
     if (!this.acquireSfxSlot(priority)) return;
 
+    const p = ov?.pitch ?? 1;
     const now = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = type;
-    osc.frequency.setValueAtTime(Math.max(24, freq), now);
-    osc.frequency.exponentialRampToValueAtTime(Math.max(24, endFreq), now + dur);
+    osc.frequency.setValueAtTime(Math.max(24, Math.min(18000, freq * p)), now);
+    osc.frequency.exponentialRampToValueAtTime(Math.max(24, Math.min(18000, endFreq * p)), now + dur);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.0025, Math.min(0.007, dur * 0.22)));
+    gain.gain.linearRampToValueAtTime(effPeak, now + Math.max(0.0025, Math.min(0.007, dur * 0.22)));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     gain.gain.linearRampToValueAtTime(0, now + dur + 0.012);
 
@@ -3861,10 +4028,14 @@ export class SoundEngine {
   ): void {
     if (!this.isSfxAudible() || peak <= 0.0005) return;
     const ctx = this.ensureCtx();
-    const out = this.sfxInputNode ?? this.sfxGain;
+    const ov = this.devDspOverride;
+    const out = ov?.out ?? this.sfxInputNode ?? this.sfxGain;
     if (!ctx || !out || !this.noiseBuffer) return;
+    const effPeak = peak * (ov?.gain ?? 1);
+    if (effPeak <= 0.0005) return;
     if (!this.acquireSfxSlot(priority)) return;
 
+    const p = ov?.pitch ?? 1;
     const now = ctx.currentTime + delay;
     const src = ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -3873,12 +4044,12 @@ export class SoundEngine {
     const flt = ctx.createBiquadFilter();
     flt.type = filterType;
     flt.Q.setValueAtTime(q, now);
-    flt.frequency.setValueAtTime(Math.max(60, startFreq), now);
-    flt.frequency.exponentialRampToValueAtTime(Math.max(60, endFreq), now + dur);
+    flt.frequency.setValueAtTime(Math.max(60, Math.min(18000, startFreq * p)), now);
+    flt.frequency.exponentialRampToValueAtTime(Math.max(60, Math.min(18000, endFreq * p)), now + dur);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(peak, now + Math.max(0.002, Math.min(0.006, dur * 0.18)));
+    gain.gain.linearRampToValueAtTime(effPeak, now + Math.max(0.002, Math.min(0.006, dur * 0.18)));
     gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
     gain.gain.linearRampToValueAtTime(0, now + dur + 0.012);
 
@@ -3928,8 +4099,287 @@ export class SoundEngine {
     }
   }
 
-  public playBossWarning(): void {
-    this.duckBgm(0.54, 0.9, 0.22);
+  private warmUpProdSfx(): void {
+    const ctx = this.ctx;
+    if (!ctx || typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') return;
+    const files: Array<{ key: string; url: string }> = [
+      { key: 'arc_zap_a', url: './audio/sfx/arc_zap_a.mp3' },
+      { key: 'arc_zap_b', url: './audio/sfx/arc_zap_b.mp3' },
+      { key: 'laser_beam', url: './audio/sfx/laser_beam.mp3' },
+    ];
+    for (const f of files) {
+      if (this.prodSfxBufs.has(f.key) || this.prodSfxLoading.has(f.key)) continue;
+      this.prodSfxLoading.add(f.key);
+      void (async () => {
+        try {
+          const res = await fetch(f.url);
+          if (!res.ok) return;
+          const arr = await res.arrayBuffer();
+          const curCtx = this.ctx;
+          if (!curCtx || typeof curCtx.decodeAudioData !== 'function') return;
+          const buf = await curCtx.decodeAudioData(arr.slice(0));
+          this.prodSfxBufs.set(f.key, buf);
+        } catch {
+          // 离线或无音频环境自动降级到纯合成电弧
+        } finally {
+          this.prodSfxLoading.delete(f.key);
+        }
+      })();
+    }
+  }
+
+  private playProdSfxClip(key: string, gainPeak: number, rate = 1): boolean {
+    const buf = this.prodSfxBufs.get(key);
+    if (!buf) {
+      this.warmUpProdSfx();
+      return false;
+    }
+    if (!this.isSfxAudible()) return true;
+    const ctx = this.ensureCtx();
+    const out = this.devDspOverride?.out ?? this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out) return false;
+    const effGain = gainPeak * (this.devDspOverride?.gain ?? 1);
+    if (effGain <= 0.0005) return true;
+    const effRate = Math.max(0.45, Math.min(2.2, rate * (this.devDspOverride?.pitch ?? 1)));
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.setValueAtTime(effRate, ctx.currentTime);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(effGain, ctx.currentTime);
+    src.connect(g);
+    g.connect(out);
+    src.onended = () => {
+      src.disconnect();
+      g.disconnect();
+    };
+    src.start(ctx.currentTime);
+    return true;
+  }
+
+  public getLaserUseProdSample(): boolean {
+    return this.laserUseProdSample;
+  }
+
+  public setLaserUseProdSample(useProd: boolean): void {
+    if (this.laserUseProdSample === useProd) return;
+    this.syncContinuousLaser(false);
+    this.stopLaserPreview();
+    this.laserUseProdSample = useProd;
+    if (useProd) this.warmUpProdSfx();
+  }
+
+  public getLaserStyle(): LaserSynthStyle {
+    return this.laserStyle;
+  }
+
+  public setLaserStyle(style: LaserSynthStyle): void {
+    if (this.laserStyle === style && !this.laserUseProdSample) return;
+    this.syncContinuousLaser(false);
+    this.stopLaserPreview();
+    this.laserUseProdSample = false;
+    this.laserStyle = style;
+  }
+
+  private getLaserBuffer(ctx: AudioContext): AudioBuffer {
+    const cached = this.laserBuffers.get(this.laserStyle);
+    if (cached) return cached;
+    const [left, right] = renderLaserBeam(this.laserStyle);
+    const buffer = ctx.createBuffer(2, left.length, LASER_SAMPLE_RATE);
+    buffer.getChannelData(0).set(left);
+    buffer.getChannelData(1).set(right);
+    this.laserBuffers.set(this.laserStyle, buffer);
+    return buffer;
+  }
+
+  private tuneLaserVoice(voice: LaserBeamVoice, now: number, intensity: number, dsp?: LaserBeamDsp): void {
+    const pitch = Math.max(0.55, Math.min(1.8, dsp?.pitch ?? 1));
+    const brightness = Math.max(800, Math.min(16000, dsp?.lowpassHz ?? 16000));
+    const gain = Math.max(0, Math.min(2.2, dsp?.gain ?? 1));
+    const strength = Math.max(0.75, Math.min(1.38, intensity));
+    const level = Math.min(1.65, 0.94 * strength * gain * voice.mix);
+    const first = voice.level < 0;
+
+    // During steady firing only changed controls enqueue audio automation.
+    if (voice.pitch !== pitch) {
+      if (first) voice.source.playbackRate.setValueAtTime(pitch, now);
+      else voice.source.playbackRate.setTargetAtTime(pitch, now, 0.022);
+      voice.pitch = pitch;
+      if (Number.isFinite(voice.releaseAt)) this.scheduleLaserPitchDrop(voice, voice.releaseAt);
+    }
+    if (voice.brightness !== brightness) {
+      if (first) voice.color.frequency.setValueAtTime(brightness, now);
+      else voice.color.frequency.setTargetAtTime(brightness, now, 0.025);
+      voice.brightness = brightness;
+      if (Number.isFinite(voice.releaseAt)) this.scheduleLaserDarkening(voice, voice.releaseAt);
+    }
+    if (voice.level !== level) {
+      if (first) voice.volume.gain.setValueAtTime(level, now);
+      else voice.volume.gain.setTargetAtTime(level, now, 0.025);
+      voice.level = level;
+    }
+  }
+
+  private startLaserVoice(
+    ctx: AudioContext, out: AudioNode, intensity: number, mix: number, dsp?: LaserBeamDsp,
+  ): LaserBeamVoice {
+    this.warmUpProdSfx();
+    const prodBuf = this.laserUseProdSample ? this.prodSfxBufs.get('laser_beam') : undefined;
+    const source = ctx.createBufferSource();
+    let startOffset = 0;
+    let voiceMix = mix;
+    if (prodBuf && prodBuf.duration > 0.2) {
+      const pad = Math.min(0.055, prodBuf.duration * 0.08);
+      source.buffer = prodBuf;
+      source.loop = true;
+      source.loopStart = pad;
+      source.loopEnd = Math.max(pad + 0.1, prodBuf.duration - pad);
+      startOffset = pad;
+      voiceMix = mix * 0.58;
+    } else {
+      source.buffer = this.getLaserBuffer(ctx);
+      source.loop = true;
+      source.loopStart = LASER_IGNITION_FRAMES / LASER_SAMPLE_RATE;
+      source.loopEnd = (LASER_IGNITION_FRAMES + LASER_LOOP_FRAMES) / LASER_SAMPLE_RATE;
+    }
+
+    const color = ctx.createBiquadFilter();
+    color.type = 'lowpass';
+    color.Q.value = 0;
+    const volume = ctx.createGain();
+    const envelope = ctx.createGain();
+    const now = ctx.currentTime;
+    if (prodBuf) {
+      envelope.gain.setValueAtTime(0.001, now);
+      envelope.gain.setTargetAtTime(1, now, 0.007);
+    } else {
+      envelope.gain.setValueAtTime(1, now);
+    }
+    const voice: LaserBeamVoice = {
+      source, color, volume, envelope, mix: voiceMix, pitch: 0, brightness: 0, level: -1, releaseAt: Infinity,
+    };
+    this.tuneLaserVoice(voice, now, intensity, dsp);
+
+    source.connect(color);
+    color.connect(volume);
+    volume.connect(envelope);
+    envelope.connect(out);
+    source.onended = () => {
+      source.disconnect();
+      color.disconnect();
+      volume.disconnect();
+      envelope.disconnect();
+      if (this.laserPreview === voice) this.laserPreview = null;
+    };
+    if (startOffset > 0) source.start(now, startOffset);
+    else source.start(now);
+    return voice;
+  }
+
+  private scheduleLaserPitchDrop(voice: LaserBeamVoice, at: number): void {
+    const rate = voice.source.playbackRate;
+    rate.cancelScheduledValues(at);
+    rate.setTargetAtTime(voice.pitch * 0.68, at, 0.024);
+  }
+
+  private scheduleLaserDarkening(voice: LaserBeamVoice, at: number): void {
+    const cutoff = voice.color.frequency;
+    cutoff.cancelScheduledValues(at);
+    cutoff.setTargetAtTime(Math.min(voice.brightness, 1200), at, 0.018);
+  }
+
+  private releaseLaserVoice(voice: LaserBeamVoice, at: number): void {
+    if (at >= voice.releaseAt) return;
+    const end = at + LASER_RELEASE_SECONDS;
+    voice.releaseAt = at;
+
+    // Fold the existing vibrating beam down in place, retaining its phase.
+    this.scheduleLaserPitchDrop(voice, at);
+    this.scheduleLaserDarkening(voice, at);
+    const envelope = voice.envelope.gain;
+    envelope.cancelScheduledValues(at);
+    envelope.setTargetAtTime(0, at, 0.016);
+    envelope.setValueAtTime(0, end);
+    voice.source.stop(end);
+  }
+
+  public syncContinuousLaser(active: boolean, intensity = 1, dsp?: LaserBeamDsp): void {
+    if (!active || !this.isSfxAudible() || this.pausedMuffle) {
+      if (this.laserVoice && this.ctx) {
+        this.releaseLaserVoice(this.laserVoice, this.ctx.currentTime);
+        this.laserVoice = null;
+      }
+      return;
+    }
+
+    if (this.laserVoice && this.ctx) {
+      this.tuneLaserVoice(this.laserVoice, this.ctx.currentTime, intensity, dsp);
+      return;
+    }
+    const ctx = this.ensureCtx();
+    const out = this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out || typeof ctx.createBufferSource !== 'function') return;
+    this.laserVoice = this.startLaserVoice(ctx, out, intensity, this.getWeaponMixGain(), dsp);
+  }
+
+  public stopLaserPreview(): void {
+    if (!this.laserPreview || !this.ctx) return;
+    this.releaseLaserVoice(this.laserPreview, this.ctx.currentTime);
+    this.laserPreview = null;
+  }
+
+  public tuneLaserPreview(dsp?: LaserBeamDsp): boolean {
+    const voice = this.laserPreview;
+    const now = this.ctx?.currentTime;
+    if (!voice || now === undefined || now >= voice.releaseAt) return false;
+    this.tuneLaserVoice(voice, now, 1, dsp);
+    return true;
+  }
+
+  public playLightsaberPreview(durSec = LASER_PREVIEW_SECONDS): void {
+    if (!this.isSfxAudible() || (this.devDspOverride?.gain ?? 1) <= 0) return;
+    const ctx = this.ensureCtx();
+    const out = this.devDspOverride?.out ?? this.sfxInputNode ?? this.sfxGain;
+    if (!ctx || !out || typeof ctx.createBufferSource !== 'function') return;
+    this.stopLaserPreview();
+    const voice = this.startLaserVoice(ctx, out, 1, 1, this.devDspOverride ?? undefined);
+    this.laserPreview = voice;
+    this.releaseLaserVoice(voice, ctx.currentTime + durSec);
+  }
+
+  /** AAA 按武器材质分流打击音效（blade 刃切 / bullet 弹丸 / energy 电浆 / heavy 重击） */
+  public playMaterialImpact(material: HitMaterialKind, isCrit = false): void {
+    const key = isCrit ? `mat_crit_${material}` : `mat_hit_${material}`;
+    if (!this.throttle(key, isCrit ? 62 : 72)) return;
+    const j = this.jitter(0.09);
+    const critGain = isCrit ? 1.32 : 1;
+
+    if (material === 'blade') {
+      // 刃器切斩：轻脆刀锋切入瞬态 + 极短高钢微鸣（不抢太刀/镰刀主挥砍声）
+      this.noiseBurst(4600 * j, 2100 * j, 0.022, 0.14 * critGain, 'bandpass', 2.8, 0, isCrit ? 'high' : 'low');
+      this.tone(1680 * j, 1080 * j, 0.036, 'triangle', 0.095 * critGain, 0, 4400, isCrit ? 'high' : 'low');
+    } else if (material === 'bullet') {
+      // 弹丸穿甲：极干脆的紧致“噗哒”穿刺瞬态（零混浊低频拖尾）
+      this.noiseBurst(2900 * j, 1050 * j, 0.018, 0.14 * critGain, 'bandpass', 2.0, 0, isCrit ? 'high' : 'low');
+      this.tone(210 * j, 78 * j, 0.034, 'triangle', 0.13 * critGain, 0, 1200, isCrit ? 'high' : 'low');
+    } else if (material === 'energy') {
+      // 能量电浆：微秒级高频灼烧滋响（与电弧/光剑同声场不打架）
+      this.noiseBurst(5800 * j, 2900 * j, 0.02, 0.11 * critGain, 'bandpass', 3.8, 0, isCrit ? 'high' : 'low');
+      this.tone(940 * j, 520 * j, 0.028, 'sine', 0.08 * critGain, 0, undefined, isCrit ? 'high' : 'low');
+    } else {
+      // 重击爆破：扎实低中频顿感
+      this.tone(142 * j, 48 * j, 0.062, 'sine', 0.2 * critGain, 0, undefined, isCrit ? 'high' : 'low');
+      this.noiseBurst(1500 * j, 340 * j, 0.045, 0.15 * critGain, 'lowpass', 1.2, 0, isCrit ? 'high' : 'low');
+    }
+
+    if (isCrit) {
+      this.tone(1480 * j, 2093 * j, 0.075, 'sine', 0.13, 0.004, undefined, 'high');
+    }
+  }
+
+  /** V1.44 正式版默认 Boss 警报：采用实机定稿的经典四连急促警报（A·旧版原声） */
+  public playBossWarning(bossKind?: string): void {
+    if (bossKind) this.setActiveBossKind(bossKind);
+    this.duckBgm(0.54, 0.95, 0.24);
     [220, 155.56, 220, 155.56].forEach((f, idx) => {
       const d = idx * 0.24;
       this.tone(f, f * 0.86, 0.21, 'sawtooth', 0.24, d, 1450, 'critical');
@@ -3937,172 +4387,253 @@ export class SoundEngine {
     });
   }
 
-  public play(ev: SoundEvent): void {
+  /** 保留 V1.43 四首领专属警报供实验室 D 版对照 */
+  public playBossWarningRefinedV143(bossKind?: string): void {
+    if (bossKind) this.setActiveBossKind(bossKind);
+    const kind = this.activeBossKind;
+    this.duckBgm(0.54, 0.95, 0.24);
+    if (kind === 'boss_samurai') {
+      this.noiseBurst(2400, 5800, 0.14, 0.2, 'bandpass', 3.4, 0, 'critical');
+      this.tone(1760, 2349.32, 0.16, 'triangle', 0.15, 0.02, 5200, 'critical');
+      [587.33, 440.0, 349.23, 293.66].forEach((f, idx) => {
+        const d = 0.08 + idx * 0.18;
+        this.tone(f, f * 0.96, 0.22, 'triangle', 0.19, d, 2600, 'critical');
+      });
+      this.tone(118, 42, 0.26, 'sine', 0.36, 0.08, undefined, 'critical');
+      this.tone(112, 38, 0.32, 'sine', 0.4, 0.44, undefined, 'critical');
+      return;
+    }
+    if (kind === 'boss_fox') {
+      this.noiseBurst(760, 2600, 0.32, 0.17, 'bandpass', 2.2, 0, 'critical');
+      this.noiseBurst(2400, 820, 0.36, 0.15, 'bandpass', 2.0, 0.24, 'critical');
+      [587.33, 622.25, 880.0, 1174.66, 1244.51].forEach((f, idx) => {
+        const d = idx * 0.13;
+        this.tone(f, f * 1.015, 0.32, 'sine', 0.18, d, undefined, 'critical');
+        this.tone(f * 2, f * 2.01, 0.2, 'sine', 0.08, d + 0.015, undefined, 'critical');
+      });
+      this.tone(146.83, 73.42, 0.42, 'sine', 0.28, 0.1, undefined, 'critical');
+      return;
+    }
+    if (kind === 'boss_catgod') {
+      this.tone(115, 420, 0.46, 'sawtooth', 0.17, 0, 1400, 'critical');
+      this.tone(82, 165, 0.48, 'sine', 0.32, 0, undefined, 'critical');
+      [880.0, 1174.66, 1760.0].forEach((f, idx) => {
+        const d = 0.14 + idx * 0.18;
+        this.tone(f, f * 1.02, 0.11, 'triangle', 0.2, d, 4800, 'critical');
+        this.noiseBurst(5400, 2800, 0.025, 0.11, 'bandpass', 4.0, d, 'critical');
+      });
+      return;
+    }
+    [146.83, 220.0, 293.66, 440.0].forEach((f, idx) => {
+      this.tone(f * 0.98, f, 0.68, idx < 2 ? 'sawtooth' : 'triangle', idx < 2 ? 0.16 : 0.18, idx * 0.055, 1600, 'critical');
+    });
+    this.tone(98, 44, 0.62, 'sine', 0.36, 0, undefined, 'critical');
+    this.tone(880, 1174.66, 0.36, 'sine', 0.13, 0.22, undefined, 'critical');
+  }
+
+  public play(ev: SoundEvent, opts?: { ignoreDefaultMute?: boolean; forceLegacyV143?: boolean; auditionOneShot?: boolean }): void {
+    if (!opts?.ignoreDefaultMute && DEFAULT_MUTED_PROD_SOUND_EVENTS.has(ev)) {
+      return;
+    }
     switch (ev) {
-      // ===== 12 类武器独立签名开火音效（高频瞬态穿透 BGM + 差异化音色 + 音高微抖防机械疲劳） =====
+      // ===== Tier 1-B：12 类武器签名开火（纯净 Web Audio 赛博合成 + 6 武器防拥挤动态衰减） =====
       case 'slash':
-        if (this.throttle('slash', 65)) {
-          const j = this.jitter(0.09);
-          // 锐利剑风瞬态 + 金属刀鸣 + 挥臂空气下沉
-          this.noiseBurst(1600 * j, 4800 * j, 0.052, 0.28, 'bandpass', 2.2, 0, 'normal');
-          this.noiseBurst(3800 * j, 920 * j, 0.085, 0.22, 'bandpass', 1.6, 0.028, 'normal');
-          this.tone(1780 * j, 760 * j, 0.082, 'triangle', 0.16, 0.008, 4200, 'normal');
-          this.tone(285 * j, 105 * j, 0.075, 'sine', 0.2, 0, undefined, 'normal');
+        if (this.throttle('slash', 68)) {
+          const j = this.jitter(0.08);
+          const w = this.getWeaponMixGain();
+          // 星钢太刀：去除杂乱气噪，改为利落动漫光刃破风 + 清冽刀弧音 + 轻柔冰钢余韵
+          this.noiseBurst(2200 * j, 5200 * j, 0.032, 0.15 * w, 'bandpass', 2.6, 0, 'normal');
+          this.tone(1480 * j, 640 * j, 0.076, 'triangle', 0.16 * w, 0.004, 3800, 'normal');
+          this.tone(1174.66 * j, 880 * j, 0.068, 'sine', 0.09 * w, 0.012, undefined, 'normal');
+          this.tone(235 * j, 96 * j, 0.062, 'sine', 0.17 * w, 0, undefined, 'normal');
         }
         break;
 
       case 'slash_heavy':
-        if (this.throttle('slash_heavy', 85)) {
+        if (this.throttle('slash_heavy', 88)) {
           const j = this.jitter(0.07);
+          const w = this.getWeaponMixGain();
           // 绯月镰刀：厚重低频破空 + 金属重刃拖曳感
-          this.tone(195 * j, 58 * j, 0.15, 'sine', 0.34, 0, undefined, 'high');
-          this.tone(540 * j, 210 * j, 0.13, 'sawtooth', 0.15, 0.01, 1350, 'high');
-          this.noiseBurst(950 * j, 2900 * j, 0.08, 0.28, 'bandpass', 1.5, 0, 'high');
-          this.noiseBurst(2600 * j, 420 * j, 0.13, 0.24, 'lowpass', 1.1, 0.04, 'high');
+          this.tone(195 * j, 58 * j, 0.145, 'sine', 0.31 * w, 0, undefined, 'high');
+          this.tone(540 * j, 210 * j, 0.12, 'sawtooth', 0.13 * w, 0.01, 1350, 'high');
+          this.noiseBurst(950 * j, 2700 * j, 0.072, 0.22 * w, 'bandpass', 1.7, 0, 'high');
+          this.noiseBurst(2400 * j, 420 * j, 0.115, 0.18 * w, 'lowpass', 1.1, 0.038, 'high');
         }
         break;
 
       case 'dagger':
-        if (this.throttle('dagger', 52)) {
-          const j = this.jitter(0.11);
+        if (this.throttle('dagger', 56)) {
+          const j = this.jitter(0.1);
+          const w = this.getWeaponMixGain();
           // 疾风双刃：超干脆高频快切双刃声
-          this.noiseBurst(3200 * j, 6200 * j, 0.036, 0.25, 'highpass', 1.3, 0, 'normal');
-          this.tone(2450 * j, 1180 * j, 0.05, 'triangle', 0.15, 0, 5200, 'normal');
-          this.tone(360 * j, 165 * j, 0.04, 'sine', 0.14, 0, undefined, 'normal');
+          this.noiseBurst(3200 * j, 6200 * j, 0.03, 0.18 * w, 'highpass', 1.4, 0, 'normal');
+          this.tone(2200 * j, 1100 * j, 0.044, 'triangle', 0.13 * w, 0, 4800, 'normal');
+          this.tone(340 * j, 160 * j, 0.038, 'sine', 0.12 * w, 0, undefined, 'normal');
         }
         break;
 
       case 'thrust':
-        if (this.throttle('thrust', 70)) {
+        if (this.throttle('thrust', 74)) {
           const j = this.jitter(0.08);
-          // 雷霆长枪：尖锐刺空 + 枪尖高音金属电颤
-          this.noiseBurst(3400 * j, 1100 * j, 0.075, 0.28, 'bandpass', 2.4, 0, 'normal');
-          this.tone(2150 * j, 1180 * j, 0.09, 'sawtooth', 0.15, 0, 4400, 'normal');
-          this.tone(3100 * j, 2100 * j, 0.065, 'triangle', 0.13, 0.012, undefined, 'normal');
-          this.tone(240 * j, 88 * j, 0.065, 'sine', 0.2, 0, undefined, 'normal');
+          const w = this.getWeaponMixGain();
+          // 雷霆长枪：干脆超音速刺空 + 枪杆穿甲顿感 + 枪尖清脆雷芒微闪（告别刺耳尖噪）
+          this.noiseBurst(3800 * j, 1350 * j, 0.048, 0.2 * w, 'bandpass', 2.6, 0, 'normal');
+          this.tone(275 * j, 88 * j, 0.062, 'sine', 0.2 * w, 0, undefined, 'normal');
+          this.tone(1760 * j, 1174.66 * j, 0.058, 'triangle', 0.11 * w, 0.008, 4200, 'normal');
+          this.noiseBurst(6200 * j, 3400 * j, 0.022, 0.1 * w, 'highpass', 1.8, 0.015, 'normal');
         }
         break;
 
       case 'shoot':
-        if (this.throttle('shoot', 56)) {
+        if (this.throttle('shoot', 60)) {
           const j = this.jitter(0.1);
+          const w = this.getWeaponMixGain();
           // 脉冲冲锋枪：紧致枪口瞬态咔脆 + 高能脉冲突击
-          this.noiseBurst(3600 * j, 1200 * j, 0.028, 0.24, 'bandpass', 1.7, 0, 'normal');
-          this.tone(1120 * j, 260 * j, 0.058, 'triangle', 0.22, 0, 3200, 'normal');
-          this.tone(210 * j, 74 * j, 0.048, 'sine', 0.22, 0, undefined, 'normal');
+          this.noiseBurst(3600 * j, 1200 * j, 0.026, 0.19 * w, 'bandpass', 1.8, 0, 'normal');
+          this.tone(1120 * j, 260 * j, 0.054, 'triangle', 0.19 * w, 0, 3200, 'normal');
+          this.tone(210 * j, 74 * j, 0.045, 'sine', 0.19 * w, 0, undefined, 'normal');
         }
         break;
 
       case 'crossbow':
-        if (this.throttle('crossbow', 65)) {
-          const j = this.jitter(0.08);
-          // 连发十字弩：绷弦机械弹射 + 尖锐破空箭矢
-          this.tone(360 * j, 195 * j, 0.065, 'sawtooth', 0.18, 0, 1800, 'normal');
-          this.noiseBurst(4200 * j, 1800 * j, 0.045, 0.24, 'highpass', 1.4, 0.005, 'normal');
-          this.tone(1680 * j, 820 * j, 0.055, 'triangle', 0.15, 0.01, undefined, 'normal');
+        if (this.throttle('crossbow', 68)) {
+          const j = this.jitter(0.07);
+          const w = this.getWeaponMixGain();
+          if (opts?.forceLegacyV143) {
+            this.tone(360 * j, 195 * j, 0.06, 'sawtooth', 0.16 * w, 0, 1800, 'normal');
+            this.noiseBurst(4200 * j, 1800 * j, 0.04, 0.2 * w, 'highpass', 1.5, 0.005, 'normal');
+            this.tone(1680 * j, 820 * j, 0.052, 'triangle', 0.13 * w, 0.01, undefined, 'normal');
+            break;
+          }
+          // V1.44 真实机械弩箭发射声（非弓弦嗡鸣！）：
+          // 1) 扳机棘爪干脆解脱金属“咔哒” + 2) 弩臂撞击止弦垫的短促低中频顿击（零弓弦弹性颤音）
+          // 3) 箭槽高速滑轨摩擦嘶声 + 4) 高速弩箭尾羽破空疾掠
+          this.noiseBurst(3600 * j, 6400 * j, 0.013, 0.22 * w, 'highpass', 1.6, 0, 'normal');
+          this.tone(2450 * j, 960 * j, 0.012, 'triangle', 0.13 * w, 0, 5200, 'normal');
+          this.noiseBurst(440 * j, 165 * j, 0.036, 0.24 * w, 'bandpass', 1.5, 0.002, 'normal');
+          this.tone(215 * j, 84 * j, 0.032, 'sine', 0.18 * w, 0.002, undefined, 'normal');
+          this.noiseBurst(4200 * j, 2100 * j, 0.042, 0.16 * w, 'bandpass', 2.8, 0.007, 'normal');
+          this.noiseBurst(4800 * j, 1650 * j, 0.088, 0.19 * w, 'bandpass', 2.4, 0.015, 'normal');
         }
         break;
 
       case 'shotgun':
-        if (this.throttle('shotgun', 82)) {
+        if (this.throttle('shotgun', 86)) {
           const j = this.jitter(0.06);
+          const w = this.getWeaponMixGain();
           // 散射雷铳：饱满胸腔低音重锤 + 宽频爆发轰响 + 高频拉栓脆响
-          this.tone(155 * j, 34, 0.2, 'sine', 0.44, 0, undefined, 'high');
-          this.tone(310 * j, 68, 0.13, 'triangle', 0.28, 0, 920, 'high');
-          this.noiseBurst(2800 * j, 260, 0.22, 0.36, 'lowpass', 0.9, 0, 'high');
-          this.noiseBurst(4600 * j, 1900, 0.032, 0.24, 'bandpass', 2.0, 0, 'high');
+          this.tone(155 * j, 34, 0.19, 'sine', 0.4 * w, 0, undefined, 'high');
+          this.tone(310 * j, 68, 0.12, 'triangle', 0.25 * w, 0, 920, 'high');
+          this.noiseBurst(2800 * j, 260, 0.2, 0.32 * w, 'lowpass', 0.9, 0, 'high');
+          this.noiseBurst(4600 * j, 1900, 0.03, 0.2 * w, 'bandpass', 2.0, 0, 'high');
         }
         break;
 
       case 'bomb_launch':
-        if (this.throttle('bomb_launch', 85)) {
+        if (this.throttle('bomb_launch', 88)) {
           const j = this.jitter(0.07);
+          const w = this.getWeaponMixGain();
           // 雷鸣手雷抛射：沉稳气动榴弹噗砰
-          this.tone(290 * j, 115 * j, 0.095, 'sine', 0.28, 0, undefined, 'normal');
-          this.noiseBurst(1600 * j, 520 * j, 0.065, 0.2, 'bandpass', 1.5, 0, 'normal');
+          this.tone(290 * j, 115 * j, 0.09, 'sine', 0.24 * w, 0, undefined, 'normal');
+          this.noiseBurst(1600 * j, 520 * j, 0.06, 0.17 * w, 'bandpass', 1.5, 0, 'normal');
         }
         break;
 
       case 'bomb_explode':
-        if (this.throttle('bomb_explode', 85)) {
+        if (this.throttle('bomb_explode', 88)) {
           const j = this.jitter(0.06);
+          const w = this.getWeaponMixGain();
           // 雷鸣手雷引爆：EMP 冲击低频轰鸣 + 高压电弧碎裂
-          this.tone(132 * j, 32, 0.26, 'sine', 0.44, 0, undefined, 'high');
-          this.noiseBurst(2400 * j, 220, 0.26, 0.34, 'lowpass', 0.85, 0, 'high');
-          this.noiseBurst(5200 * j, 1800, 0.09, 0.22, 'highpass', 1.4, 0.01, 'high');
-          this.tone(920 * j, 280 * j, 0.11, 'sawtooth', 0.14, 0.01, 2200, 'high');
+          this.tone(132 * j, 32, 0.25, 'sine', 0.4 * w, 0, undefined, 'high');
+          this.noiseBurst(2400 * j, 220, 0.24, 0.3 * w, 'lowpass', 0.85, 0, 'high');
+          this.noiseBurst(5200 * j, 1800, 0.08, 0.18 * w, 'highpass', 1.4, 0.01, 'high');
+          this.tone(920 * j, 280 * j, 0.1, 'sawtooth', 0.12 * w, 0.01, 2200, 'high');
         }
         break;
 
       case 'laser':
-        if (this.throttle('laser', 130)) {
-          const j = this.jitter(0.05);
-          // 聚能激光柱：科幻棱镜聚能点火 + 高频离子灼烧嗡鸣
-          this.tone(540 * j, 1480 * j, 0.07, 'sawtooth', 0.18, 0, 3800, 'normal');
-          this.tone(1320 * j, 840 * j, 0.18, 'triangle', 0.18, 0.04, 4200, 'normal');
-          this.noiseBurst(4800 * j, 2600 * j, 0.15, 0.18, 'bandpass', 2.8, 0.02, 'normal');
+        if (opts?.forceLegacyV143) {
+          if (!this.throttle('laser', 135)) break;
+          const j = this.jitter(0.04);
+          const w = this.getWeaponMixGain();
+          this.tone(880 * j, 1174.66 * j, 0.034, 'triangle', 0.12 * w, 0, 3800, 'normal');
+          this.tone(587.33 * j, 575 * j, 0.17, 'sine', 0.15 * w, 0.018, undefined, 'normal');
+          this.tone(880 * j, 865 * j, 0.16, 'triangle', 0.1 * w, 0.02, 3200, 'normal');
+          this.noiseBurst(4600 * j, 3600 * j, 0.13, 0.09 * w, 'bandpass', 4.2, 0.02, 'normal');
+        } else if (opts?.auditionOneShot) {
+          this.playLightsaberPreview();
         }
         break;
 
       case 'arc_zap':
-        if (this.throttle('arc_zap', 120)) {
-          const j = this.jitter(0.12);
-          // 磁暴电弧圈：高压跳弧清脆噼啪声
-          this.noiseBurst(5400 * j, 2200 * j, 0.048, 0.24, 'bandpass', 3.2, 0, 'normal');
-          this.tone(1880 * j, 620 * j, 0.055, 'sawtooth', 0.15, 0, 4600, 'normal');
-          this.tone(2640 * j, 1320 * j, 0.04, 'square', 0.09, 0.015, 3600, 'normal');
+        if (this.throttle('arc_zap', 125)) {
+          const j = this.jitter(0.08);
+          const w = this.getWeaponMixGain();
+          if (!opts?.forceLegacyV143) {
+            // V1.44 默认定稿：采用实机选定的 CC0 高压跳弧实录（./audio/sfx/arc_zap_a/b.mp3，7.6KB）
+            const clipKey = this.arcProdRR++ % 2 === 0 ? 'arc_zap_a' : 'arc_zap_b';
+            if (this.playProdSfxClip(clipKey, 0.44 * w, j)) {
+              break;
+            }
+          }
+          // 离线/解码前或 V1.43 对照时的纯净高压火花合成降级
+          this.noiseBurst(5800 * j, 2600 * j, 0.017, 0.19 * w, 'bandpass', 4.2, 0, 'normal');
+          this.noiseBurst(7200 * j, 3200 * j, 0.015, 0.15 * w, 'bandpass', 4.6, 0.022, 'normal');
+          this.noiseBurst(4600 * j, 1900 * j, 0.018, 0.12 * w, 'bandpass', 3.8, 0.048, 'normal');
+          this.tone(1280 * j, 680 * j, 0.042, 'sawtooth', 0.11 * w, 0.004, 3400, 'normal');
         }
         break;
 
       case 'magic_cast':
-        if (this.throttle('magic_cast', 78)) {
+        if (this.throttle('magic_cast', 80)) {
           const j = this.jitter(0.08);
+          const w = this.getWeaponMixGain();
           // 紫晶法杖：空灵星辉叮鸣 + 魔力弹射气流
-          this.tone(1174.66 * j, 1760 * j, 0.1, 'sine', 0.2, 0, undefined, 'normal');
-          this.tone(1760 * j, 2349.32 * j, 0.095, 'triangle', 0.13, 0.02, undefined, 'normal');
-          this.noiseBurst(3600 * j, 1800 * j, 0.06, 0.14, 'bandpass', 2.6, 0, 'normal');
+          this.tone(1174.66 * j, 1760 * j, 0.095, 'sine', 0.17 * w, 0, undefined, 'normal');
+          this.tone(1760 * j, 2349.32 * j, 0.088, 'triangle', 0.11 * w, 0.02, undefined, 'normal');
+          this.noiseBurst(3600 * j, 1800 * j, 0.055, 0.11 * w, 'bandpass', 2.8, 0, 'normal');
         }
         break;
 
       case 'chakram':
-        if (this.throttle('chakram', 72)) {
+        if (this.throttle('chakram', 76)) {
           const j = this.jitter(0.08);
+          const w = this.getWeaponMixGain();
           // 星环飞刃：高速回旋金属嗡啸
-          this.tone(880 * j, 1520 * j, 0.06, 'triangle', 0.18, 0, 3800, 'normal');
-          this.tone(1520 * j, 960 * j, 0.075, 'sine', 0.16, 0.045, undefined, 'normal');
-          this.noiseBurst(3800 * j, 1900 * j, 0.07, 0.2, 'bandpass', 3.0, 0, 'normal');
+          this.tone(880 * j, 1520 * j, 0.058, 'triangle', 0.15 * w, 0, 3800, 'normal');
+          this.tone(1520 * j, 960 * j, 0.07, 'sine', 0.14 * w, 0.042, undefined, 'normal');
+          this.noiseBurst(3800 * j, 1900 * j, 0.065, 0.16 * w, 'bandpass', 3.0, 0, 'normal');
         }
         break;
 
-      // ===== 三层核心打击感堆栈（瞬态啪脆 Transient + 肉感拳击 Body + 暴击/击杀甜味 Sweetener） =====
+      // ===== Tier 1-C：淡背景打击质感（hit/kill 收轻让位给武器与暴击） + 高亮爽感正反馈（crit/elite_kill） =====
       case 'hit':
-        if (this.throttle('hit', 46)) {
+        if (this.throttle('hit', 62)) {
           const j = this.jitter(0.11);
-          // Layer 1: 3.6kHz 极短瞬态“啪”脆（穿透密集 BGM 的黄金频段！）
-          this.noiseBurst(3800 * j, 1500 * j, 0.022, 0.24, 'bandpass', 1.6, 0, 'low');
-          // Layer 2: 245->70Hz 中低频厚实击打拳感（肉感 Thwack）
-          this.tone(245 * j, 70 * j, 0.056, 'triangle', 0.26, 0, 1200, 'low');
-          this.tone(140 * j, 52 * j, 0.048, 'sine', 0.22, 0, undefined, 'low');
+          // 轻脆触感“咔嗒”：克制收轻，在怪海里提供节奏确认而不盖过武器与受击警报
+          this.noiseBurst(3800 * j, 1600 * j, 0.018, 0.15, 'bandpass', 1.8, 0, 'low');
+          this.tone(245 * j, 74 * j, 0.046, 'triangle', 0.17, 0, 1200, 'low');
+          this.tone(140 * j, 54 * j, 0.04, 'sine', 0.14, 0, undefined, 'low');
         }
         break;
 
       case 'crit':
-        if (this.throttle('crit', 55)) {
+        if (this.throttle('crit', 58)) {
           const j = this.jitter(0.06);
           // 暴击重拳低频 + 金属撕裂脆响 + 明亮暴击高音叮鸣（强爽感正反馈！）
-          this.tone(185 * j, 46, 0.105, 'sine', 0.38, 0, undefined, 'high');
-          this.noiseBurst(4800 * j, 1900, 0.048, 0.26, 'highpass', 1.2, 0, 'high');
-          this.tone(1318.5 * j, 1760 * j, 0.115, 'triangle', 0.22, 0.005, undefined, 'high');
-          this.tone(2093 * j, 2637 * j, 0.12, 'sine', 0.16, 0.02, undefined, 'high');
+          this.tone(185 * j, 46, 0.1, 'sine', 0.36, 0, undefined, 'high');
+          this.noiseBurst(4800 * j, 1900, 0.044, 0.24, 'highpass', 1.2, 0, 'high');
+          this.tone(1318.5 * j, 1760 * j, 0.11, 'triangle', 0.21, 0.005, undefined, 'high');
+          this.tone(2093 * j, 2637 * j, 0.115, 'sine', 0.15, 0.02, undefined, 'high');
         }
         break;
 
       case 'kill':
-        if (this.throttle('kill', 52)) {
+        if (this.throttle('kill', 72)) {
           const j = this.jitter(0.1);
-          // 敌人消散爆裂感：利落音高下坠 + 能量碎散
-          this.tone(620 * j, 155 * j, 0.088, 'triangle', 0.24, 0, 2200, 'low');
-          this.noiseBurst(4200 * j, 1050 * j, 0.072, 0.22, 'bandpass', 1.5, 0, 'low');
+          // 极轻的敌人消散质感：百怪潮涌时顺耳不疲劳
+          this.tone(580 * j, 170 * j, 0.072, 'triangle', 0.14, 0, 2000, 'low');
+          this.noiseBurst(3900 * j, 1100 * j, 0.056, 0.13, 'bandpass', 1.6, 0, 'low');
         }
         break;
 
@@ -4117,17 +4648,155 @@ export class SoundEngine {
         }
         break;
 
-      // ===== 首领多段阵亡史诗音效（致命重击 -> 4段逐级升调核心殉爆 -> 最终超新星大爆炸+凯旋和弦） =====
+      // ===== 元素共鸣高光正反馈（严控 180ms 节流，爽快不吵耳） =====
+      case 'res_plasma':
+        if (this.throttle('res_plasma', 180)) {
+          const j = this.jitter(0.06);
+          this.tone(165 * j, 48, 0.13, 'sine', 0.3, 0, undefined, 'high');
+          this.noiseBurst(5800 * j, 2200 * j, 0.032, 0.18, 'bandpass', 3.6, 0, 'high');
+          this.noiseBurst(7200 * j, 2800 * j, 0.026, 0.14, 'bandpass', 4.0, 0.03, 'high');
+          this.tone(587.33 * j, 880 * j, 0.12, 'triangle', 0.16, 0.01, 4200, 'high');
+        }
+        break;
+
+      case 'res_shatter':
+        if (this.throttle('res_shatter', 180)) {
+          const j = this.jitter(0.06);
+          this.tone(190 * j, 54, 0.11, 'sine', 0.26, 0, undefined, 'high');
+          this.noiseBurst(6800 * j, 2600 * j, 0.052, 0.2, 'highpass', 1.6, 0, 'high');
+          this.tone(2349.32 * j, 3520 * j, 0.12, 'sine', 0.14, 0.008, undefined, 'high');
+          this.tone(1760 * j, 2637.02 * j, 0.11, 'triangle', 0.13, 0.022, undefined, 'high');
+        }
+        break;
+
+      case 'res_maglock':
+        if (this.throttle('res_maglock', 180)) {
+          const j = this.jitter(0.05);
+          this.tone(987.77 * j, 587.33 * j, 0.12, 'triangle', 0.18, 0, 3800, 'high');
+          this.tone(293.66 * j, 146.83 * j, 0.14, 'sine', 0.24, 0, undefined, 'high');
+          this.noiseBurst(4200 * j, 1800 * j, 0.04, 0.14, 'bandpass', 3.2, 0.01, 'high');
+        }
+        break;
+
+      // ===== Tier 2：高威胁怪物预警（严控节流 + 克制增益，只报生死威胁、绝不造怪海噪音） =====
+      case 'enemy_charge':
+        if (this.throttle('enemy_charge', 320)) {
+          const j = this.jitter(0.06);
+          this.tone(320 * j, 780 * j, 0.115, 'triangle', 0.14, 0, 2600, 'high');
+          this.noiseBurst(1800 * j, 3600 * j, 0.075, 0.09, 'bandpass', 2.4, 0, 'high');
+        }
+        break;
+
+      case 'enemy_cast':
+        if (this.throttle('enemy_cast', 280)) {
+          const j = this.jitter(0.08);
+          this.tone(680 * j, 420 * j, 0.068, 'sine', 0.09, 0, undefined, 'low');
+          this.noiseBurst(2600 * j, 1400 * j, 0.036, 0.06, 'bandpass', 2.8, 0, 'low');
+        }
+        break;
+
+      case 'enemy_explode':
+        if (this.throttle('enemy_explode', 220)) {
+          const j = this.jitter(0.06);
+          this.tone(150 * j, 36, 0.24, 'sine', 0.36, 0, undefined, 'high');
+          this.noiseBurst(2200 * j, 260, 0.22, 0.28, 'lowpass', 0.9, 0, 'high');
+          this.tone(640 * j, 180 * j, 0.11, 'sawtooth', 0.12, 0, 1800, 'high');
+        }
+        break;
+
+      // ===== Tier 3：四大首领定制声场（专属攻击 / 奥义预警 / 转阶狂暴 / 三段阵亡） =====
+      case 'boss_atk':
+        if (this.throttle('boss_atk', 420)) {
+          const kind = this.activeBossKind;
+          const j = this.jitter(0.06);
+          if (kind === 'boss_samurai') {
+            this.noiseBurst(2600 * j, 5200 * j, 0.065, 0.15, 'bandpass', 2.6, 0, 'high');
+            this.tone(1174.66 * j, 520 * j, 0.095, 'triangle', 0.14, 0.008, 3400, 'high');
+          } else if (kind === 'boss_fox') {
+            this.noiseBurst(900 * j, 2200 * j, 0.13, 0.14, 'bandpass', 2.0, 0, 'high');
+            this.tone(783.99 * j, 1046.5 * j, 0.11, 'sine', 0.13, 0, undefined, 'high');
+          } else if (kind === 'boss_catgod') {
+            this.tone(880 * j, 440 * j, 0.09, 'sawtooth', 0.13, 0, 2400, 'high');
+            this.noiseBurst(4800 * j, 2000 * j, 0.04, 0.12, 'bandpass', 3.4, 0, 'high');
+          } else {
+            this.tone(330 * j, 146.83 * j, 0.13, 'sawtooth', 0.14, 0, 1400, 'high');
+            this.tone(659.25 * j, 440 * j, 0.11, 'triangle', 0.12, 0.01, undefined, 'high');
+          }
+        }
+        break;
+
+      case 'boss_phase':
+        if (this.throttle('boss_phase', 500)) {
+          const kind = this.activeBossKind;
+          this.duckBgm(0.56, 0.65, 0.25);
+          this.tone(110, 34, 0.42, 'sine', 0.46, 0, undefined, 'critical');
+          this.noiseBurst(800, 4200, 0.24, 0.24, 'bandpass', 1.6, 0, 'critical');
+          const notes =
+            kind === 'boss_samurai'
+              ? [293.66, 440.0, 587.33, 880.0]
+              : kind === 'boss_fox'
+                ? [587.33, 622.25, 880.0, 1244.51]
+                : kind === 'boss_catgod'
+                  ? [220.0, 440.0, 880.0, 1760.0]
+                  : [146.83, 220.0, 293.66, 440.0];
+          notes.forEach((f, idx) => {
+            this.tone(f, f * 1.02, 0.34, idx % 2 === 0 ? 'triangle' : 'sine', 0.17, 0.04 + idx * 0.055, 3600, 'critical');
+          });
+        }
+        break;
+
+      case 'boss_telegraph':
+        if (this.throttle('boss_telegraph', 360)) {
+          const kind = this.activeBossKind;
+          this.duckBgm(0.76, 0.32, 0.18);
+          if (kind === 'boss_samurai') {
+            this.noiseBurst(2800, 5600, 0.09, 0.18, 'bandpass', 3.2, 0, 'critical');
+            this.tone(1760, 2349.32, 0.14, 'triangle', 0.18, 0.015, 4800, 'critical');
+            this.tone(125, 46, 0.22, 'sine', 0.34, 0, undefined, 'critical');
+          } else if (kind === 'boss_fox') {
+            this.noiseBurst(900, 2400, 0.18, 0.16, 'bandpass', 2.4, 0, 'critical');
+            this.tone(880, 1244.51, 0.22, 'sine', 0.18, 0, undefined, 'critical');
+            this.tone(1244.51, 1760, 0.2, 'sine', 0.13, 0.07, undefined, 'critical');
+          } else if (kind === 'boss_catgod') {
+            this.tone(160, 95, 0.24, 'sawtooth', 0.18, 0, 1100, 'critical');
+            this.tone(1318.5, 1760, 0.09, 'triangle', 0.18, 0, 4400, 'critical');
+            this.tone(1760, 1318.5, 0.11, 'triangle', 0.16, 0.09, 4400, 'critical');
+          } else {
+            this.tone(293.66, 220.0, 0.28, 'sawtooth', 0.18, 0, 1500, 'critical');
+            this.tone(880.0, 587.33, 0.24, 'triangle', 0.16, 0.02, undefined, 'critical');
+            this.tone(110, 42, 0.3, 'sine', 0.34, 0, undefined, 'critical');
+          }
+        }
+        break;
+
       case 'boss_death': {
         this.bossBurstIndex = 0;
         this.lastBossBurstAt = performance.now();
-        // 深度侧链压低 BGM，把整个声场让给首领阵亡大演出！
+        const kind = this.activeBossKind;
         this.duckBgm(0.24, 1.7, 0.65);
-        // 致命一击破核重锤 + 护甲脆裂
-        this.tone(150, 30, 0.48, 'sine', 0.56, 0, undefined, 'critical');
-        this.tone(240, 56, 0.32, 'sawtooth', 0.28, 0, 950, 'critical');
-        this.noiseBurst(5400, 900, 0.26, 0.34, 'bandpass', 1.3, 0, 'critical');
-        this.tone(1046.5, 523.25, 0.34, 'triangle', 0.22, 0.02, undefined, 'critical');
+        this.tone(150, 30, 0.48, 'sine', 0.54, 0, undefined, 'critical');
+        if (kind === 'boss_samurai') {
+          // 影武者：碎刃清鸣 + 太鼓震裂
+          this.noiseBurst(5800, 1200, 0.22, 0.3, 'bandpass', 2.2, 0, 'critical');
+          this.tone(2349.32, 1174.66, 0.32, 'triangle', 0.2, 0.01, 4800, 'critical');
+          this.tone(587.33, 293.66, 0.38, 'triangle', 0.22, 0.04, 2400, 'critical');
+        } else if (kind === 'boss_fox') {
+          // 赤焰妖狐：神乐铃碎散 + 狐火旋散
+          this.noiseBurst(2800, 620, 0.3, 0.26, 'bandpass', 1.6, 0, 'critical');
+          [1244.51, 1174.66, 880.0].forEach((f, idx) => {
+            this.tone(f, f * 0.92, 0.26, 'sine', 0.17, idx * 0.065, undefined, 'critical');
+          });
+        } else if (kind === 'boss_catgod') {
+          // 雷霆猫神：标志性电子断电降频关机 + 短路火花
+          this.tone(920, 88, 0.52, 'sawtooth', 0.24, 0, 1800, 'critical');
+          this.noiseBurst(6400, 2200, 0.06, 0.22, 'bandpass', 3.8, 0.05, 'critical');
+          this.noiseBurst(5200, 1800, 0.07, 0.2, 'bandpass', 3.5, 0.18, 'critical');
+        } else {
+          // 虚空猫王：破核重锤 + 护甲脆裂
+          this.tone(240, 56, 0.32, 'sawtooth', 0.28, 0, 950, 'critical');
+          this.noiseBurst(5400, 900, 0.26, 0.34, 'bandpass', 1.3, 0, 'critical');
+          this.tone(1046.5, 523.25, 0.34, 'triangle', 0.22, 0.02, undefined, 'critical');
+        }
         break;
       }
 
@@ -4137,33 +4806,63 @@ export class SoundEngine {
         this.lastBossBurstAt = now;
         const step = Math.min(4, this.bossBurstIndex++);
         const pitchMult = 1 + step * 0.15;
+        const kind = this.activeBossKind;
         this.duckBgm(0.26, 0.75, 0.45);
-        this.tone(165 * pitchMult, 44, 0.2, 'sine', 0.4, 0, undefined, 'critical');
-        this.tone(420 * pitchMult, 160 * pitchMult, 0.16, 'sawtooth', 0.2, 0, 1600, 'critical');
-        this.noiseBurst(3200 * pitchMult, 480, 0.19, 0.3, 'lowpass', 1.0, 0, 'critical');
+        this.tone(165 * pitchMult, 44, 0.2, 'sine', 0.38, 0, undefined, 'critical');
+        if (kind === 'boss_fox') {
+          this.tone(622.25 * pitchMult, 987.77 * pitchMult, 0.16, 'sine', 0.17, 0, undefined, 'critical');
+          this.noiseBurst(2800 * pitchMult, 640, 0.17, 0.24, 'bandpass', 1.6, 0, 'critical');
+        } else if (kind === 'boss_catgod') {
+          this.tone(540 * pitchMult, 140, 0.15, 'sawtooth', 0.19, 0, 1800, 'critical');
+          this.noiseBurst(5600 * pitchMult, 1600, 0.09, 0.22, 'bandpass', 3.4, 0, 'critical');
+        } else {
+          this.tone(420 * pitchMult, 160 * pitchMult, 0.16, 'sawtooth', 0.2, 0, 1600, 'critical');
+          this.noiseBurst(3200 * pitchMult, 480, 0.19, 0.28, 'lowpass', 1.0, 0, 'critical');
+        }
         break;
       }
 
       case 'boss_supernova': {
-        // 终极超新星大爆炸：史诗超低音下潜 + 1.3s 巨爆尾波 + 晶碎星雨 + 凯旋强力和弦！
+        const kind = this.activeBossKind;
         this.duckBgm(0.2, 1.5, 0.75);
-        this.tone(135, 24, 1.25, 'sine', 0.6, 0, undefined, 'critical');
-        this.tone(104, 28, 0.85, 'sawtooth', 0.3, 0, 520, 'critical');
-        this.noiseBurst(2800, 140, 1.15, 0.44, 'lowpass', 0.85, 0, 'critical');
-        this.noiseBurst(6400, 1600, 0.36, 0.28, 'highpass', 1.2, 0.02, 'critical');
-        // 霓虹晶体崩碎星雨
-        [1567.98, 2093.0, 2637.02, 3135.96].forEach((f, idx) => {
-          this.tone(f, f * 0.96, 0.28, 'sine', 0.16, 0.12 + idx * 0.075, undefined, 'critical');
-        });
-        // 英雄凯旋强力和弦（D4 + A4 + D5 + F#5）
-        [293.66, 440.0, 587.33, 739.99].forEach((f, idx) => {
-          this.tone(f, f * 1.005, 0.92, idx < 2 ? 'triangle' : 'sine', 0.18, 0.28 + idx * 0.04, 3400, 'critical');
-        });
+        this.tone(135, 24, 1.2, 'sine', 0.58, 0, undefined, 'critical');
+        this.noiseBurst(2800, 140, 1.08, 0.4, 'lowpass', 0.85, 0, 'critical');
+        if (kind === 'boss_samurai') {
+          // 影武者终结：翠金五声刀鸣收鞘 + 沉浑太鼓余震
+          [587.33, 880.0, 1174.66, 1760.0].forEach((f, idx) => {
+            this.tone(f, f * 1.006, 0.72, 'triangle', 0.17, 0.14 + idx * 0.06, 3800, 'critical');
+          });
+        } else if (kind === 'boss_fox') {
+          // 赤焰妖狐终结：空灵高音神乐星雨消散 + 温暖大调和弦
+          [1174.66, 1318.5, 1760.0, 2349.32].forEach((f, idx) => {
+            this.tone(f, f * 1.01, 0.42, 'sine', 0.15, 0.1 + idx * 0.07, undefined, 'critical');
+          });
+          [293.66, 440.0, 587.33].forEach((f, idx) => {
+            this.tone(f, f * 1.004, 0.86, 'sine', 0.17, 0.26 + idx * 0.04, undefined, 'critical');
+          });
+        } else if (kind === 'boss_catgod') {
+          // 雷霆猫神终结：核心断电超新星 + 高压电弧散尽 + 胜利电子和弦
+          this.tone(660, 48, 0.76, 'sawtooth', 0.22, 0, 1200, 'critical');
+          this.noiseBurst(6600, 1800, 0.24, 0.24, 'highpass', 1.6, 0.02, 'critical');
+          [293.66, 440.0, 587.33, 880.0].forEach((f, idx) => {
+            this.tone(f, f * 1.004, 0.84, 'triangle', 0.16, 0.28 + idx * 0.04, 3600, 'critical');
+          });
+        } else {
+          // 虚空猫王终结：史诗超新星 + 霓虹晶碎星雨 + D 大调凯旋强力和弦
+          this.tone(104, 28, 0.85, 'sawtooth', 0.28, 0, 520, 'critical');
+          this.noiseBurst(6400, 1600, 0.36, 0.26, 'highpass', 1.2, 0.02, 'critical');
+          [1567.98, 2093.0, 2637.02, 3135.96].forEach((f, idx) => {
+            this.tone(f, f * 0.96, 0.28, 'sine', 0.15, 0.12 + idx * 0.075, undefined, 'critical');
+          });
+          [293.66, 440.0, 587.33, 739.99].forEach((f, idx) => {
+            this.tone(f, f * 1.005, 0.92, idx < 2 ? 'triangle' : 'sine', 0.18, 0.28 + idx * 0.04, 3400, 'critical');
+          });
+        }
         break;
       }
 
       case 'gold':
-        if (this.throttle('gold', 42)) {
+        if (this.throttle('gold', 50)) {
           const now = performance.now();
           if (now - this.lastGoldAt < 420) {
             this.goldComboStep = Math.min(GOLD_COMBO_RATIOS.length - 1, this.goldComboStep + 1);
@@ -4172,34 +4871,127 @@ export class SoundEngine {
           }
           this.lastGoldAt = now;
           const mult = GOLD_COMBO_RATIOS[this.goldComboStep];
-          this.tone(1174.66 * mult, 1567.98 * mult, 0.08, 'sine', 0.16, 0, undefined, 'low');
-          this.tone(2349.32 * mult, 2637.02 * mult, 0.09, 'sine', 0.1, 0.015, undefined, 'low');
+          this.tone(1174.66 * mult, 1567.98 * mult, 0.072, 'sine', 0.13, 0, undefined, 'low');
+          this.tone(2349.32 * mult, 2637.02 * mult, 0.08, 'sine', 0.08, 0.014, undefined, 'low');
         }
         break;
 
       case 'dash':
-        this.noiseBurst(850, 3800, 0.075, 0.26, 'bandpass', 1.8, 0, 'high');
-        this.noiseBurst(3400, 560, 0.11, 0.22, 'bandpass', 1.4, 0.045, 'high');
-        this.tone(660, 1420, 0.068, 'triangle', 0.18, 0, undefined, 'high');
-        this.tone(1240, 380, 0.11, 'sine', 0.16, 0.04, undefined, 'high');
+        this.noiseBurst(850, 3800, 0.075, 0.24, 'bandpass', 1.8, 0, 'high');
+        this.noiseBurst(3400, 560, 0.1, 0.2, 'bandpass', 1.4, 0.045, 'high');
+        this.tone(660, 1420, 0.068, 'triangle', 0.16, 0, undefined, 'high');
+        this.tone(1240, 380, 0.1, 'sine', 0.14, 0.04, undefined, 'high');
         break;
 
-      case 'ult':
+      case 'ult': {
         this.duckBgm(0.66, 0.48, 0.24);
-        this.tone(135, 30, 0.42, 'sine', 0.44, 0, undefined, 'critical');
-        this.noiseBurst(600, 4200, 0.15, 0.28, 'bandpass', 1.2, 0, 'critical');
-        this.noiseBurst(3200, 340, 0.28, 0.24, 'lowpass', 0.9, 0.08, 'critical');
-        [293.66, 440, 587.33, 698.46, 880].forEach((f, idx) => {
-          this.tone(f, f * 1.01, 0.3, idx % 2 === 0 ? 'triangle' : 'sine', 0.15, idx * 0.025, undefined, 'critical');
+        this.tone(135, 30, 0.42, 'sine', 0.42, 0, undefined, 'critical');
+        const h = this.activeHeroId;
+        if (h === 'flame_fox') {
+          // 赤焰狐忍·焚天炎轮：炽焰旋风 + 火花上扬
+          this.noiseBurst(700, 3200, 0.22, 0.28, 'bandpass', 1.5, 0, 'critical');
+          this.noiseBurst(2800, 520, 0.3, 0.24, 'lowpass', 1.0, 0.1, 'critical');
+          [440, 587.33, 739.99, 1174.66].forEach((f, idx) => {
+            this.tone(f, f * 1.04, 0.28, 'triangle', 0.16, idx * 0.03, 3600, 'critical');
+          });
+        } else if (h === 'mecha_cat') {
+          // 雷霆机甲猫·天雷劫域：机甲重雷低炮 + 三连高压电弧
+          this.tone(110, 26, 0.48, 'sawtooth', 0.2, 0, 900, 'critical');
+          this.noiseBurst(6200, 2200, 0.055, 0.24, 'bandpass', 3.6, 0.02, 'critical');
+          this.noiseBurst(7400, 2600, 0.05, 0.2, 'bandpass', 4.0, 0.09, 'critical');
+          [293.66, 440, 880, 1318.5].forEach((f, idx) => {
+            this.tone(f, f * 0.98, 0.26, 'triangle', 0.15, idx * 0.03, 4200, 'critical');
+          });
+        } else if (h === 'frost_blade') {
+          // 霜月剑猫·极寒冰域：寒风展开 + 冰晶清铃
+          this.noiseBurst(4200, 1400, 0.28, 0.22, 'highpass', 1.3, 0, 'critical');
+          [1174.66, 1567.98, 2093.0, 2637.02].forEach((f, idx) => {
+            this.tone(f, f * 1.01, 0.34, 'sine', 0.15, idx * 0.038, undefined, 'critical');
+          });
+        } else if (h === 'cyber_rabbit') {
+          // 星穹双枪兔·星穹狂潮：赛博超频升调脉冲
+          this.tone(330, 1320, 0.22, 'sawtooth', 0.16, 0, 3200, 'critical');
+          [587.33, 880, 1174.66, 1760].forEach((f, idx) => {
+            this.tone(f, f * 1.03, 0.18, 'triangle', 0.16, 0.04 + idx * 0.035, 4600, 'critical');
+          });
+        } else if (h === 'shadow_king') {
+          // 影皇灵猫·影界绝狱：次元撕裂低音 + 幽影五度和弦
+          this.tone(180, 36, 0.46, 'sawtooth', 0.22, 0, 780, 'critical');
+          this.noiseBurst(1600, 340, 0.34, 0.26, 'bandpass', 1.8, 0.04, 'critical');
+          [220, 329.63, 440, 659.25].forEach((f, idx) => {
+            this.tone(f, f * 0.96, 0.36, 'triangle', 0.16, idx * 0.035, 2400, 'critical');
+          });
+        } else {
+          // 星刃猫侠·瞬步斩（经典星穹疾斩和弦）
+          this.noiseBurst(600, 4200, 0.15, 0.26, 'bandpass', 1.2, 0, 'critical');
+          this.noiseBurst(3200, 340, 0.28, 0.22, 'lowpass', 0.9, 0.08, 'critical');
+          [293.66, 440, 587.33, 698.46, 880].forEach((f, idx) => {
+            this.tone(f, f * 1.01, 0.3, idx % 2 === 0 ? 'triangle' : 'sine', 0.15, idx * 0.025, undefined, 'critical');
+          });
+        }
+        break;
+      }
+
+      // ===== Tier 1-A：玩家生死核心反馈（任何乱战必须一耳穿透） =====
+      case 'hurt':
+        this.duckBgm(0.78, 0.22, 0.14);
+        this.tone(155, 40, 0.22, 'sine', 0.42, 0, undefined, 'critical');
+        this.tone(220, 68, 0.18, 'sawtooth', 0.22, 0, 740, 'critical');
+        this.noiseBurst(1100, 220, 0.16, 0.26, 'lowpass', 1.1, 0, 'critical');
+        break;
+
+      case 'low_hp':
+        if (this.throttle('low_hp', 2800)) {
+          // 濒死低血双心跳提示（极克制不扰人，关键时刻救命）
+          this.tone(92, 48, 0.12, 'sine', 0.28, 0, undefined, 'critical');
+          this.tone(587.33, 440, 0.09, 'sine', 0.11, 0.01, undefined, 'critical');
+          this.tone(86, 44, 0.14, 'sine', 0.24, 0.18, undefined, 'critical');
+        }
+        break;
+
+      case 'shield_block':
+        if (this.throttle('shield_block', 110)) {
+          const j = this.jitter(0.05);
+          // 相位护盾弹反：清透能量力场“嗡-叮”，一眼/一耳与掉血和商店合成区分开！
+          this.tone(195 * j, 78 * j, 0.085, 'sine', 0.24, 0, undefined, 'critical');
+          this.tone(587.33 * j, 987.77 * j, 0.14, 'triangle', 0.2, 0, 4200, 'critical');
+          this.tone(880 * j, 1318.5 * j, 0.15, 'sine', 0.15, 0.02, undefined, 'critical');
+          this.noiseBurst(4800 * j, 2600 * j, 0.045, 0.13, 'bandpass', 3.0, 0, 'critical');
+        }
+        break;
+
+      case 'player_dodge':
+        if (this.throttle('player_dodge', 110)) {
+          const j = this.jitter(0.06);
+          // 轻巧瞬闪微鸣：极轻不吵，为闪避流提供清脆安全感正反馈
+          this.noiseBurst(3400 * j, 6200 * j, 0.045, 0.09, 'highpass', 1.4, 0, 'high');
+          this.tone(1174.66 * j, 1760 * j, 0.058, 'sine', 0.11, 0.008, undefined, 'high');
+        }
+        break;
+
+      case 'heal':
+        if (this.throttle('heal', 120)) {
+          [587.33, 739.99, 880.0].forEach((f, idx) => {
+            this.tone(f, f * 1.02, 0.14, 'sine', 0.14, idx * 0.042, undefined, 'high');
+          });
+        }
+        break;
+
+      case 'crate_break':
+        this.noiseBurst(4200, 1400, 0.065, 0.2, 'bandpass', 2.0, 0, 'high');
+        [659.25, 880.0, 1318.5].forEach((f, idx) => {
+          this.tone(f, f * 1.015, 0.15, 'triangle', 0.15, 0.025 + idx * 0.04, undefined, 'high');
         });
         break;
 
-      case 'hurt':
-        this.tone(155, 40, 0.22, 'sine', 0.4, 0, undefined, 'high');
-        this.tone(220, 68, 0.18, 'sawtooth', 0.22, 0, 740, 'high');
-        this.noiseBurst(1100, 220, 0.16, 0.28, 'lowpass', 1.1, 0, 'high');
+      case 'altar_pact':
+        this.duckBgm(0.76, 0.36, 0.2);
+        [293.66, 440.0, 659.25, 880.0].forEach((f, idx) => {
+          this.tone(f, f * 1.008, 0.28, 'triangle', 0.15, idx * 0.05, 3200, 'high');
+        });
         break;
 
+      // ===== UI / 商店 / 合成 / 通关（保持远端原版清脆手感不变） =====
       case 'buy':
         this.tone(587.33, 880, 0.095, 'triangle', 0.2, 0, undefined, 'high');
         this.tone(880, 1174.66, 0.115, 'sine', 0.17, 0.05, undefined, 'high');

@@ -152,6 +152,15 @@ export type SoundEvent =
   | 'crit'
   | 'kill'
   | 'elite_kill'
+  | 'res_plasma'
+  | 'res_shatter'
+  | 'res_maglock'
+  | 'enemy_charge'
+  | 'enemy_cast'
+  | 'enemy_explode'
+  | 'boss_atk'
+  | 'boss_telegraph'
+  | 'boss_phase'
   | 'boss_burst'
   | 'boss_death'
   | 'boss_supernova'
@@ -159,9 +168,32 @@ export type SoundEvent =
   | 'dash'
   | 'ult'
   | 'hurt'
+  | 'low_hp'
+  | 'player_dodge'
+  | 'shield_block'
+  | 'heal'
+  | 'crate_break'
+  | 'altar_pact'
   | 'buy'
   | 'merge'
   | 'wave_clear';
+
+/** 武器伤害材质分类（供分材质打击音效路由：刃器切斩 / 弹丸穿甲 / 能量电浆 / 重击爆破） */
+export type HitMaterialKind = 'blade' | 'bullet' | 'energy' | 'heavy';
+
+export function getWeaponHitMaterial(defId?: string): HitMaterialKind {
+  if (!defId) return 'heavy';
+  if (defId === 'katana' || defId === 'scythe' || defId === 'dagger' || defId === 'spear' || defId === 'chakram') {
+    return 'blade';
+  }
+  if (defId === 'smg' || defId === 'shotgun' || defId === 'crossbow') {
+    return 'bullet';
+  }
+  if (defId === 'arc_coil' || defId === 'laser_prism' || defId === 'wand') {
+    return 'energy';
+  }
+  return 'heavy';
+}
 
 export interface InputState {
   moveX: number;
@@ -380,6 +412,7 @@ export class GameEngine {
 
   // 音效 & 图鉴发现 & 数值实验室观测回调（由表现层或开发沙盒注入，内核无 DOM/音频依赖；正式局未挂载时零分配）
   public onSound?: (event: SoundEvent) => void;
+  public lastHitMaterial: HitMaterialKind = 'blade';
   public onDiscover?: (kind: 'weapon' | 'enemy' | 'blessing', id: string) => void;
   public onCombatTelemetry?: (event: CombatTelemetryEvent) => void;
 
@@ -678,6 +711,23 @@ export class GameEngine {
       if (def?.tags.includes(tag)) count += 1;
     }
     return count >= 6 ? 6 : count >= 4 ? 4 : count >= 2 ? 2 : 0;
+  }
+
+  public getActiveLaserBeamState(): { active: boolean; beamCount: number; intensity: number } {
+    let activeCount = 0;
+    let totalBeams = 0;
+    for (let i = 0; i < this.weapons.length; i++) {
+      const w = this.weapons[i];
+      if (w.defId === 'laser_prism' && (w.laserActiveTimer ?? 0) > 0) {
+        activeCount += 1;
+        totalBeams += w.laserBeamCount ?? 1;
+      }
+    }
+    return {
+      active: activeCount > 0,
+      beamCount: totalBeams,
+      intensity: activeCount > 0 ? Math.min(1.5, 0.85 + Math.min(totalBeams, 6) * 0.1) : 0,
+    };
   }
 
   /** V1.32 常态移速收敛：450 以下 100% 满额，450 以上保留 25% 收益并封顶 550 px/s（短时技能加速 playerSpeedBoostTimer 单独乘算保留） */
@@ -3509,7 +3559,7 @@ export class GameEngine {
       maxLife: 2.1,
     });
     this.triggerShake(0.28, 7.5);
-    this.onSound?.('ult');
+    this.onSound?.('boss_telegraph');
   }
 
   private spawnBossLine(
@@ -3581,7 +3631,6 @@ export class GameEngine {
             this.damagePlayer(l.damage);
           }
           this.triggerShake(0.18, 6);
-          this.onSound?.('slash');
         }
       } else {
         l.detonateLife -= dt;
@@ -3766,7 +3815,7 @@ export class GameEngine {
           rotation: aimA,
         });
         this.triggerShake(0.36, 9.5);
-        this.onSound?.('slash');
+        this.onSound?.('boss_telegraph');
         beat += 1;
       }
     } else if (e.kind === 'boss_catgod') {
@@ -3890,7 +3939,7 @@ export class GameEngine {
           rotation: 0.5,
         });
         this.triggerShake(0.4, 10);
-        this.onSound?.('ult');
+        this.onSound?.('boss_telegraph');
         beat += 1;
       }
     } else {
@@ -5597,7 +5646,7 @@ export class GameEngine {
           this.spawnBossLieutenant(e);
           this.spawnBurstParticles(e.x, e.y, '#fbbf24', 24);
           this.triggerShake(0.35, 9);
-          this.onSound?.('ult');
+          this.onSound?.('boss_phase');
         } else if (e.bossPhase === 2 && e.hp <= e.maxHp * 0.35) {
           e.bossPhase = 3;
           e.phaseTransitionTimer = 1.3;
@@ -5724,7 +5773,7 @@ export class GameEngine {
           this.spawnBossLieutenant(e, 3);
           this.spawnBurstParticles(e.x, e.y, '#fde047', 28);
           this.triggerShake(0.42, 11);
-          this.onSound?.('ult');
+          this.onSound?.('boss_phase');
         }
       }
 
@@ -5754,7 +5803,7 @@ export class GameEngine {
           });
           this.spawnBurstParticles(e.x, e.y, introMeta.accent, 22);
           this.triggerShake(0.28, 7.5);
-          this.onSound?.('ult');
+          this.onSound?.('boss_telegraph');
         }
         e.vx = 0;
         e.vy = 0;
@@ -5819,6 +5868,7 @@ export class GameEngine {
           e.aiState = 'charge';
           e.aiTimer = 0.55; // 低伏红线蓄力警告
           e.aimAngle = Math.atan2(dy, dx);
+          this.onSound?.('enemy_charge');
         } else if (e.aiState === 'charge') {
           moveSpeed = 12;
           if (e.aiTimer <= 0) {
@@ -5868,6 +5918,7 @@ export class GameEngine {
             e.aiState = 'chase';
             e.aiTimer = 2.3 + this.rng() * 0.8;
             e.attackSwing = 1.0; // 施法瞬间法杖后坐回弹
+            this.onSound?.('enemy_cast');
           }
         }
       } else if (e.kind === 'parasol') {
@@ -5891,10 +5942,12 @@ export class GameEngine {
           e.aiState = 'charge';
           e.aiTimer = 0.85;
           this.spawnHazard(e.x, e.y, 78, 0.85, Math.round(e.damage * 1.25), '#fb923c');
+          this.onSound?.('enemy_charge');
         } else if (e.aiState === 'charge') {
           moveSpeed = 16;
           e.aiTimer -= dt;
           if (e.aiTimer <= 0) {
+            this.onSound?.('enemy_explode');
             e.hp = 0; // 自爆消失（由 hazard 完成伤害）
             this.enemies.splice(i, 1);
             continue;
@@ -5939,6 +5992,7 @@ export class GameEngine {
             e.aiState = 'chase';
             e.aiTimer = 2.6;
             e.attackSwing = 1.0; // 三连激光炮管弹性后坐
+            this.onSound?.('enemy_cast');
           }
         }
       } else if (e.kind === 'assassin') {
@@ -6229,7 +6283,7 @@ export class GameEngine {
                   }
                   this.spawnBurstParticles(e.x + Math.cos(e.aimAngle) * 44, e.y + Math.sin(e.aimAngle) * 44, '#34d399', 14);
                   this.triggerShake(0.18, 5.2);
-                  this.onSound?.('slash');
+                  this.onSound?.('boss_atk');
                   e.aiState = 'chase';
                   e.aiTimer = 2.05;
                 } else {
@@ -6247,7 +6301,6 @@ export class GameEngine {
                     life: 0.32,
                     maxLife: 0.32,
                   });
-                  this.onSound?.('slash');
                 }
               }
             } else if (e.aiState === 'action') {
@@ -6511,7 +6564,7 @@ export class GameEngine {
                 }
                 this.spawnBurstParticles(e.x + Math.cos(e.aimAngle) * 52, e.y + Math.sin(e.aimAngle) * 52, '#fde047', 18);
                 this.triggerShake(0.22, 6.2);
-                this.onSound?.('slash');
+                this.onSound?.('boss_atk');
                 e.aiState = 'chase';
                 e.aiTimer = 2.05;
               }
@@ -6725,7 +6778,7 @@ export class GameEngine {
                 });
                 this.spawnBurstParticles(e.x, e.y, '#67e8f9', 18);
                 this.triggerShake(0.24, 6.8);
-                this.onSound?.('ult');
+                this.onSound?.('boss_telegraph');
                 e.aiState = 'chase';
                 e.aiTimer = 2.05;
               }
@@ -6903,7 +6956,7 @@ export class GameEngine {
                   }
                   this.spawnBurstParticles(e.x + Math.cos(e.aimAngle) * 46, e.y + Math.sin(e.aimAngle) * 46, '#fde047', 16);
                   this.triggerShake(0.22, 6.2);
-                  this.onSound?.('slash');
+                  this.onSound?.('boss_atk');
                   e.aiState = 'chase';
                   e.aiTimer = 2.05;
                 } else {
@@ -6920,7 +6973,6 @@ export class GameEngine {
                     life: 0.32,
                     maxLife: 0.32,
                   });
-                  this.onSound?.('slash');
                 }
               }
             } else if (e.aiState === 'action') {
@@ -7132,7 +7184,6 @@ export class GameEngine {
               this.damagePlayer(Math.round(e.damage * 1.05));
             }
             this.triggerShake(0.16, 4.5);
-            this.onSound?.('slash');
             e.aiState = 'chase';
             e.eliteSkillTimer = 3.2;
           } else {
@@ -7150,7 +7201,6 @@ export class GameEngine {
               life: 0.28,
               maxLife: 0.28,
             });
-            this.onSound?.('slash');
           }
         }
         return true;
@@ -7581,7 +7631,6 @@ export class GameEngine {
             this.damagePlayer(Math.round(e.damage * 1.05));
           }
           this.triggerShake(0.2, 5.4);
-          this.onSound?.('slash');
           e.aiState = 'chase';
           e.eliteSkillTimer = 4.2;
         }
@@ -7753,17 +7802,21 @@ export class GameEngine {
       this.applyElementalStatus(enemy, element, finalDamage, source);
     }
 
-    // 累加武器或主动技伤害贡献统计 + 记录致命一击来源（用于大招双倍金币 & 武器熟练度）
+    // 累加武器或主动技伤害贡献统计 + 记录致命一击来源（用于大招双倍金币 & 武器熟练度 & 分材质打击音效）
     if (source === 'skill') {
       this.skillDamageDealt += finalDamage;
       enemy.killedBySkill = true;
+      this.lastHitMaterial = 'heavy';
     } else if (typeof source === 'number') {
       const w = this.weapons.find((it) => it.uid === source);
       if (w) {
         w.damageDealt += finalDamage;
         enemy.lastHitWeaponDefId = w.defId;
         enemy.killedBySkill = false;
+        this.lastHitMaterial = getWeaponHitMaterial(w.defId);
       }
+    } else {
+      this.lastHitMaterial = 'heavy';
     }
 
     if (!enemy.isBoss && knockback > 0) {
@@ -7917,6 +7970,7 @@ export class GameEngine {
     // 1. ⚡ 电浆爆（火 + 雷）：118px 炽电爆破（温和顿挫不乱炸飞）+ 2 道高压电弧溅射
     if (canReact && ((incoming === 'fire' && hasThunder) || (incoming === 'thunder' && hasFire))) {
       this.resonancePlasmaCount += 1;
+      this.onSound?.('res_plasma');
       enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
       enemy.shockTimer = 0;
@@ -7966,6 +8020,7 @@ export class GameEngine {
     // 2. 🔥 淬裂（火 + 冰）：炽刃骤冷淬火崩裂 —— 1.45× 单体爆发 + 迸射 3 枚霜火碎刃
     if (canReact && ((incoming === 'fire' && hasIce) || (incoming === 'ice' && hasFire))) {
       this.resonanceShatterCount += 1;
+      this.onSound?.('res_shatter');
       enemy.elementReactionCd = 0.55;
       enemy.burnTimer = 0;
       enemy.slowTimer = 0;
@@ -8032,6 +8087,7 @@ export class GameEngine {
     // 3. ❄️ 磁锁（冰 + 雷）：电磁寒霜定身 + 3.5 秒碎甲易伤 (+25%) + 95px 脉冲震荡
     if (canReact && ((incoming === 'ice' && hasThunder) || (incoming === 'thunder' && hasIce))) {
       this.resonanceLockCount += 1;
+      this.onSound?.('res_maglock');
       enemy.elementReactionCd = 0.55;
       enemy.slowTimer = 0;
       enemy.shockTimer = 0;
@@ -8452,6 +8508,7 @@ export class GameEngine {
         life: 0.6,
         maxLife: 0.6,
       });
+      this.onSound?.('player_dodge');
       return { taken: 0, rawScaled: 0, dodged: true, shielded: false, blockedByInvuln: false, died: false };
     }
 
@@ -8487,7 +8544,7 @@ export class GameEngine {
         life: 0.72,
         maxLife: 0.72,
       });
-      this.onSound?.('merge');
+      this.onSound?.('shield_block');
       this.triggerThornsCapacitorIfReady();
       return { taken: 0, rawScaled: 0, dodged: false, shielded: true, blockedByInvuln: false, died: false };
     }
@@ -8524,6 +8581,9 @@ export class GameEngine {
       maxLife: 0.7,
     });
     this.onSound?.('hurt');
+    if (this.playerHp > 0 && this.playerHp <= this.stats.maxHp * 0.25) {
+      this.onSound?.('low_hp');
+    }
     this.triggerThornsCapacitorIfReady();
 
     // V1.34「绝境反应炉」：每波首次生命跌破 35% 时获得临时相位护盾并释放全屏击退冲击波
@@ -8654,7 +8714,7 @@ export class GameEngine {
             life: 0.65,
             maxLife: 0.65,
           });
-          this.onSound?.('gold');
+          this.onSound?.('heal');
         }
         this.pickups.splice(i, 1);
       }
@@ -8869,7 +8929,7 @@ export class GameEngine {
             this.syncGoldBastionHp();
             this.emitRing(altar.x, altar.y, '#c084fc', 135);
             this.spawnBurstParticles(altar.x, altar.y, '#fde047', 18);
-            this.onSound?.('merge');
+            this.onSound?.('altar_pact');
             this.pushFloatingText({
               x: altar.x,
               y: altar.y - 24,
@@ -8890,7 +8950,7 @@ export class GameEngine {
   }
 
   private triggerSupplyCrateReward(c: ArenaCrateEntity): void {
-    this.onSound?.('merge');
+    this.onSound?.('crate_break');
     if (c.reward === 'magnet') {
       for (const pk of this.pickups) {
         if (pk.kind === 'gold' || pk.kind === 'heal') pk.magnetized = true;
@@ -9017,13 +9077,21 @@ export class GameEngine {
           maxLife: 0.62,
           rotation: 0,
         });
+        const secondaryShockKind =
+          d.kind === 'boss_samurai'
+            ? 'crimson_moon'
+            : d.kind === 'boss_fox'
+              ? 'flame_vortex'
+              : d.kind === 'boss_catgod'
+                ? 'emp_blast'
+                : 'plasma';
         this.pushShockwave({
           x: d.x,
           y: d.y,
           maxRadius: 235,
           color: d.accentColor,
           accentColor: '#ffffff',
-          kind: 'emp_blast',
+          kind: secondaryShockKind,
           life: 0.52,
           maxLife: 0.52,
           rotation: 0.5,

@@ -5,6 +5,7 @@ const DIST_DIR = join(process.cwd(), 'dist');
 const FORBIDDEN_PATTERNS = [
   'DevVfxLab',
   'DevBalanceLab',
+  'DevAudioProfiles',
   'BalanceSimulator',
   'dev-vfx-lab',
   'dev-lab-fab',
@@ -16,6 +17,10 @@ const FORBIDDEN_PATTERNS = [
   'sword_slash',
   'scythe_reap',
   'plasma_explosion',
+  'katana_slash',
+  'arc_crackle_a',
+  'cc0_slash',
+  'cc0_arc_a',
 ];
 
 function walk(dir, out = []) {
@@ -34,7 +39,7 @@ const violations = [];
 
 for (const f of files) {
   totalBytes += f.size;
-  if (/pixelfx|sword_slash|scythe_reap|plasma_explosion|DevVfxLab/i.test(f.rel)) {
+  if (/pixelfx|sword_slash|scythe_reap|plasma_explosion|DevVfxLab|DevAudioProfiles|katana_slash|arc_crackle_a|cc0_slash|cc0_arc_a/i.test(f.rel)) {
     violations.push(`Forbidden file emitted in dist/: ${f.rel}`);
   }
   if (/\.(js|css|html)$/i.test(f.rel)) {

@@ -679,6 +679,7 @@ export interface BalanceLabController {
   stepLive: (frameDt: number, getManualInput: () => InputState) => number;
   getHudSummary: () => string;
   getConfig: () => SimBuildConfig;
+  isDockCollapsed: () => boolean;
 }
 
 function fmtNum(v: number): string {
@@ -740,6 +741,7 @@ export function createDevBalanceLab(opts: {
   getEngine: () => GameEngine | null;
   onSyncChapter?: (chapterId: ChapterId) => void;
   onStatusChanged?: () => void;
+  onDockToggle?: (collapsed: boolean) => void;
 }): BalanceLabController {
   let config: SimBuildConfig = cloneBuildConfig(SIM_BUILD_PRESETS.mid_w15);
   let active = false;
@@ -880,8 +882,13 @@ export function createDevBalanceLab(opts: {
     liveShieldEl.textContent = engine.playerShieldCharges > 0 ? `🛡️×${engine.playerShieldCharges}` : '';
     liveHpFill.style.width = `${pct.toFixed(1)}%`;
     liveHpFill.className = `bal-hp-fill${pct <= 28 ? ' low' : pct <= 58 ? ' mid' : ''}`;
-    liveSkillEl.textContent =
-      engine.dashCooldown <= 0.05 ? '⚡ 奥义就绪' : `⏳ 冷却 ${engine.dashCooldown.toFixed(1)}s`;
+    const heroSkillName = engine.getActiveHero().skill.name;
+    const activeUlt = engine.getActiveUltRemaining();
+    liveSkillEl.textContent = activeUlt
+      ? `✨ ${heroSkillName} ${activeUlt.life.toFixed(1)}s`
+      : engine.dashCooldown <= 0.05
+        ? `⚡ ${heroSkillName} 就绪`
+        : `⏳ ${heroSkillName} ${engine.dashCooldown.toFixed(1)}s`;
     liveMetaEl.textContent = `⏱ ${Math.max(0, engine.waveTimeLeft).toFixed(1)}s · 💀 ${engine.totalKills} · 🪙 ${engine.gold}`;
 
     const boss = engine.getActiveBoss();
@@ -1566,6 +1573,7 @@ export function createDevBalanceLab(opts: {
       dockEl.querySelector('#bal-dock-toggle')?.addEventListener('click', () => {
         dockCollapsed = false;
         dockEl.classList.remove('collapsed');
+        opts.onDockToggle?.(false);
         renderTelemetryDock(true);
       });
       return;
@@ -1717,6 +1725,7 @@ export function createDevBalanceLab(opts: {
     });
     dockEl.querySelector('#bal-dock-toggle')?.addEventListener('click', () => {
       dockCollapsed = true;
+      opts.onDockToggle?.(true);
       renderTelemetryDock(true);
     });
     dockEl.querySelector('#bal-pin-base')?.addEventListener('click', () => {
@@ -2531,6 +2540,7 @@ export function createDevBalanceLab(opts: {
       return `数值模拟 · ${modeTag} (${ctrlTag} · ${config.godMode ? '无敌' : '真实受击'}) · 阶数 ${TIER_META[config.weapons[0]?.tier ?? 1].label}`;
     },
     getConfig: () => config,
+    isDockCollapsed: () => dockCollapsed,
   };
   return controller;
 }

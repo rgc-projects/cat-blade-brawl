@@ -6141,60 +6141,199 @@ export class RigRenderer {
         drawLiveBossRig(ctx, ghost, d.radius, flashWhite ? '#ffffff' : d.color, t);
         ctx.restore();
 
-        // 从核心裂开的 6 道炽白过载裂纹光柱（随 p 不断拉长增亮！）
+        // V1.40 四大首领定制化阶段 1 崩解异象：剑豪次元居合交叉斩 / 妖狐九尾炎涡 / 机械猫神高压短路电弧 / 猫王皇权星裂！
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        const rayCount = 6;
-        for (let k = 0; k < rayCount; k++) {
-          const a = (k / rayCount) * Math.PI * 2 + d.id * 0.5 + p * 0.6;
-          const len = (36 + p * 125) * (k % 2 === 0 ? 1.15 : 0.82);
-          const w = 3 + p * 7;
-          ctx.save();
-          ctx.rotate(a);
-          ctx.fillStyle = k % 2 === 0 ? '#ffffff' : d.accentColor;
-          ctx.globalAlpha = 0.5 + p * 0.5;
+        if (d.kind === 'boss_samurai') {
+          // 翠金交叉居合裂刃撕裂身躯
+          const cuts = 5;
+          for (let k = 0; k < cuts; k++) {
+            const a = -0.8 + k * 0.62 + d.id * 0.2;
+            const len = 54 + p * 145;
+            const thick = (2.6 + p * 5.2) * (k % 2 === 0 ? 1.1 : 0.75);
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = k % 2 === 0 ? '#ffffff' : '#34d399';
+            ctx.globalAlpha = 0.55 + p * 0.45;
+            ctx.beginPath();
+            ctx.moveTo(-len, 0);
+            ctx.lineTo(0, -thick);
+            ctx.lineTo(len, 0);
+            ctx.lineTo(0, thick);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.strokeStyle = '#34d399';
+          ctx.lineWidth = 2.4 + p * 2.6;
+          ctx.globalAlpha = 0.8;
           ctx.beginPath();
-          ctx.moveTo(0, -w * 0.5);
-          ctx.lineTo(len, 0);
-          ctx.lineTo(0, w * 0.5);
-          ctx.closePath();
+          ctx.arc(0, 0, Math.max(10, (1 - p) * 118), -Math.PI * 0.7 + p * 4, Math.PI * 0.9 + p * 4);
+          ctx.stroke();
+        } else if (d.kind === 'boss_fox') {
+          // 九尾红莲灵火螺旋失控盘旋收束
+          for (let k = 0; k < 9; k++) {
+            const a = (k / 9) * Math.PI * 2 + p * 4.2;
+            const rOuter = 44 + p * 98;
+            ctx.strokeStyle = k % 2 === 0 ? '#fb923c' : '#f43f5e';
+            ctx.lineWidth = 3 + p * 4;
+            ctx.globalAlpha = 0.55 + p * 0.45;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(
+              Math.cos(a + 0.55) * rOuter * 0.62,
+              Math.sin(a + 0.55) * rOuter * 0.62,
+              Math.cos(a) * rOuter,
+              Math.sin(a) * rOuter,
+            );
+            ctx.stroke();
+          }
+          ctx.fillStyle = '#fde047';
+          ctx.globalAlpha = 0.45 + p * 0.5;
+          ctx.beginPath();
+          ctx.arc(0, 0, 14 + p * 26, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
+        } else if (d.kind === 'boss_catgod') {
+          // 零号机械猫神：蓝紫高压短路闪电锯齿弧 + 赛博故障扫描条
+          for (let k = 0; k < 7; k++) {
+            const a = (k / 7) * Math.PI * 2 + Math.floor(elapsed * 18) * 0.7;
+            const len = 48 + p * 112;
+            ctx.strokeStyle = k % 2 === 0 ? '#38bdf8' : '#c084fc';
+            ctx.lineWidth = 2.2 + p * 2.4;
+            ctx.globalAlpha = 0.65 + p * 0.35;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            for (let s = 1; s <= 4; s++) {
+              const frac = s / 4;
+              const jitter = (Math.sin(elapsed * 95 + k * 7 + s * 13) * 18) * (1 - frac * 0.3);
+              const px = Math.cos(a) * len * frac - Math.sin(a) * jitter;
+              const py = Math.sin(a) * len * frac + Math.cos(a) * jitter;
+              ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          // 赛博全息故障扫描横纹
+          for (let g = 0; g < 5; g++) {
+            const gy = Math.sin(elapsed * 42 + g * 2.1) * d.radius * 1.1;
+            const gw = 38 + ((g * 29) % 58) + p * 30;
+            ctx.fillStyle = g % 2 === 0 ? '#67e8f9' : '#fde047';
+            ctx.globalAlpha = 0.48;
+            ctx.fillRect(-gw * 0.5, gy, gw, 2.5);
+          }
+        } else {
+          // 终焉赛博猫王：绯金皇权 6 道大教堂过载裂隙 + 收束星环
+          const rayCount = 6;
+          for (let k = 0; k < rayCount; k++) {
+            const a = (k / rayCount) * Math.PI * 2 + d.id * 0.5 + p * 0.6;
+            const len = (36 + p * 125) * (k % 2 === 0 ? 1.15 : 0.82);
+            const w = 3 + p * 7;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = k % 2 === 0 ? '#ffffff' : d.accentColor;
+            ctx.globalAlpha = 0.5 + p * 0.5;
+            ctx.beginPath();
+            ctx.moveTo(0, -w * 0.5);
+            ctx.lineTo(len, 0);
+            ctx.lineTo(0, w * 0.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.6 + p * 3;
+          ctx.globalAlpha = 0.75;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(8, (1 - p) * 115), 0, Math.PI * 2);
+          ctx.stroke();
         }
-        // 核心蓄爆收束环
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.6 + p * 3;
-        ctx.globalAlpha = 0.75;
-        ctx.beginPath();
-        ctx.arc(0, 0, Math.max(8, (1 - p) * 115), 0, Math.PI * 2);
-        ctx.stroke();
         ctx.restore();
       }
 
-      // 阶段 2 (0.92s ~ 1.72s)：核心超新星大爆发（12 道大教堂光柱 + 中心白金耀斑！）
+      // 阶段 2 (0.92s ~ 1.72s)：四大首领专属终结大爆发视觉形态！
       if (elapsed >= 0.92 && elapsed < 1.72) {
         const sp = (elapsed - 0.92) / 0.8;
         const fade = Math.pow(Math.max(0, 1 - sp), 1.35);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
 
-        // 12 道辐射超新星长锋光柱
-        const rays = 12;
-        for (let k = 0; k < rays; k++) {
-          const a = (k / rays) * Math.PI * 2 + sp * 0.55 + d.id;
-          const len = (115 + sp * 225) * (k % 2 === 0 ? 1.15 : 0.75);
-          const halfW = (k % 2 === 0 ? 16 : 9) * fade;
-          ctx.save();
-          ctx.rotate(a);
-          ctx.fillStyle = k % 3 === 0 ? '#ffffff' : k % 3 === 1 ? d.accentColor : d.color;
-          ctx.globalAlpha = fade * (k % 3 === 0 ? 0.92 : 0.72);
-          ctx.beginPath();
-          ctx.moveTo(0, -halfW);
-          ctx.lineTo(len, 0);
-          ctx.lineTo(0, halfW);
-          ctx.closePath();
-          ctx.fill();
-          ctx.restore();
+        if (d.kind === 'boss_samurai') {
+          // 8 道翠金弯月居合斩弧放射绽裂
+          for (let k = 0; k < 8; k++) {
+            const a = (k / 8) * Math.PI * 2 + sp * 1.15;
+            const distR = 45 + sp * 205;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.strokeStyle = k % 2 === 0 ? '#34d399' : '#fde047';
+            ctx.lineWidth = (9 - sp * 6) * fade;
+            ctx.globalAlpha = fade * 0.92;
+            ctx.beginPath();
+            ctx.arc(0, 0, distR, -0.28, 0.28);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (d.kind === 'boss_fox') {
+          // 九瓣红莲烈焰花轮绽放
+          for (let k = 0; k < 9; k++) {
+            const a = (k / 9) * Math.PI * 2 + sp * 0.7;
+            const len = 105 + sp * 195;
+            const petalW = (24 + sp * 14) * fade;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = k % 2 === 0 ? '#fb923c' : '#f43f5e';
+            ctx.globalAlpha = fade * 0.78;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(len * 0.55, -petalW, len, 0);
+            ctx.quadraticCurveTo(len * 0.55, petalW, 0, 0);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
+        } else if (d.kind === 'boss_catgod') {
+          // 六芒星天基轨道矩阵网格过载爆裂
+          const hexR = 68 + sp * 225;
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 4.2 * fade;
+          ctx.globalAlpha = fade * 0.9;
+          for (const rotOff of [0, Math.PI / 6]) {
+            ctx.beginPath();
+            for (let k = 0; k <= 6; k++) {
+              const a = (k / 6) * Math.PI * 2 + rotOff + sp * 0.45;
+              const px = Math.cos(a) * hexR;
+              const py = Math.sin(a) * hexR;
+              if (k === 0) ctx.moveTo(px, py);
+              else ctx.lineTo(px, py);
+            }
+            ctx.stroke();
+          }
+          for (let k = 0; k < 6; k++) {
+            const a = (k / 6) * Math.PI * 2 + sp * 0.45;
+            ctx.strokeStyle = k % 2 === 0 ? '#ffffff' : '#c084fc';
+            ctx.lineWidth = 6 * fade;
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.lineTo(Math.cos(a) * (hexR * 1.25), Math.sin(a) * (hexR * 1.25));
+            ctx.stroke();
+          }
+        } else {
+          // 12 道绯金大教堂辐射超新星长锋光柱
+          const rays = 12;
+          for (let k = 0; k < rays; k++) {
+            const a = (k / rays) * Math.PI * 2 + sp * 0.55 + d.id;
+            const len = (115 + sp * 225) * (k % 2 === 0 ? 1.15 : 0.75);
+            const halfW = (k % 2 === 0 ? 16 : 9) * fade;
+            ctx.save();
+            ctx.rotate(a);
+            ctx.fillStyle = k % 3 === 0 ? '#ffffff' : k % 3 === 1 ? d.accentColor : d.color;
+            ctx.globalAlpha = fade * (k % 3 === 0 ? 0.92 : 0.72);
+            ctx.beginPath();
+            ctx.moveTo(0, -halfW);
+            ctx.lineTo(len, 0);
+            ctx.lineTo(0, halfW);
+            ctx.closePath();
+            ctx.fill();
+            ctx.restore();
+          }
         }
 
         // 中心强光星核耀斑
@@ -6211,27 +6350,48 @@ export class RigRenderer {
         ctx.restore();
       }
 
-      // 阶段 3 (1.05s ~ 2.15s)：14 枚主题灵晶余烬随风上升消散
+      // 阶段 3 (1.05s ~ 2.15s)：四大首领专属余烬消散（翠竹樱瓣 / 狐火灵珠 / 赛博数据方块 / 皇权星钻）
       if (elapsed >= 1.05) {
         const ep = (elapsed - 1.05) / Math.max(0.1, d.maxLife - 1.05);
         const emberFade = Math.max(0, 1 - ep);
         ctx.save();
         ctx.globalCompositeOperation = 'lighter';
-        for (let k = 0; k < 14; k++) {
+        for (let k = 0; k < 16; k++) {
           const seed = d.id * 3.1 + k * 2.37;
           const baseX = Math.cos(seed) * (24 + (k % 5) * 26);
-          const driftX = baseX + Math.sin(t * 3.2 + seed) * 14;
-          const riseY = Math.sin(seed * 1.4) * 24 - ep * (72 + (k % 4) * 32);
+          const driftX = baseX + Math.sin(t * 3.2 + seed) * 16;
+          const riseY = Math.sin(seed * 1.4) * 24 - ep * (74 + (k % 4) * 32);
           const sz = (4.2 + (k % 3) * 2.4) * (0.4 + emberFade * 0.8);
           ctx.fillStyle = k % 3 === 0 ? '#ffffff' : k % 2 === 0 ? d.accentColor : d.color;
           ctx.globalAlpha = emberFade * 0.9;
-          ctx.beginPath();
-          ctx.moveTo(driftX, riseY - sz);
-          ctx.lineTo(driftX + sz * 0.65, riseY);
-          ctx.lineTo(driftX, riseY + sz);
-          ctx.lineTo(driftX - sz * 0.65, riseY);
-          ctx.closePath();
-          ctx.fill();
+          ctx.save();
+          ctx.translate(driftX, riseY);
+          if (d.kind === 'boss_samurai') {
+            // 翠竹叶/樱瓣随风旋落
+            ctx.rotate(t * 3.5 + seed);
+            ctx.beginPath();
+            ctx.ellipse(0, 0, sz * 1.5, sz * 0.52, 0, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (d.kind === 'boss_fox') {
+            // 妖狐灵火球袅袅升空
+            ctx.beginPath();
+            ctx.arc(0, 0, sz * 0.9, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (d.kind === 'boss_catgod') {
+            // 旋转赛博全息数据方块
+            ctx.rotate(t * 5 + seed);
+            ctx.fillRect(-sz * 0.75, -sz * 0.75, sz * 1.5, sz * 1.5);
+          } else {
+            // 星钻菱晶
+            ctx.beginPath();
+            ctx.moveTo(0, -sz);
+            ctx.lineTo(sz * 0.65, 0);
+            ctx.lineTo(0, sz);
+            ctx.lineTo(-sz * 0.65, 0);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.restore();
         }
         ctx.restore();
       }

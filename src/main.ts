@@ -131,10 +131,31 @@ function triggerHaptic(level: HapticLevel = 'light'): void {
 }
 
 engine.onSound = (ev) => {
+  sound.setActiveHeroId(engine.getActiveHero().id);
+  const activeBoss = engine.getActiveBoss();
+  if (activeBoss) sound.setActiveBossKind(activeBoss.kind);
   sound.play(ev);
-  if (ev === 'boss_death' || ev === 'boss_supernova' || ev === 'wave_clear') triggerHaptic('heavy');
-  else if (ev === 'ult' || ev === 'merge' || ev === 'elite_kill') triggerHaptic('medium');
-  else if (ev === 'buy' || ev === 'hurt' || ev === 'boss_burst') triggerHaptic('light');
+  if (ev === 'boss_death' || ev === 'boss_supernova' || ev === 'wave_clear' || ev === 'boss_phase') {
+    triggerHaptic('heavy');
+  } else if (
+    ev === 'ult' ||
+    ev === 'merge' ||
+    ev === 'elite_kill' ||
+    ev === 'shield_block' ||
+    ev === 'boss_telegraph' ||
+    ev === 'enemy_explode'
+  ) {
+    triggerHaptic('medium');
+  } else if (
+    ev === 'buy' ||
+    ev === 'hurt' ||
+    ev === 'boss_burst' ||
+    ev === 'player_dodge' ||
+    ev === 'crate_break' ||
+    ev === 'altar_pact'
+  ) {
+    triggerHaptic('light');
+  }
 };
 if (import.meta.env.DEV) {
   const devWin = window as unknown as {
@@ -203,7 +224,17 @@ const initSnap = progressStore.getSnapshot();
 sound.setVolumes(initSnap.bgmVolume, initSnap.sfxVolume);
 
 let toastTimer: number | null = null;
+function hideBgmTrackToast(): void {
+  const el = document.getElementById('bgm-now-toast');
+  if (el) el.classList.remove('visible');
+  if (bgmToastTimer !== null) {
+    window.clearTimeout(bgmToastTimer);
+    bgmToastTimer = null;
+  }
+}
+
 function showToast(msg: string, warn = false): void {
+  hideBgmTrackToast();
   let el = stageRoot.querySelector<HTMLDivElement>('.toast-banner');
   if (!el) {
     el = document.createElement('div');
@@ -212,6 +243,7 @@ function showToast(msg: string, warn = false): void {
   }
   el.textContent = msg;
   el.classList.toggle('warn', warn);
+  el.classList.toggle('in-combat', engine.phase === 'combat' && !engine.paused);
   el.classList.remove('hidden');
   if (toastTimer !== null) window.clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => {
@@ -225,7 +257,7 @@ function triggerBossWarningIfPresent(): void {
   if (!boss) return;
   bossWarnNameEl.textContent = ENEMIES[boss.kind].name;
   bossWarnEl.classList.remove('hidden');
-  sound.playBossWarning();
+  sound.playBossWarning(boss.kind);
   if (bossWarnTimer !== null) window.clearTimeout(bossWarnTimer);
   bossWarnTimer = window.setTimeout(() => {
     bossWarnEl.classList.add('hidden');
@@ -460,10 +492,31 @@ interface EnemyPortraitTarget {
 }
 let enemyPortraitTargets: EnemyPortraitTarget[] = [];
 
+function pulseHudToggleButton(btn: HTMLElement): void {
+  btn.classList.remove('is-popping');
+  // 强制回流以保证连续快速点击每次都能触发微弹反馈
+  void btn.offsetWidth;
+  btn.classList.add('is-popping');
+}
+
 function syncTopHudButtons(): void {
+  const bgmOn = sound.isBgmEnabled();
+  const sfxOn = sound.isSfxEnabled();
   aimModeBtn.innerHTML = `${ICONS.target(13)} ${input.manualAim ? '鼠标瞄准' : '自动瞄准'}`;
-  bgmBtn.innerHTML = `${ICONS.music(13)} ${sound.isBgmEnabled() ? '音乐开' : '音乐关'}`;
-  muteBtn.innerHTML = `${sound.isSfxEnabled() ? ICONS.soundOn(13) : ICONS.soundOff(13)} ${sound.isSfxEnabled() ? '音效开' : '音效关'}`;
+  bgmBtn.innerHTML = `${bgmOn ? ICONS.music(14) : ICONS.musicOff(14)} ${bgmOn ? '音乐开' : '音乐关'}`;
+  bgmBtn.classList.toggle('is-audio-on', bgmOn);
+  bgmBtn.classList.toggle('is-audio-off', !bgmOn);
+  bgmBtn.setAttribute('aria-pressed', String(bgmOn));
+  bgmBtn.setAttribute('aria-label', bgmOn ? '背景音乐：开启（点击关闭）' : '背景音乐：已关闭（点击开启）');
+  bgmBtn.title = bgmOn ? '背景音乐已开启（点击关闭）' : '背景音乐已关闭（点击开启）';
+
+  muteBtn.innerHTML = `${sfxOn ? ICONS.soundOn(14) : ICONS.soundOff(14)} ${sfxOn ? '音效开' : '音效关'}`;
+  muteBtn.classList.toggle('is-audio-on', sfxOn);
+  muteBtn.classList.toggle('is-audio-off', !sfxOn);
+  muteBtn.setAttribute('aria-pressed', String(sfxOn));
+  muteBtn.setAttribute('aria-label', sfxOn ? '战斗音效：开启（点击关闭）' : '战斗音效：已关闭（点击开启）');
+  muteBtn.title = sfxOn ? '战斗音效已开启（点击关闭）' : '战斗音效已关闭（点击开启）';
+
   pauseBtn.innerHTML = `${ICONS.pause(12)} 暂停`;
 }
 syncTopHudButtons();
@@ -672,14 +725,32 @@ aimModeBtn.addEventListener('click', () => {
 });
 
 bgmBtn.addEventListener('click', () => {
-  sound.toggleBgm();
+  const on = sound.toggleBgm();
+  if (on) {
+    progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
+    syncMusicMode();
+  } else {
+    hideBgmTrackToast();
+  }
+  if (sound.isSfxEnabled()) sound.playUiClick();
+  triggerHaptic('light');
+  pulseHudToggleButton(bgmBtn);
   syncTopHudButtons();
+  showToast(on ? '♪ 背景音乐已开启' : '♪ 背景音乐已关闭');
 });
 
 muteBtn.addEventListener('click', () => {
-  sound.toggleSfx();
-  if (sound.isSfxEnabled()) sound.playUiClick();
+  const wasOn = sound.isSfxEnabled();
+  if (wasOn) sound.playUiClick();
+  const on = sound.toggleSfx();
+  if (on) {
+    progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
+    sound.playUiClick();
+  }
+  triggerHaptic('light');
+  pulseHudToggleButton(muteBtn);
   syncTopHudButtons();
+  showToast(on ? '🔊 战斗音效已开启' : '🔇 战斗音效已关闭');
 });
 
 pauseBtn.addEventListener('click', () => {
@@ -4329,14 +4400,18 @@ function renderLobbyOverlay(): void {
 
   document.getElementById('btn-setting-bgm')?.addEventListener('click', () => {
     sound.playUiClick();
-    sound.toggleBgm();
+    const on = sound.toggleBgm();
+    if (on) progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
     syncTopHudButtons();
     renderLobbyOverlay();
   });
 
   document.getElementById('btn-setting-sfx')?.addEventListener('click', () => {
-    sound.toggleSfx();
-    if (sound.isSfxEnabled()) sound.playUiClick();
+    const on = sound.toggleSfx();
+    if (on) {
+      progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
+      sound.playUiClick();
+    }
     syncTopHudButtons();
     renderLobbyOverlay();
   });
@@ -6159,14 +6234,21 @@ function renderPauseOverlay(): void {
 
   document.getElementById('btn-pause-bgm')?.addEventListener('click', () => {
     sound.playUiClick();
-    sound.toggleBgm();
+    const on = sound.toggleBgm();
+    if (on) {
+      progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
+      syncMusicMode();
+    }
     syncTopHudButtons();
     renderPauseOverlay();
   });
 
   document.getElementById('btn-pause-sfx')?.addEventListener('click', () => {
-    sound.toggleSfx();
-    if (sound.isSfxEnabled()) sound.playUiClick();
+    const on = sound.toggleSfx();
+    if (on) {
+      progressStore.setAudioVolumes(sound.getBgmVolume(), sound.getSfxVolume());
+      sound.playUiClick();
+    }
     syncTopHudButtons();
     renderPauseOverlay();
   });
@@ -6722,6 +6804,8 @@ let perfStepAccum = 0;
 let perfRenderAccum = 0;
 let lastTs = performance.now();
 let nextFrameAt = lastTs;
+let isDevLabActive = false;
+
 function loop(now: number): void {
   // 精准相位帧率控制器（最高 120 FPS）：支持 165Hz/240Hz 显示器平滑锁定 60/90/120 帧，避免非整除刷新率掉到半频
   const minIntervalMs = 1000 / targetFps;
@@ -6746,6 +6830,12 @@ function loop(now: number): void {
 
   if (engine.phase === 'combat' && !engine.paused) {
     pollLiveAchievements(now);
+    if (!isDevLabActive) {
+      const laserSt = engine.getActiveLaserBeamState();
+      sound.syncContinuousLaser(laserSt.active, laserSt.intensity);
+    }
+  } else if (!isDevLabActive) {
+    sound.syncContinuousLaser(false);
   }
 
   if (engine.phase !== lastPhase) {
@@ -6920,16 +7010,23 @@ if (import.meta.env.DEV) {
   void import('./dev/DevVfxLab').then(({ mountDevVfxLab }) => {
     let wasPausedBeforeLab = false;
     mountDevVfxLab({
+      sound,
       onOpen: () => {
+        isDevLabActive = true;
         if (engine.phase === 'combat') {
           wasPausedBeforeLab = engine.paused;
           engine.paused = true;
         }
+        sound.unlockAudio();
+        sound.setPausedMuffle(false);
       },
       onClose: () => {
+        isDevLabActive = false;
+        sound.syncContinuousLaser(false);
         if (engine.phase === 'combat') {
           engine.paused = wasPausedBeforeLab;
         }
+        syncMusicMode();
       },
     });
   });

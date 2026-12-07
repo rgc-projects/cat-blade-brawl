@@ -23,9 +23,17 @@ export const ICONS = {
   soundOn: (s = 14) =>
     svg(`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/>`, s),
   soundOff: (s = 14) =>
-    svg(`<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/>`, s),
+    svg(
+      `<g opacity="0.58"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 9.2a4.2 4.2 0 0 1 0 5.6"/></g><line x1="3" y1="3" x2="21" y2="21" stroke="#0b1122" stroke-width="4.4"/><line x1="3" y1="3" x2="21" y2="21" stroke="#fb7185" stroke-width="2.4"/>`,
+      s,
+    ),
   music: (s = 14) =>
     svg(`<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>`, s),
+  musicOff: (s = 14) =>
+    svg(
+      `<g opacity="0.58"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></g><line x1="3" y1="3" x2="21" y2="21" stroke="#0b1122" stroke-width="4.4"/><line x1="3" y1="3" x2="21" y2="21" stroke="#fb7185" stroke-width="2.4"/>`,
+      s,
+    ),
   target: (s = 14) =>
     svg(`<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/><line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>`, s),
   sell: (s = 12) =>

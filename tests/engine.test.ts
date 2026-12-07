@@ -4200,6 +4200,19 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       expect(sfx.getAudioDebugState().bgmGainValue).toBe(0);
       expect(sfx.getAudioDebugState().sfxGainValue).toBeGreaterThan(0.8);
 
+      // 5. 滑块拉到 0% 时图标状态同步为“关闭”，再次点击音乐/音效按钮自动恢复上次非零音量（绝不出现图标亮着却没声）
+      sfx.setBgmVolume(0, false);
+      expect(sfx.isBgmEnabled()).toBe(false);
+      expect(sfx.toggleBgm()).toBe(true);
+      expect(sfx.getBgmVolume()).toBeGreaterThan(0.2);
+      expect(sfx.getAudioDebugState().bgmGainValue).toBeGreaterThan(0.1);
+
+      sfx.setSfxVolume(0, false);
+      expect(sfx.isSfxEnabled()).toBe(false);
+      expect(sfx.toggleSfx()).toBe(true);
+      expect(sfx.getSfxVolume()).toBeGreaterThan(0.5);
+      expect(sfx.getAudioDebugState().sfxGainValue).toBeGreaterThan(0.5);
+
       // 清理实时调度定时器
       sfx.toggleMute();
     } finally {
@@ -4251,7 +4264,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     }
     expect(events).toContain('elite_kill');
 
-    // 3. 验证 Boss 阵亡发出三段式史诗音效：即时 boss_death + 4段 core burst (boss_burst) + 0.96s 超新星终爆 (boss_supernova)
+    // 3. 验证 Boss 阵亡发出三段式史诗音效（boss_death -> 4段 boss_burst -> boss_supernova）
     events.length = 0;
     eng.startNewRun('star_cat');
     eng.enemies = [];
@@ -4363,5 +4376,74 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const respec2 = store.resetAllTalents();
     expect(respec2.levelsCleared).toBe(3);
     expect(store.getSnapshot().stardust).toBe(initialDust + 150);
+  });
+
+  it('implements prioritized horde-survivor SFX hierarchy: shield_block, player_dodge, boss_telegraph & 4-boss synth voices', () => {
+    const eng = new GameEngine(() => 0.1);
+    const events: string[] = [];
+    eng.onSound = (ev) => events.push(ev);
+
+    // 1. 闪避与护盾抵挡各自触发精准微反馈（护盾不再误报商店 merge）
+    eng.startNewRun('star_cat');
+    eng.playerInvincibleTimer = 0;
+    eng.stats.dodgeChance = 0.5;
+    expect(eng.applyControlledPlayerHitForSim(20).dodged).toBe(true);
+    expect(events).toContain('player_dodge');
+
+    events.length = 0;
+    eng.playerInvincibleTimer = 0;
+    eng.playerShieldCharges = 1;
+    expect(eng.applyControlledPlayerHitForSim(20, { bypassDodge: true }).shielded).toBe(true);
+    expect(events).toContain('shield_block');
+    expect(events).not.toContain('merge');
+
+    // 2. 高威胁怪物预警（赤狼冲锋蓄力、妖术师施法）& Boss 大招触发专属事件
+    events.length = 0;
+    eng.enemies = [];
+    const wolf = eng.spawnEnemyAt('wolf', eng.playerX + 160, eng.playerY, false);
+    wolf.aiTimer = 0;
+    const mage = eng.spawnEnemyAt('mage', eng.playerX + 200, eng.playerY, false);
+    mage.aiState = 'charge';
+    mage.aiTimer = 0;
+    eng.step(1 / 60, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(events).toContain('enemy_charge');
+    expect(events).toContain('enemy_cast');
+
+    events.length = 0;
+    const boss = eng.spawnEnemyAt('boss_catgod', eng.playerX + 180, eng.playerY, false);
+    eng.triggerBossUltimate(boss);
+    expect(events).toContain('boss_telegraph');
+
+    // 3. 四大首领、六大英雄大招与全量事件在 headless SoundEngine 中播放零异常
+    const sfx = new SoundEngine();
+    for (const bk of ['boss_samurai', 'boss_fox', 'boss_catgod', 'boss'] as const) {
+      sfx.setActiveBossKind(bk);
+      expect(sfx.getActiveBossKind()).toBe(bk);
+      expect(() => sfx.playBossWarning(bk)).not.toThrow();
+      for (const bev of ['boss_atk', 'boss_telegraph', 'boss_phase', 'boss_death', 'boss_burst', 'boss_supernova'] as const) {
+        expect(() => sfx.play(bev)).not.toThrow();
+      }
+    }
+    for (const hid of ['star_cat', 'flame_fox', 'mecha_cat', 'frost_blade', 'cyber_rabbit', 'shadow_king'] as const) {
+      sfx.setActiveHeroId(hid);
+      expect(sfx.getActiveHeroId()).toBe(hid);
+      expect(() => sfx.play('ult')).not.toThrow();
+    }
+    for (const ev of [
+      'res_plasma',
+      'res_shatter',
+      'res_maglock',
+      'enemy_charge',
+      'enemy_cast',
+      'enemy_explode',
+      'shield_block',
+      'player_dodge',
+      'low_hp',
+      'heal',
+      'crate_break',
+      'altar_pact',
+    ] as const) {
+      expect(() => sfx.play(ev)).not.toThrow();
+    }
   });
 });
