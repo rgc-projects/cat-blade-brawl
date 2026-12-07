@@ -167,9 +167,32 @@ if (import.meta.env.DEV) {
   devWin.__playTestSfx = (ev) => sound.play(ev);
 }
 engine.onDiscover = (kind, id) => progressStore.recordDiscovery(kind, id);
+const adLoadingMaskEl = document.getElementById('ad-loading-mask');
+function setAdLoadingMaskVisible(visible: boolean): void {
+  adLoadingMaskEl?.classList.toggle('hidden', !visible);
+}
+function showAdFailureToast(): void {
+  const reason = adManager.getLastFailureReason();
+  if (reason === 'busy' || reason === 'cooldown') return;
+  if (reason === 'incomplete') {
+    showToast('完整观看激励视频才能领取奖励哦', true);
+  } else if (reason === 'timeout') {
+    showToast('激励视频加载超时，请稍后再试', true);
+  } else {
+    showToast('激励视频暂未就绪，请稍后再试', true);
+  }
+}
 adManager.setHooks({
-  onBeforeShow: () => sound.setAdMuted(true),
-  onAfterClose: () => sound.setAdMuted(false),
+  onLoadingChange: (loading) => setAdLoadingMaskVisible(loading),
+  onBeforeShow: () => {
+    keys.clear();
+    joystick.reset();
+    sound.setAdMuted(true);
+  },
+  onAfterClose: () => {
+    sound.setAdMuted(false);
+    syncMusicMode();
+  },
 });
 
 const isTouchMode = tapPlatform.isTouchDevice();
@@ -292,6 +315,11 @@ function handleAppBackground(hidden: boolean): void {
       engine.togglePause(true);
       syncMusicMode();
       renderOverlay();
+    }
+  } else {
+    adManager.handleAppResume();
+    if (!adManager.isBusy()) {
+      syncMusicMode();
     }
   }
 }
@@ -643,10 +671,12 @@ function syncMusicMode(): void {
   }
 }
 
-// 微信/iOS/Android WebView 音频自动唤醒：任意手势或 WeixinJSBridgeReady 均可在被系统挂起时瞬间恢复 BGM 与音效
+// 微信/iOS/Android WebView 音频自动唤醒：任意手势或 WeixinJSBridgeReady 均可在被系统挂起/中断后瞬间恢复 BGM 与音效
 const ensureAudioAwake = (): void => {
-  if (!sound.isRunning()) {
-    sound.unlockAudio();
+  if (adManager.isBusy()) return;
+  const wasRunning = sound.isRunning();
+  sound.recoverAudioOnGesture();
+  if (!wasRunning) {
     syncMusicMode();
   }
 };
@@ -818,7 +848,7 @@ function getPendingAbandonSettlementPreview(): {
 
 /** 暂存当前对局进度并返回大厅（防 SL：战斗中途绝不用波内击杀/金币覆盖开战前断点） */
 function suspendCurrentRunToLobby(): void {
-  if (!canSuspendCurrentRun()) return;
+  if (adManager.isBusy() || !canSuspendCurrentRun()) return;
   const waveNum = engine.waveIndex + 1;
   const modeLabel = engine.endlessMode ? `∞ 无尽第 ${waveNum} 层` : `${CHAPTERS[engine.chapterId].name} · 第 ${waveNum} 波`;
   const phaseKind = engine.phase;
@@ -5024,25 +5054,36 @@ function renderLobbyOverlay(): void {
   });
 
   document.getElementById('btn-cta-ad-hero')?.addEventListener('click', async () => {
+    if (adManager.isBusy()) return;
+    const targetHeroId = inspectedHeroId;
     const ok = await adManager.showRewardedVideo('unlock_hero');
-    if (ok) {
-      progressStore.recordHeroAdWatch(inspectedHeroId);
-      inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
-      sound.play('merge');
-      renderLobbyOverlay();
+    if (!ok) {
+      showAdFailureToast();
+      return;
     }
+    progressStore.recordHeroAdWatch(targetHeroId);
+    if (inspectedHeroId === targetHeroId) {
+      inspectedSkinId = progressStore.getSelectedSkinId(targetHeroId);
+    }
+    sound.play('merge');
+    if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
   document.getElementById('btn-cta-ad-skin')?.addEventListener('click', async () => {
+    if (adManager.isBusy()) return;
+    const targetSkinId = inspectedSkinId;
     const ok = await adManager.showRewardedVideo('unlock_skin');
-    if (ok) {
-      progressStore.recordSkinAdWatch(inspectedSkinId);
-      sound.play('merge');
-      renderLobbyOverlay();
+    if (!ok) {
+      showAdFailureToast();
+      return;
     }
+    progressStore.recordSkinAdWatch(targetSkinId);
+    sound.play('merge');
+    if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
   document.getElementById('btn-start-fallback')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
     sound.playUiClick();
     const readyHero = progressStore.isHeroUnlocked(inspectedHeroId)
       ? inspectedHeroId
@@ -5647,6 +5688,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-buy]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (adManager.isBusy()) return;
       const offerId = Number(btn.dataset.buy);
       const offer = engine.shopOffers.find((o) => o.offerId === offerId);
       const res = engine.buyShopOffer(offerId);
@@ -5661,6 +5703,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-lock]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (adManager.isBusy()) return;
       sound.playUiClick();
       engine.toggleLockOffer(Number(btn.dataset.lock));
       persistCurrentRunCheckpoint();
@@ -5671,6 +5714,7 @@ function renderShopOverlay(): void {
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-sell]').forEach((btn) => {
     btn.addEventListener('click', (ev) => {
       ev.stopPropagation();
+      if (adManager.isBusy()) return;
       const uid = Number(btn.dataset.sell);
       const targetW = engine.weapons.find((w) => w.uid === uid);
       const refund = engine.sellWeapon(uid);
@@ -5685,6 +5729,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-reroll-gold]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (adManager.isBusy()) return;
       if (engine.rerollShop(false)) {
         sound.playUiClick();
         persistCurrentRunCheckpoint();
@@ -5695,12 +5740,14 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-reroll-ad]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      if (!engine.canAdRerollShop()) return;
+      if (adManager.isBusy() || !engine.canAdRerollShop()) return;
+      const expectedWave = engine.waveIndex;
       const ok = await adManager.showRewardedVideo('shop_refresh');
       if (!ok) {
-        showToast('激励视频暂未就绪，请稍后再试', true);
+        showAdFailureToast();
         return;
       }
+      if (engine.phase !== 'shop' || engine.waveIndex !== expectedWave) return;
       if (engine.rerollShop(true)) {
         sound.playUiClick();
         persistCurrentRunCheckpoint();
@@ -5711,6 +5758,7 @@ function renderShopOverlay(): void {
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-next-wave]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (adManager.isBusy() || engine.phase !== 'shop') return;
       sound.playUiClick();
       shopStatsOpen = false;
       selectedSellUid = null;
@@ -5830,12 +5878,14 @@ function renderBlessingOverlay(): void {
   restoreScroll();
 
   document.getElementById('btn-blessing-suspend')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
     sound.playUiClick();
     suspendCurrentRunToLobby();
   });
 
   overlayRoot.querySelectorAll<HTMLButtonElement>('[data-pick-blessing]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (adManager.isBusy() || engine.phase !== 'blessing') return;
       if (engine.chooseBlessing(btn.dataset.pickBlessing!)) {
         triggerHaptic('medium');
         persistCurrentRunCheckpoint();
@@ -5848,8 +5898,15 @@ function renderBlessingOverlay(): void {
   });
 
   document.getElementById('btn-blessing-ad')?.addEventListener('click', async () => {
+    if (adManager.isBusy() || engine.phase !== 'blessing') return;
+    const expectedWave = engine.waveIndex;
     const ok = await adManager.showRewardedVideo('blessing_extra');
-    if (ok && engine.grantExtraBlessingPickWithAd()) {
+    if (!ok) {
+      showAdFailureToast();
+      return;
+    }
+    if (engine.phase !== 'blessing' || engine.waveIndex !== expectedWave) return;
+    if (engine.grantExtraBlessingPickWithAd()) {
       persistCurrentRunCheckpoint();
       renderBlessingOverlay();
     }
@@ -6871,6 +6928,7 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-continue-endless')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
     sound.play('merge');
     resultDetailsOpen = false;
     selectedEndless = true;
@@ -6887,8 +6945,13 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-double-stardust')?.addEventListener('click', async () => {
+    if (adManager.isBusy() || doubledStardustThisRun) return;
     const ok = await adManager.showRewardedVideo('double_stardust');
-    if (ok && !doubledStardustThisRun) {
+    if (!ok) {
+      showAdFailureToast();
+      return;
+    }
+    if ((engine.phase === 'defeat' || engine.phase === 'victory') && !doubledStardustThisRun) {
       doubledStardustThisRun = true;
       progressStore.grantBonusStardust(earnedDust);
       sound.play('merge');
@@ -6897,8 +6960,13 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-revive-ad')?.addEventListener('click', async () => {
+    if (adManager.isBusy() || engine.phase !== 'defeat') return;
     const ok = await adManager.showRewardedVideo('revive');
-    if (ok && engine.reviveWithAd()) {
+    if (!ok) {
+      showAdFailureToast();
+      return;
+    }
+    if (engine.phase === 'defeat' && engine.reviveWithAd()) {
       resultDetailsOpen = false;
       runRecorded = false;
       doubledStardustThisRun = false;
@@ -6911,6 +6979,7 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-back-lobby')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
     resultDetailsOpen = false;
     engine.phase = 'menu';
     lastPhase = 'menu';
@@ -6923,6 +6992,7 @@ function renderOverlay(): void {
   });
 
   document.getElementById('btn-restart')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
     resultDetailsOpen = false;
     if (engine.dailyChallenge) {
       launchDailyChallengeRun();
@@ -7058,6 +7128,8 @@ requestAnimationFrame(loop);
     sound.playUiClick();
     triggerHaptic('light');
     syncMusicMode();
+    // 静默预加载激励视频素材，显著降低玩家首次点击广告时的等待空窗
+    adManager.preload('shop_refresh');
     splashEl.classList.add('leaving');
     window.setTimeout(() => {
       splashEl.remove();

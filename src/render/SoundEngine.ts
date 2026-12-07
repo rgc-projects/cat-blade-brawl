@@ -931,6 +931,8 @@ export interface AudioDebugState {
   ctxState: string;
   unlocked: boolean;
   muted: boolean;
+  adMuted: boolean;
+  bgMuted: boolean;
   bgmEnabled: boolean;
   sfxEnabled: boolean;
   bgmVolume: number;
@@ -1032,6 +1034,7 @@ export class SoundEngine {
   private sfxEnabled = true;
   private adMuted = false;
   private bgMuted = false;
+  private adResumeCheckTimer: ReturnType<typeof setTimeout> | null = null;
   private pausedMuffle = false;
   private sfxVolume = 0.85;
   private bgmVolume = 0.75;
@@ -1143,6 +1146,8 @@ export class SoundEngine {
       ctxState: this.ctx?.state ?? 'uninitialized',
       unlocked: this.unlocked,
       muted: this.muted,
+      adMuted: this.adMuted,
+      bgMuted: this.bgMuted,
       bgmEnabled: this.bgmEnabled,
       sfxEnabled: this.sfxEnabled,
       bgmVolume: this.bgmVolume,
@@ -1239,8 +1244,8 @@ export class SoundEngine {
       this.sfxVolume = Math.max(0, Math.min(1, sfxVol));
       if (this.sfxVolume > 0.005) this.lastNonZeroSfxVolume = this.sfxVolume;
     }
-    if (this.ctx && !this.bgMuted && !this.adMuted && !this.muted && this.ctx.state === 'suspended') {
-      void this.ctx.resume();
+    if (this.ctx && !this.bgMuted && !this.adMuted && !this.muted && this.isContextPaused(this.ctx)) {
+      this.tryResumeContext(true);
     }
     this.applyBusGains();
     this.syncBgmLoop();
@@ -1321,11 +1326,46 @@ export class SoundEngine {
     return this.isSfxEnabled();
   }
 
+  private isContextPaused(ctx: AudioContext | null): boolean {
+    if (!ctx) return false;
+    const st = ctx.state as string;
+    return st === 'suspended' || st === 'interrupted';
+  }
+
+  private tryResumeContext(syncAfter = true): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.isContextPaused(ctx)) return;
+    void Promise.resolve(ctx.resume())
+      .then(() => {
+        if (syncAfter) {
+          this.applyBusGains();
+          this.syncBgmLoop();
+        }
+      })
+      .catch(() => {});
+  }
+
   public setAdMuted(flag: boolean): void {
     this.adMuted = flag;
+    if (this.adResumeCheckTimer !== null) {
+      clearTimeout(this.adResumeCheckTimer);
+      this.adResumeCheckTimer = null;
+    }
     if (flag) {
       this.syncContinuousLaser(false);
       this.stopLaserPreview();
+    } else if (!this.muted && !this.bgMuted) {
+      this.tryResumeContext(true);
+      // 部分安卓/iOS 小游戏内核在原生激励视频关闭后延迟 100~250ms 才归还 AudioFocus，做一次轻量补检自愈
+      this.adResumeCheckTimer = setTimeout(() => {
+        this.adResumeCheckTimer = null;
+        if (this.adMuted || this.bgMuted || this.muted) return;
+        this.tryResumeContext(true);
+        this.applyBusGains();
+        if (this.isBgmAudible() && !this.activeBgmSource && this.bgmTimer === null) {
+          this.syncBgmLoop(false);
+        }
+      }, 260);
     }
     this.applyBusGains();
     this.syncBgmLoop();
@@ -1338,21 +1378,38 @@ export class SoundEngine {
       this.stopLaserPreview();
     }
     if (this.ctx) {
-      if (flag && this.ctx.state === 'running') void this.ctx.suspend();
-      else if (!flag && !this.muted && !this.adMuted && this.ctx.state === 'suspended') void this.ctx.resume();
+      if (flag && this.ctx.state === 'running') {
+        void Promise.resolve(this.ctx.suspend()).catch(() => {});
+      } else if (!flag && !this.muted && !this.adMuted && this.isContextPaused(this.ctx)) {
+        this.tryResumeContext(true);
+      }
     }
     this.applyBusGains();
     this.syncBgmLoop();
   }
 
+  /** 用户前台触摸/点击时的音频自愈入口：修复原生广告或系统中断漏发回调导致的 bgMuted/interrupted 卡死 */
+  public recoverAudioOnGesture(): void {
+    if (this.adMuted) return;
+    const isVisible = typeof document === 'undefined' || !document.hidden;
+    if (this.bgMuted && isVisible) {
+      this.bgMuted = false;
+    }
+    if (!this.isRunning()) {
+      this.unlockAudio();
+      return;
+    }
+    this.applyBusGains();
+    if (this.isBgmAudible() && !this.activeBgmSource && this.bgmTimer === null) {
+      this.syncBgmLoop(false);
+    }
+  }
+
   public unlockAudio(): void {
     this.unlocked = true;
     const ctx = this.ensureCtx();
-    if (ctx && ctx.state === 'suspended') {
-      void ctx.resume().then(() => {
-        this.applyBusGains();
-        this.syncBgmLoop();
-      });
+    if (ctx && this.isContextPaused(ctx)) {
+      this.tryResumeContext(true);
     }
     this.warmUpProdSfx();
     this.applyBusGains();
@@ -3743,7 +3800,7 @@ export class SoundEngine {
       }
       this.initAudioGraph(this.ctx);
     }
-    if (this.ctx.state === 'suspended') void this.ctx.resume();
+    if (this.isContextPaused(this.ctx)) void Promise.resolve(this.ctx.resume()).catch(() => {});
     return this.ctx;
   }
 

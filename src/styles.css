@@ -3730,9 +3730,15 @@ body {
     min-height: 0;
     overflow-y: auto;
     overflow-x: hidden;
-    padding: 10px 12px;
-    gap: 6px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    padding: 8px 10px;
+    gap: 5px;
     justify-content: space-between;
+  }
+
+  .hero-showcase::-webkit-scrollbar {
+    display: none;
   }
 
   .showcase-name {
@@ -5834,7 +5840,7 @@ html.is-portrait.skill-left .hud-synergies {
   .lobby-stage {
     display: flex !important;
     flex-direction: column !important;
-    gap: 10px !important;
+    gap: 6px !important;
     flex: 1 1 auto !important;
     min-height: 0 !important;
   }
@@ -5852,7 +5858,7 @@ html.is-portrait.skill-left .hud-synergies {
     align-items: center;
     justify-content: center;
     gap: 3px;
-    height: 27px;
+    height: 26px;
     padding: 0 6px;
     border-radius: 8px;
     border: 1px solid rgba(148, 163, 184, 0.28);
@@ -5897,9 +5903,9 @@ html.is-portrait.skill-left .hud-synergies {
   .mob-chapter-banner {
     display: flex;
     align-items: center;
-    gap: 6px;
-    padding: 6px;
-    border-radius: 11px;
+    gap: 5px;
+    padding: 4px 5px;
+    border-radius: 10px;
     background:
       linear-gradient(125deg, color-mix(in srgb, var(--ch-color, #38bdf8) 20%, rgba(15, 23, 46, 0.96)) 0%, rgba(9, 14, 28, 0.98) 68%);
     border: 1.4px solid color-mix(in srgb, var(--ch-color, #38bdf8) 62%, transparent);
@@ -5912,8 +5918,8 @@ html.is-portrait.skill-left .hud-synergies {
     min-width: 0;
     display: flex;
     align-items: center;
-    gap: 8px;
-    padding: 2px 4px;
+    gap: 7px;
+    padding: 1px 3px;
     border: none;
     background: transparent;
     color: #f8fafc;
@@ -5927,9 +5933,9 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .mob-ch-emblem {
-    flex: 0 0 38px;
-    width: 38px;
-    height: 38px;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -5949,8 +5955,8 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .mob-ch-arrow {
-    flex: 0 0 30px;
-    height: 38px;
+    flex: 0 0 28px;
+    height: 34px;
     border-radius: 8px;
     border: 1px solid rgba(148, 163, 184, 0.28);
     background: rgba(12, 18, 36, 0.85);
@@ -6018,15 +6024,17 @@ html.is-portrait.skill-left .hud-synergies {
     max-width: 100%;
   }
 
-  /* 4. 开放式无边框 C 位英雄全息舞台（告别“框套框”与上下大黑洞！） */
+  /* 4. 开放式无边框 C 位英雄全息舞台（告别“框套框”与截断，小游戏胶囊 + 断点续战下也能一屏全显） */
   .hero-showcase {
     flex: 1 1 auto !important;
     min-height: 0 !important;
     display: flex !important;
     flex-direction: column !important;
-    justify-content: flex-start !important;
-    padding: 6px 4px 2px !important;
-    gap: 10px !important;
+    justify-content: space-between !important;
+    padding: 3px 2px 2px !important;
+    gap: 5px !important;
+    scrollbar-width: none !important;
+    -ms-overflow-style: none !important;
     background:
       radial-gradient(ellipse 85% 50% at 50% 42%, rgba(56, 189, 248, 0.16) 0%, rgba(99, 102, 241, 0.06) 46%, transparent 78%) !important;
     border: none !important;
@@ -6037,7 +6045,7 @@ html.is-portrait.skill-left .hud-synergies {
     flex-direction: column !important;
     align-items: center !important;
     text-align: center !important;
-    gap: 6px !important;
+    gap: 4px !important;
     flex-shrink: 0;
   }
 
@@ -6046,8 +6054,8 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .showcase-name {
-    font-size: 26px !important;
-    letter-spacing: 1.5px !important;
+    font-size: 22px !important;
+    letter-spacing: 1.2px !important;
     text-shadow: 0 2px 14px rgba(56, 189, 248, 0.35);
   }
 
@@ -6057,16 +6065,16 @@ html.is-portrait.skill-left .hud-synergies {
 
   .showcase-top .rarity-badge {
     position: absolute;
-    top: 6px;
-    right: 6px;
+    top: 3px;
+    right: 4px;
   }
 
   .showcase-pedestal {
     flex: 1 1 auto !important;
     height: auto !important;
-    min-height: 180px !important;
-    max-height: none !important;
-    padding: 8px 4px !important;
+    min-height: 112px !important;
+    max-height: 168px !important;
+    padding: 2px 4px !important;
     background:
       radial-gradient(ellipse 76% 48% at 50% 56%, rgba(56, 189, 248, 0.22) 0%, rgba(99, 102, 241, 0.08) 54%, transparent 100%) !important;
     border: none !important;
@@ -6074,22 +6082,23 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .showcase-canvas {
-    width: 100% !important;
-    max-width: 210px !important;
-    max-height: 240px !important;
+    width: auto !important;
+    height: 100% !important;
+    max-width: 190px !important;
+    max-height: 158px !important;
   }
 
   .flank-weapon-slot {
-    flex: 0 0 88px !important;
-    padding: 9px 5px 7px !important;
-    gap: 4px !important;
+    flex: 0 0 82px !important;
+    padding: 6px 4px 5px !important;
+    gap: 2px !important;
     background: linear-gradient(175deg, rgba(16, 26, 54, 0.9), rgba(8, 12, 26, 0.95)) !important;
     backdrop-filter: blur(4px);
   }
 
   .flank-slot-canvas {
-    width: 60px !important;
-    height: 42px !important;
+    width: 52px !important;
+    height: 34px !important;
   }
 
   .flank-slot-swap {
@@ -6103,7 +6112,7 @@ html.is-portrait.skill-left .hud-synergies {
     border: 1px solid rgba(251, 191, 36, 0.24) !important;
     border-left: 3px solid var(--gold) !important;
     border-radius: 8px !important;
-    padding: 8px 11px !important;
+    padding: 5px 9px !important;
   }
 
   /* 5. 双快捷抽屉按钮：换英雄 / 换涂装（紧密贴合底部操作热区） */
@@ -6155,7 +6164,7 @@ html.is-portrait.skill-left .hud-synergies {
   /* 6. 黄金拇指区大按钮（章节横幅紧贴「立即出战」上方，一眼确认地图后直开） */
   .lobby-right {
     flex: 0 0 auto !important;
-    gap: 8px !important;
+    gap: 5px !important;
   }
 
   .lobby-right .launch-dock {
@@ -6171,9 +6180,9 @@ html.is-portrait.skill-left .hud-synergies {
 
   .lobby-right .launch-dock .btn-row .btn {
     flex: 1;
-    padding: 14px 16px !important;
-    font-size: 17px !important;
-    letter-spacing: 1.5px;
+    padding: 11px 16px !important;
+    font-size: 16px !important;
+    letter-spacing: 1.4px;
     border-radius: 10px !important;
     box-shadow: 0 6px 22px rgba(244, 63, 94, 0.42) !important;
   }
@@ -6404,7 +6413,7 @@ html.is-portrait.skill-left .hud-synergies {
     display: flex;
     align-items: center;
     gap: 4px;
-    padding: 4px 6px;
+    padding: 3px 5px;
     border-radius: 999px;
     background: rgba(14, 22, 44, 0.88);
     border: 1.2px solid rgba(148, 163, 184, 0.28);
@@ -6431,8 +6440,8 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .mob-mini-skin-ico {
-    width: 32px;
-    height: 28px;
+    width: 28px;
+    height: 24px;
     flex-shrink: 0;
     display: block;
   }
@@ -6445,7 +6454,7 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .mob-mini-skin-name {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 800;
     color: #f8fafc;
     line-height: 1.15;
@@ -6467,9 +6476,9 @@ html.is-portrait.skill-left .hud-synergies {
   .mob-hero-pool-box {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     flex-shrink: 0;
-    padding: 8px 9px;
+    padding: 5px 7px;
     border-radius: 10px;
     background: linear-gradient(170deg, rgba(14, 22, 44, 0.9), rgba(8, 12, 26, 0.95));
     border: 1px solid rgba(56, 189, 248, 0.26);
@@ -6484,17 +6493,17 @@ html.is-portrait.skill-left .hud-synergies {
   .mob-hero-pool-title {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    font-size: 14.5px;
+    gap: 5px;
+    font-size: 13px;
     font-weight: 900;
-    letter-spacing: 0.8px;
+    letter-spacing: 0.6px;
     color: #ffffff;
   }
 
   .mob-hero-pool-title::before {
     content: '';
-    width: 4px;
-    height: 14px;
+    width: 3.5px;
+    height: 12px;
     border-radius: 2px;
     background: var(--cyan);
     box-shadow: 0 0 8px var(--cyan);
@@ -6505,9 +6514,9 @@ html.is-portrait.skill-left .hud-synergies {
     background: rgba(56, 189, 248, 0.14);
     color: #7dd3fc;
     font-family: inherit;
-    font-size: 11px;
+    font-size: 10.5px;
     font-weight: 800;
-    padding: 3px 9px;
+    padding: 2px 8px;
     border-radius: 999px;
     cursor: pointer;
   }
@@ -6515,7 +6524,7 @@ html.is-portrait.skill-left .hud-synergies {
   .mob-hero-pool-row {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 6px;
+    gap: 5px;
   }
 
   .mob-hero-tile {
@@ -6524,15 +6533,15 @@ html.is-portrait.skill-left .hud-synergies {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    padding: 6px 4px;
+    gap: 1px;
+    padding: 4px 3px;
     border-radius: 8px;
     background: rgba(16, 25, 48, 0.92);
     border: 1.4px solid rgba(148, 163, 184, 0.26);
     cursor: pointer;
     font-family: inherit;
     color: #f8fafc;
-    min-height: 66px;
+    min-height: 54px;
     transition: border-color 0.14s ease, transform 0.1s ease;
   }
 
@@ -6551,13 +6560,13 @@ html.is-portrait.skill-left .hud-synergies {
   }
 
   .mob-hero-tile-ico {
-    width: 44px;
-    height: 40px;
+    width: 36px;
+    height: 32px;
     display: block;
   }
 
   .mob-hero-tile-name {
-    font-size: 10.5px;
+    font-size: 10px;
     font-weight: 800;
     color: #f1f5f9;
     white-space: nowrap;
@@ -6574,19 +6583,20 @@ html.is-portrait.skill-left .hud-synergies {
 
   .mob-expand-plus {
     font-family: var(--font-mono);
-    font-size: 18px;
+    font-size: 16px;
     font-weight: 900;
     color: #fde047;
-    line-height: 1.1;
+    line-height: 1.05;
   }
 
   .showcase-pedestal {
-    min-height: 150px !important;
+    min-height: 108px !important;
+    max-height: 164px !important;
   }
 
   .showcase-canvas {
-    max-width: 184px !important;
-    max-height: 204px !important;
+    max-width: 176px !important;
+    max-height: 154px !important;
   }
 }
 
@@ -7717,8 +7727,18 @@ html.has-capsule .result-card-compact {
 
 @media (max-width: 720px), (orientation: portrait) {
   .resume-run-banner {
-    padding: 6px 9px;
-    gap: 6px;
+    padding: 4px 8px;
+    gap: 5px;
+  }
+
+  .resume-run-meta {
+    gap: 1px;
+  }
+
+  .resume-run-actions .btn {
+    padding: 5px 9px !important;
+    font-size: 11.5px !important;
+    min-height: 30px !important;
   }
 
   .resume-run-info {
@@ -9571,11 +9591,11 @@ html.has-capsule .result-card-compact {
     align-items: stretch;
     justify-content: center;
     flex-wrap: nowrap;
-    gap: 4px;
-    height: 54px;
-    min-height: 54px;
-    max-height: 54px;
-    padding: 5px 9px;
+    gap: 3px;
+    height: 46px;
+    min-height: 46px;
+    max-height: 46px;
+    padding: 4px 8px;
     box-sizing: border-box;
     overflow: hidden;
   }
@@ -10365,5 +10385,68 @@ html.has-capsule .result-card-compact {
 @media (orientation: portrait), (max-width: 560px) {
   .build-weapons-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ===== 激励视频加载期全局输入拦截遮罩（防止快点切波/重入与静音死锁） ===== */
+.ad-loading-mask {
+  position: absolute;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(6, 10, 22, 0.74);
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ad-loading-mask.hidden {
+  display: none;
+}
+
+.ad-loading-card {
+  min-width: 210px;
+  max-width: 280px;
+  padding: 18px 22px;
+  border-radius: 12px;
+  background: rgba(12, 18, 36, 0.96);
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.ad-loading-spinner {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 3px solid rgba(56, 189, 248, 0.22);
+  border-top-color: #38bdf8;
+  animation: ad-loading-spin 0.8s linear infinite;
+}
+
+.ad-loading-title {
+  font-size: 14px;
+  font-weight: 800;
+  color: #f8fafc;
+  letter-spacing: 0.4px;
+}
+
+.ad-loading-sub {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+@keyframes ad-loading-spin {
+  to {
+    transform: rotate(360deg);
   }
 }
