@@ -5027,4 +5027,37 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(t3Sell).toBeLessThan(t3Buy * 0.5);
     expect(t4Oc9Sell - t4Oc8Sell).toBeLessThan(oc9Buy * 0.5);
   });
+
+  it('prevents burn DoT from healing Mid-Bosses (like boss_astrolabe) back to 35% HP in phase 2', () => {
+    const eng = new GameEngine(() => 0.1);
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: false });
+    eng.startWave(7); // CH.03 W8 中段首领：浑天星仪
+    const midBoss = eng.getActiveBoss();
+    expect(midBoss).toBeTruthy();
+    expect(midBoss!.kind).toBe('boss_astrolabe');
+    expect(midBoss!.isMidBoss).toBe(true);
+
+    // 进入 P2 并将血量降至 20%（远低于 35% 门槛）且挂上高额灼烧，验证灼烧只会正常扣血直至击杀，绝不回弹到 35%
+    midBoss!.bossPhase = 2;
+    midBoss!.bossIntroTimer = 0;
+    const startHp = Math.floor(midBoss!.maxHp * 0.2);
+    midBoss!.hp = startHp;
+    midBoss!.burnTimer = 4.0;
+    midBoss!.burnDps = Math.ceil(startHp * 0.8);
+    midBoss!.burnTickAccum = 0.49;
+
+    // 远离武器射程，纯验证灼烧 DoT 扣血
+    eng.playerX = midBoss!.x + 650;
+    eng.playerY = midBoss!.y;
+    eng.step(0.02, idle);
+    expect(midBoss!.hp).toBeLessThan(startHp); // 绝不能被回血拉回 35%!
+
+    // 继续步进 3 秒，灼烧能正常将中段首领烧死到 <= 0
+    for (let i = 0; i < 60; i++) {
+      if (eng.phase !== 'combat') break;
+      eng.step(0.05, idle);
+    }
+    expect(midBoss!.hp).toBeLessThanOrEqual(0);
+  });
 });

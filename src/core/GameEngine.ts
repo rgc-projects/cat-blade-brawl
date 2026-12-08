@@ -6590,13 +6590,13 @@ export class GameEngine {
           if (e.isBoss) {
             if (e.bossPhase === 1) {
               const gate2 = Math.floor(e.maxHp * 0.7);
-              if (nextHp < gate2) {
+              if (e.hp > gate2 && nextHp < gate2) {
                 nextHp = gate2;
                 tickDmg = Math.max(0, e.hp - nextHp);
               }
-            } else if (e.bossPhase === 2) {
+            } else if (e.bossPhase === 2 && !e.isMidBoss) {
               const gate3 = Math.floor(e.maxHp * 0.35);
-              if (nextHp < gate3) {
+              if (e.hp > gate3 && nextHp < gate3) {
                 nextHp = gate3;
                 tickDmg = Math.max(0, e.hp - nextHp);
               }
@@ -10431,13 +10431,13 @@ export class GameEngine {
     if (enemy.isBoss) {
       if (enemy.bossPhase === 1) {
         const gate2 = Math.floor(enemy.maxHp * 0.7);
-        if (nextHp < gate2) {
+        if (enemy.hp > gate2 && nextHp < gate2) {
           nextHp = gate2;
           finalDamage = Math.max(0, enemy.hp - nextHp);
         }
       } else if (enemy.bossPhase === 2 && !enemy.isMidBoss) {
         const gate3 = Math.floor(enemy.maxHp * 0.35);
-        if (nextHp < gate3) {
+        if (enemy.hp > gate3 && nextHp < gate3) {
           nextHp = gate3;
           finalDamage = Math.max(0, enemy.hp - nextHp);
         }
