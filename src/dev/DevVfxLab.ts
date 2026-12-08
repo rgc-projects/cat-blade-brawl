@@ -1688,6 +1688,9 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         <button class="dev-lab-btn" id="dev-lab-ab-flip" title="在两个对照版本间一键盲听切换（快捷键 X）">⇄ A/B</button>
         <button class="dev-lab-btn active" id="dev-lab-bgm-toggle" title="开关实验室配乐（关闭可纯听战斗 SFX）">♪ 配乐</button>
         <span style="width:1px;height:15px;background:rgba(148,163,184,0.22);margin:0 1px;"></span>
+        <button class="dev-lab-btn" id="dev-lab-rec-btn" title="纯画布 60fps + 游戏原声直录（无调试界面/无边框，导 WebM）">🎥 录画布</button>
+        <button class="dev-lab-btn accent" id="dev-lab-promo-btn" title="自动编排录制 24 秒三段式高燃实机视频（夜竹割草 → 神殿双王 → 虚空星仪大招）">🎬 24s实机片</button>
+        <span style="width:1px;height:15px;background:rgba(148,163,184,0.22);margin:0 1px;"></span>
         <button class="dev-lab-btn danger" id="dev-lab-close">✕ 退出 (ESC)</button>
       </div>
     </div>
@@ -5298,28 +5301,33 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
         state.autoUltTimer = 2.6;
       }
     }
+    const moveInp = promoState.active ? stepPromoDirector(dt) : getMoveInput();
     const t0 = performance.now();
-    labEngine.step(dt, getMoveInput());
+    labEngine.step(dt, moveInp);
     const t1 = performance.now();
     labRenderer.render(labEngine, dt);
     const t2 = performance.now();
-    countsEl.textContent = `敌 ${labEngine.enemies.length} · 弹 ${labEngine.projectiles.length} · 粒 ${labEngine.particles.length} · 电弧/刀光 ${labEngine.lightningBolts.length + labEngine.slashBursts.length + labEngine.shockwaves.length}`;
+    if (!promoState.active) {
+      countsEl.textContent = `敌 ${labEngine.enemies.length} · 弹 ${labEngine.projectiles.length} · 粒 ${labEngine.particles.length} · 电弧/刀光 ${labEngine.lightningBolts.length + labEngine.slashBursts.length + labEngine.shockwaves.length}`;
+    }
     const laserSt = labEngine.getActiveLaserBeamState();
     const canLaserSound =
       state.audioSfxEnabled &&
       !state.audioSoloSilenceCombat &&
       performance.now() >= state.audioMomentaryMuteUntil;
     audioComparator?.syncContinuousLaser(canLaserSound && laserSt.active, laserSt.intensity);
-    syncSkillHud();
-    syncLabMusic();
-    updateAudioBusTelemetry();
+    if (!promoState.active) {
+      syncSkillHud();
+      syncLabMusic();
+      updateAudioBusTelemetry();
+    }
     return { stepMs: t1 - t0, renderMs: t2 - t1 };
   }
 
   function loop(now: number): void {
     if (!isOpen) return;
 
-    if (state.targetFps > 0) {
+    if (state.targetFps > 0 && !promoState.active) {
       const minIntervalMs = 1000 / state.targetFps;
       if (now < nextFrameAt - 1.4) {
         rafId = requestAnimationFrame(loop);
@@ -5344,19 +5352,25 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       const t0 = performance.now();
       labRenderer.render(labEngine, 0);
       perfRenderMs += performance.now() - t0;
-      syncSkillHud();
-      updateAudioBusTelemetry();
+      if (!promoState.active) {
+        syncSkillHud();
+        updateAudioBusTelemetry();
+      }
     }
-    updateAudioVuMeter();
+    if (!promoState.active) {
+      updateAudioVuMeter();
+    }
 
     perfFrames += 1;
     const elapsed = now - perfLastFlush;
     if (elapsed >= 300) {
-      const fps = Math.round((perfFrames * 1000) / Math.max(1, elapsed));
-      const avgStep = (perfStepMs / perfFrames).toFixed(1);
-      const avgRender = (perfRenderMs / perfFrames).toFixed(1);
-      const capTag = state.targetFps === 0 ? '不限' : `${state.targetFps}限`;
-      fpsEl.textContent = `${fps} FPS (${capTag}) · 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms · ${canvas.width}×${canvas.height}`;
+      if (!promoState.active) {
+        const fps = Math.round((perfFrames * 1000) / Math.max(1, elapsed));
+        const avgStep = (perfStepMs / perfFrames).toFixed(1);
+        const avgRender = (perfRenderMs / perfFrames).toFixed(1);
+        const capTag = state.targetFps === 0 ? '不限' : `${state.targetFps}限`;
+        fpsEl.textContent = `${fps} FPS (${capTag}) · 逻辑 ${avgStep}ms · 渲染 ${avgRender}ms · ${canvas.width}×${canvas.height}`;
+      }
       perfFrames = 0;
       perfStepMs = 0;
       perfRenderMs = 0;
@@ -5368,6 +5382,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
 
   function syncCanvasSize(): void {
     if (!labRenderer) return;
+    if (studioRecorder || promoState.active) {
+      labRenderer.nativeSharpness = false;
+      labRenderer.syncViewport(1280, 720, false);
+      return;
+    }
     const isEco = state.quality === 'eco';
     labRenderer.nativeSharpness = state.quality === 'native';
     if (labEngine) labEngine.ecoMode = isEco;
@@ -5376,6 +5395,370 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       labRenderer.syncViewport(rect.width, rect.height, isEco);
     }
   }
+
+  // ===== 🎬 纯净画布 60fps 实机直录摄影棚（DEV ONLY，0 字节进正式包） =====
+  const recBtn = overlay.querySelector<HTMLButtonElement>('#dev-lab-rec-btn');
+  const promoBtn = overlay.querySelector<HTMLButtonElement>('#dev-lab-promo-btn');
+  let studioRecorder: MediaRecorder | null = null;
+  let studioRecChunks: Blob[] = [];
+  let studioRecFilename = 'cat-blade-brawl-gameplay-v150.webm';
+
+  const promoState = {
+    active: false,
+    t: 0,
+    sceneIdx: -1,
+    nextMobTopUp: 0,
+    firedFlags: new Set<string>(),
+  };
+
+  function setupPromoScene(sceneIdx: number): void {
+    if (!labEngine) return;
+    promoState.sceneIdx = sceneIdx;
+    promoState.nextMobTopUp = 0;
+    state.sceneTab = 'enemies';
+    state.observeOnly = false;
+    state.invincibleDummies = false;
+    state.timeScale = 1;
+    state.paused = false;
+    clearWorldEntities(labEngine);
+
+    const cx = labEngine.arenaW / 2;
+    const cy = labEngine.arenaH / 2;
+
+    if (sceneIdx === 0) {
+      // Scene 1 (0~8s)：夜竹幽林 · 星刃猫侠 6 神装割草怪潮 + 黄金盗宝怪
+      state.chapterId = 'bamboo';
+      state.heroId = 'star_cat';
+      state.skinId = HEROES.star_cat.defaultSkinId;
+      state.loadout = [
+        { id: 'katana', tier: 4 },
+        { id: 'laser_prism', tier: 4 },
+        { id: 'arc_coil', tier: 4 },
+        { id: 'chakram', tier: 4 },
+        { id: 'crossbow', tier: 4 },
+        { id: 'shotgun', tier: 4 },
+      ];
+      labEngine.startNewRun(state.heroId, state.skinId, {}, { chapterId: 'bamboo' });
+      labEngine.sandboxMode = true;
+      labEngine.setArenaSize(2200, 1720);
+      labEngine.playerX = cx;
+      labEngine.playerY = cy;
+      labEngine.stats.damageMult = 2.4;
+      labEngine.stats.attackSpeedMult = 1.45;
+      labEngine.stats.critBonus = 0.55;
+      labEngine.stats.moveSpeed = 310;
+      equipWeaponLoadout(labEngine, state.loadout);
+      const mobKinds: EnemyKind[] = ['slime', 'bat', 'samurai', 'frost_archer', 'assassin'];
+      for (let i = 0; i < 22; i++) {
+        const a = (i / 22) * Math.PI * 2;
+        const r = 175 + (i % 4) * 58;
+        labEngine.spawnEnemyAt(mobKinds[i % mobKinds.length], cx + Math.cos(a) * r, cy + Math.sin(a) * r, false, {
+          hpMultOverride: 2.3,
+        });
+      }
+      const elite = labEngine.spawnEnemyAt('samurai', cx + 230, cy - 105, true, {
+        allowedAffixes: ['berserk'],
+        hpMultOverride: 2.2,
+      });
+      elite.hp = elite.maxHp;
+      labEngine.spawnEnemyAt('loot_goblin', cx - 210, cy + 90, false, { hpMultOverride: 1.8 });
+    } else if (sceneIdx === 1) {
+      // Scene 2 (8~16s)：霓虹神殿 · 雷霆机甲猫激战「赤狐织命」生态双王（九尾炎灵狐 × 盘丝织命姬）
+      state.chapterId = 'shrine';
+      state.heroId = 'mecha_cat';
+      state.skinId = HEROES.mecha_cat.defaultSkinId;
+      state.loadout = [
+        { id: 'shotgun', tier: 4 },
+        { id: 'spear', tier: 4 },
+        { id: 'arc_coil', tier: 4 },
+        { id: 'laser_prism', tier: 4 },
+        { id: 'thunder_bomb', tier: 4 },
+        { id: 'wand', tier: 4 },
+      ];
+      labEngine.startNewRun(state.heroId, state.skinId, {}, { chapterId: 'shrine' });
+      labEngine.sandboxMode = true;
+      labEngine.setArenaSize(2200, 1720);
+      labEngine.playerX = cx;
+      labEngine.playerY = cy + 60;
+      labEngine.stats.damageMult = 2.6;
+      labEngine.stats.attackSpeedMult = 1.4;
+      labEngine.stats.critBonus = 0.5;
+      labEngine.stats.moveSpeed = 315;
+      equipWeaponLoadout(labEngine, state.loadout);
+      const bosses = labEngine.spawnDuoBossPair('shrine_twin');
+      for (const b of bosses) {
+        b.bossIntroTimer = 0;
+        b.aiTimer = 0.6;
+      }
+      const mobKinds: EnemyKind[] = ['parasol', 'lantern', 'samurai', 'bat'];
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        labEngine.spawnEnemyAt(mobKinds[i % mobKinds.length], cx + Math.cos(a) * 320, cy + Math.sin(a) * 260, false);
+      }
+    } else {
+      // Scene 3 (16~24s)：赛博虚空 · 影皇灵猫对决「浑天星仪」（十二宫翡翠生门 + 紫金黑洞大招 + 终结超新星）
+      state.chapterId = 'void';
+      state.heroId = 'shadow_king';
+      state.skinId = HEROES.shadow_king.defaultSkinId;
+      state.loadout = [
+        { id: 'katana', tier: 4 },
+        { id: 'dagger', tier: 4 },
+        { id: 'laser_prism', tier: 4 },
+        { id: 'arc_coil', tier: 4 },
+        { id: 'chakram', tier: 4 },
+        { id: 'wand', tier: 4 },
+      ];
+      labEngine.startNewRun(state.heroId, state.skinId, {}, { chapterId: 'void' });
+      labEngine.sandboxMode = true;
+      labEngine.setArenaSize(2200, 1720);
+      labEngine.playerX = cx - 120;
+      labEngine.playerY = cy + 80;
+      labEngine.stats.damageMult = 2.8;
+      labEngine.stats.attackSpeedMult = 1.5;
+      labEngine.stats.critBonus = 0.6;
+      labEngine.stats.moveSpeed = 325;
+      equipWeaponLoadout(labEngine, state.loadout);
+      const astrolabe = labEngine.spawnEnemyAt('boss_astrolabe', cx + 80, cy - 50, false);
+      astrolabe.bossIntroTimer = 0;
+      astrolabe.aiTimer = 0.8;
+      const mobKinds: EnemyKind[] = ['splitter', 'turret', 'assassin', 'bat'];
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        labEngine.spawnEnemyAt(mobKinds[i % mobKinds.length], cx + Math.cos(a) * 310, cy + Math.sin(a) * 240, false);
+      }
+    }
+    syncLabMusic(true);
+  }
+
+  function stepPromoDirector(dt: number): InputState {
+    if (!labEngine) return { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    promoState.t += dt;
+    const t = promoState.t;
+
+    const targetScene = t < 8 ? 0 : t < 16 ? 1 : 2;
+    if (promoState.sceneIdx !== targetScene) {
+      setupPromoScene(targetScene);
+    }
+
+    // 录屏防冻帧铁律：严禁精英星辰宝箱切到 blessing 暂停态，全程锁死 combat！
+    if (labEngine.pickups.some((pk) => pk.kind === 'chest')) {
+      labEngine.pickups = labEngine.pickups.filter((pk) => pk.kind !== 'chest');
+    }
+    if (labEngine.phase !== 'combat') {
+      labEngine.phase = 'combat';
+      labEngine.pendingBlessings = [];
+      labEngine.blessingPicksRemaining = 0;
+    }
+
+    const cx = labEngine.arenaW / 2;
+    const cy = labEngine.arenaH / 2;
+
+    // 定时平滑补怪（小批次高频补位，兼顾满屏割草密度与零 GC/渲染尖峰）
+    promoState.nextMobTopUp -= dt;
+    if (promoState.nextMobTopUp <= 0) {
+      promoState.nextMobTopUp = targetScene === 0 ? 0.42 : 0.95;
+      const minCount = targetScene === 0 ? 22 : 11;
+      const need = Math.max(0, minCount - labEngine.enemies.length);
+      const pool: EnemyKind[] =
+        targetScene === 0
+          ? ['slime', 'bat', 'samurai', 'frost_archer', 'assassin']
+          : targetScene === 1
+            ? ['parasol', 'lantern', 'samurai']
+            : ['splitter', 'assassin', 'bat'];
+      const batchMax = targetScene === 0 ? 5 : 4;
+      for (let i = 0; i < Math.min(need, batchMax); i++) {
+        const a = Math.random() * Math.PI * 2;
+        const r = targetScene === 0 ? 210 + Math.random() * 140 : 250 + Math.random() * 130;
+        labEngine.spawnEnemyAt(
+          pool[i % pool.length],
+          Math.max(90, Math.min(labEngine.arenaW - 90, labEngine.playerX + Math.cos(a) * r)),
+          Math.max(90, Math.min(labEngine.arenaH - 90, labEngine.playerY + Math.sin(a) * r)),
+          false,
+          targetScene === 0 ? { hpMultOverride: 2.3 } : { hpMultOverride: 1.5 },
+        );
+      }
+    }
+
+    // 定时触发招牌主动大招与首领演出
+    const fireOnce = (key: string, atSec: number, fn: () => void): void => {
+      if (t >= atSec && !promoState.firedFlags.has(key)) {
+        promoState.firedFlags.add(key);
+        fn();
+      }
+    };
+    fireOnce('s1_ult1', 2.0, () => triggerHeroUltNow());
+    fireOnce('s1_ult2', 5.4, () => triggerHeroUltNow());
+    fireOnce('s2_ult1', 9.2, () => triggerHeroUltNow());
+    fireOnce('s2_boss_ult', 10.8, () => {
+      const fox = labEngine?.getActiveBosses().find((b) => b.kind === 'boss_fox') ?? labEngine?.getActiveBoss();
+      if (fox && labEngine) labEngine.triggerBossUltimate(fox);
+    });
+    fireOnce('s2_ult2', 13.6, () => triggerHeroUltNow());
+    fireOnce('s3_boss_ult', 17.0, () => {
+      const astro = labEngine?.getActiveBoss();
+      if (astro && labEngine) labEngine.triggerBossUltimate(astro);
+    });
+    fireOnce('s3_ult1', 19.6, () => triggerHeroUltNow());
+    fireOnce('s3_ult2', 21.8, () => triggerHeroUltNow());
+    fireOnce('s3_finish_boss', 22.8, () => {
+      const astro = labEngine?.getActiveBoss();
+      if (astro) {
+        astro.bossPhase = 3;
+        astro.hp = 0;
+      }
+    });
+
+    // 在收尾高潮前保持 Boss 血量可见演出，避免提早蒸发
+    if (t < 22.7) {
+      for (const b of labEngine.getActiveBosses()) {
+        if (b.hp < b.maxHp * 0.22) b.hp = Math.round(b.maxHp * 0.22);
+      }
+    }
+
+    // 走位 AI：有浑天十二宫生门时精准冲入翡翠生门，否则顺滑风筝走位
+    let targetX = cx + Math.cos(t * 1.15) * 210;
+    let targetY = cy + Math.sin(t * 0.85) * 145;
+    const activeZone = labEngine.astrolabeZones.find((z) => !z.detonated);
+    if (activeZone) {
+      targetX = activeZone.x + Math.cos(activeZone.safeAngle) * 195;
+      targetY = activeZone.y + Math.sin(activeZone.safeAngle) * 195;
+    }
+    const dx = targetX - labEngine.playerX;
+    const dy = targetY - labEngine.playerY;
+    const d = Math.hypot(dx, dy);
+    const moveX = d > 18 ? dx / d : 0;
+    const moveY = d > 18 ? dy / d : 0;
+
+    if (t >= 24.0) {
+      promoState.active = false;
+      stopStudioRecording();
+    }
+
+    return { moveX, moveY, aimWorldX: null, aimWorldY: null, manualAim: false };
+  }
+
+  function startStudioRecording(filename = 'cat-blade-brawl-gameplay-v150.webm'): boolean {
+    if (studioRecorder || typeof MediaRecorder === 'undefined') return false;
+    if (!labRenderer || !labEngine) return false;
+    studioRecFilename = filename;
+    studioRecChunks = [];
+    labRenderer.nativeSharpness = false;
+    labRenderer.syncViewport(1280, 720, false);
+
+    const videoStream = canvas.captureStream(60);
+    const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
+    const audioStream = labSound?.getRecordingStream();
+    if (audioStream) {
+      tracks.push(...audioStream.getAudioTracks());
+    }
+    const combined = new MediaStream(tracks);
+    // 优先使用硬件/高速编码（H.264 / VP8），避免软件 VP9 实时编码拖垮 CPU 导致掉帧卡顿；
+    // 后续再通过本地 FFmpeg slow crf 18 转码输出高画质 MP4。
+    const mimeCandidates = [
+      'video/webm;codecs=h264,opus',
+      'video/webm;codecs=vp8,opus',
+      'video/webm;codecs=vp9,opus',
+      'video/webm',
+    ];
+    const mimeType = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m)) ?? '';
+    const rec = new MediaRecorder(combined, mimeType ? { mimeType, videoBitsPerSecond: 10_000_000 } : undefined);
+    rec.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) studioRecChunks.push(ev.data);
+    };
+    rec.onstop = () => {
+      const blob = new Blob(studioRecChunks, { type: mimeType || 'video/webm' });
+      const mb = (blob.size / (1024 * 1024)).toFixed(1);
+      studioRecorder = null;
+      if (recBtn) {
+        recBtn.textContent = '🎥 录画布';
+        recBtn.classList.remove('danger');
+      }
+      syncCanvasSize();
+      const notifyDone = (saved: boolean): void => {
+        const w = window as unknown as {
+          __promoRecordingDone?: { bytes: number; filename: string; mimeType: string; saved: boolean };
+        };
+        w.__promoRecordingDone = { bytes: blob.size, filename: studioRecFilename, mimeType, saved };
+        window.dispatchEvent(new CustomEvent('promo-recording-done', { detail: w.__promoRecordingDone }));
+      };
+      const fallbackBrowserDownload = (): void => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = studioRecFilename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      };
+      void fetch(`/__dev/save-recording?name=${encodeURIComponent(studioRecFilename)}`, {
+        method: 'POST',
+        body: blob,
+      })
+        .then((r) => {
+          if (!r.ok) throw new Error(`HTTP ${r.status}`);
+          if (promoBtn) {
+            promoBtn.textContent = `✅ 已落盘 ${mb}MB`;
+            promoBtn.disabled = false;
+          }
+          notifyDone(true);
+        })
+        .catch(() => {
+          fallbackBrowserDownload();
+          if (promoBtn) {
+            promoBtn.textContent = '🎬 24s实机片';
+            promoBtn.disabled = false;
+          }
+          notifyDone(false);
+        });
+    };
+    studioRecorder = rec;
+    rec.start(1000);
+    if (recBtn) {
+      recBtn.textContent = '⏹ 停止录制';
+      recBtn.classList.add('danger');
+    }
+    return true;
+  }
+
+  function stopStudioRecording(): void {
+    promoState.active = false;
+    if (studioRecorder && studioRecorder.state !== 'inactive') {
+      studioRecorder.stop();
+    }
+  }
+
+  function startPromoShowcase(): boolean {
+    if (!isOpen) openLab();
+    if (studioRecorder) stopStudioRecording();
+    state.targetFps = 0;
+    nextFrameAt = performance.now();
+    lastTs = 0;
+    promoState.active = true;
+    promoState.t = 0;
+    promoState.sceneIdx = -1;
+    promoState.firedFlags.clear();
+    const w = window as unknown as { __promoRecordingDone?: unknown };
+    w.__promoRecordingDone = undefined;
+    setupPromoScene(0);
+    if (promoBtn) {
+      promoBtn.textContent = '⏺ 录制中 24s...';
+      promoBtn.disabled = true;
+    }
+    return startStudioRecording('cat-blade-brawl-gameplay-v150.webm');
+  }
+
+  recBtn?.addEventListener('click', () => {
+    if (studioRecorder) {
+      stopStudioRecording();
+    } else {
+      startStudioRecording(`cat-blade-brawl-lab-${Date.now()}.webm`);
+    }
+  });
+  promoBtn?.addEventListener('click', () => {
+    startPromoShowcase();
+  });
+  (window as unknown as { __startPromoShowcase?: () => boolean }).__startPromoShowcase = startPromoShowcase;
 
   function openLab(): void {
     if (isOpen) return;

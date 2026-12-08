@@ -90,15 +90,22 @@ export class TapPlatformAdapter {
   }
 
   public isTouchDevice(): boolean {
-    if (this.isMiniGameEnv()) return true;
-    if (typeof window === 'undefined') return false;
-    const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-    const touchPoints = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
-    return coarse || touchPoints;
+    if (typeof window !== 'undefined') {
+      const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      const touchPoints = typeof navigator !== 'undefined' && (navigator.maxTouchPoints ?? 0) > 0;
+      if (coarse || touchPoints) return true;
+      // Windows / macOS TapTap PC 小游戏竖屏窗口拥有精准键鼠指针（pointer: fine 且无触控点），保留键鼠提示与瞄准开关
+      const fine = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: fine)').matches;
+      if (fine) return false;
+    }
+    return this.isMiniGameEnv();
   }
 
   /**
-   * 计算刘海屏/挖孔/底部黑条与微信/TapTap 右上角系统胶囊按钮的避让边距（px）
+   * 计算刘海屏/挖孔/底部黑条与微信/TapTap 右上角系统胶囊按钮的避让边距（严格 CSS 逻辑 px + 防脏数据熔断）
+   * 实机踩坑根治：部分 iPad / 平板 TapTap 小游戏容器的 safeArea.right 会返回物理像素/竖屏旧宽/0，
+   * 若直接算 winW - sa.right 会得到 600px+ 脏边距把整个界面挤成左侧窄条！
+   * 因此必须先归一化到 CSS 视口坐标系、校验安全区占比 ≥70%，并对四边施加物理安全上限夹紧。
    */
   public getSafeInsets(): SafeInsets {
     const zero: SafeInsets = {
@@ -114,22 +121,62 @@ export class TapPlatformAdapter {
     if (!rt) return zero;
     try {
       const info = rt.getWindowInfo?.() ?? rt.getSystemInfoSync?.();
-      const winW = info?.windowWidth ?? info?.screenWidth ?? 0;
-      const winH = info?.windowHeight ?? info?.screenHeight ?? 0;
+      const cssW = typeof window !== 'undefined' && window.innerWidth > 0 ? window.innerWidth : 0;
+      const cssH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 0;
+      const rawWinW = info?.windowWidth ?? info?.screenWidth ?? cssW;
+      const rawWinH = info?.windowHeight ?? info?.screenHeight ?? cssH;
+      const winW = rawWinW > 0 ? rawWinW : cssW;
+      const winH = rawWinH > 0 ? rawWinH : cssH;
+      if (winW <= 0 || winH <= 0) return zero;
+
+      // 若宿主返回物理像素而 DOM 用 CSS 逻辑像素（例如 2x Retina iPad），按真实比例归一化回 CSS px
+      const scaleX = cssW > 0 && winW > cssW * 1.25 ? cssW / winW : 1;
+      const scaleY = cssH > 0 && winH > cssH * 1.25 ? cssH / winH : 1;
+      const isPortrait = (cssH || winH) >= (cssW || winW);
+      const clamp = (v: number, max: number): number => Math.max(0, Math.min(max, Math.round(v)));
+
       const sa = info?.safeArea;
-      const top = sa ? Math.max(0, sa.top) : Math.max(0, info?.statusBarHeight ?? 0);
-      const bottom = sa && winH > 0 ? Math.max(0, winH - sa.bottom) : 0;
-      const left = sa ? Math.max(0, sa.left) : 0;
-      const right = sa && winW > 0 ? Math.max(0, winW - sa.right) : 0;
+      const saValid = Boolean(
+        sa &&
+          typeof sa.left === 'number' &&
+          typeof sa.right === 'number' &&
+          typeof sa.top === 'number' &&
+          typeof sa.bottom === 'number' &&
+          sa.right > sa.left &&
+          sa.bottom > sa.top &&
+          sa.right <= winW + 4 &&
+          sa.bottom <= winH + 4 &&
+          sa.right - sa.left >= winW * 0.72 &&
+          sa.bottom - sa.top >= winH * 0.72,
+      );
+
+      const rawTop = saValid && sa ? Math.max(0, sa.top) * scaleY : Math.max(0, info?.statusBarHeight ?? 0) * scaleY;
+      const rawBottom = saValid && sa ? Math.max(0, winH - sa.bottom) * scaleY : 0;
+      const rawLeft = saValid && sa ? Math.max(0, sa.left) * scaleX : 0;
+      const rawRight = saValid && sa ? Math.max(0, winW - sa.right) * scaleX : 0;
+
+      // 物理上限夹紧：竖屏设备左右绝无刘海（强制 0），横屏左右刘海 ≤ 64px，顶部 ≤ 68px，底部小黑条 ≤ 44px
+      const top = clamp(rawTop, 68);
+      const bottom = clamp(rawBottom, 44);
+      const left = isPortrait ? 0 : clamp(rawLeft, 64);
+      const right = isPortrait ? 0 : clamp(rawRight, 64);
 
       let capsuleRight = right;
       let capsuleTop = top;
       let capsuleBottom = top;
       const cap = rt.getMenuButtonBoundingClientRect?.();
-      if (cap && winW > 0 && cap.width > 0) {
-        capsuleRight = Math.max(right, Math.round(winW - cap.left + 8));
-        capsuleTop = Math.max(top, Math.round(cap.top));
-        capsuleBottom = Math.max(top + 44, Math.round(cap.bottom + 8));
+      if (
+        cap &&
+        cap.width > 0 &&
+        cap.height > 0 &&
+        cap.left > winW * 0.5 &&
+        cap.left < winW &&
+        cap.bottom > 0 &&
+        cap.bottom * scaleY <= 116
+      ) {
+        capsuleRight = clamp(Math.max(right, (winW - cap.left) * scaleX + 8), 128);
+        capsuleTop = clamp(Math.max(top, cap.top * scaleY), 68);
+        capsuleBottom = clamp(Math.max(top + 42, cap.bottom * scaleY + 8), 112);
       }
       return { top, right, bottom, left, capsuleRight, capsuleTop, capsuleBottom };
     } catch {

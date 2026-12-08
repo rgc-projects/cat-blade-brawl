@@ -223,16 +223,47 @@ function applySafeAreaCssVars(): void {
   );
 }
 
+let lastWidePortraitPool = false;
+let isUiBootstrapped = false;
 function syncStageViewport(): void {
   applySafeAreaCssVars();
-  const cw = stageRoot.clientWidth || window.innerWidth;
-  const ch = stageRoot.clientHeight || window.innerHeight;
+  const vv = window.visualViewport;
+  const appW = Math.round(vv?.width || window.innerWidth);
+  const appH = Math.round(vv?.height || window.innerHeight);
+  const rootStyle = document.documentElement.style;
+  if (appW > 0) rootStyle.setProperty('--app-w', `${appW}px`);
+  if (appH > 0) rootStyle.setProperty('--app-h', `${appH}px`);
+  if (isTouchMode && (window.scrollX !== 0 || window.scrollY !== 0)) {
+    window.scrollTo(0, 0);
+  }
+  document.documentElement.classList.toggle('is-touch', isTouchMode);
+  const cw = stageRoot.clientWidth || appW;
+  const ch = stageRoot.clientHeight || appH;
   const vp = renderer.syncViewport(cw, ch, progressStore.getQualityMode() === 'eco');
   const portrait = vp.orientation === 'portrait';
   document.documentElement.classList.toggle('is-portrait', portrait);
   document.documentElement.classList.toggle('is-landscape', !portrait);
-  document.documentElement.classList.toggle('is-touch', isTouchMode);
   aimModeBtn.classList.toggle('hidden', isTouchMode);
+  const widePool = cw >= 500;
+  if (widePool !== lastWidePortraitPool) {
+    lastWidePortraitPool = widePool;
+    if (isUiBootstrapped && engine.phase === 'menu') {
+      renderOverlay();
+    }
+  }
+}
+
+let orientationTimers: number[] = [];
+function scheduleOrientationViewportSync(): void {
+  for (const id of orientationTimers) window.clearTimeout(id);
+  orientationTimers = [80, 240, 460].map((delay) =>
+    window.setTimeout(() => {
+      syncStageViewport();
+      if (isUiBootstrapped && engine.phase === 'menu') {
+        renderOverlay();
+      }
+    }, delay),
+  );
 }
 
 function applyQualityMode(mode: QualityMode): void {
@@ -248,9 +279,8 @@ applySkillHand();
 engine.showDamageNumbers = progressStore.getShowDamageNumbers();
 engine.screenShakeEnabled = progressStore.getScreenShakeEnabled();
 window.addEventListener('resize', () => syncStageViewport());
-window.addEventListener('orientationchange', () => {
-  window.setTimeout(() => syncStageViewport(), 80);
-});
+window.addEventListener('orientationchange', scheduleOrientationViewportSync);
+window.visualViewport?.addEventListener('resize', () => syncStageViewport());
 if (typeof ResizeObserver !== 'undefined') {
   new ResizeObserver(() => syncStageViewport()).observe(stageRoot);
 }
@@ -3171,12 +3201,15 @@ function renderLobbyOverlay(): void {
     </div>
   `;
 
-  // 保证当前选中的英雄一定出现在前 3 个预览位里，第 4 格固定为「展开全部」
-  const previewHeroes = (() => {
-    const firstThree = HERO_LIST.slice(0, 3);
-    if (firstThree.some((h) => h.id === inspectedHeroId)) return firstThree;
-    return [HERO_LIST[0], HERO_LIST[1], HEROES[inspectedHeroId]];
-  })();
+  // 手机窄屏保留 3 预览 + 「+N 更多」；中宽竖屏（TapTap PC 竖窗 / iPad 竖屏 >=500px）直接单行展开全部 6 位英雄
+  const isWidePortraitPool = (stageRoot.clientWidth || window.innerWidth) >= 500;
+  const previewHeroes = isWidePortraitPool
+    ? HERO_LIST
+    : (() => {
+        const firstThree = HERO_LIST.slice(0, 3);
+        if (firstThree.some((h) => h.id === inspectedHeroId)) return firstThree;
+        return [HERO_LIST[0], HERO_LIST[1], HEROES[inspectedHeroId]];
+      })();
   const hiddenHeroCount = Math.max(0, HERO_LIST.length - previewHeroes.length);
   const mobHeroPoolHtml = `
     <div class="mob-hero-pool-box">
@@ -3184,7 +3217,7 @@ function renderLobbyOverlay(): void {
         <span class="mob-hero-pool-title">选择英雄</span>
         <button id="btn-open-hero-drawer-head" class="mob-hero-pool-more" type="button">全部 ${HERO_LIST.length} 位 ›</button>
       </div>
-      <div class="mob-hero-pool-row">
+      <div class="mob-hero-pool-row ${isWidePortraitPool ? 'is-wide-6' : ''}">
         ${previewHeroes
           .map((hero) => {
             const unlocked = progressStore.isHeroUnlocked(hero.id);
@@ -3198,10 +3231,14 @@ function renderLobbyOverlay(): void {
             `;
           })
           .join('')}
-        <button id="btn-open-hero-drawer" class="mob-hero-tile mob-hero-expand-tile" type="button">
-          <span class="mob-expand-plus">+${hiddenHeroCount}</span>
-          <span class="mob-hero-tile-name">更多英雄</span>
-        </button>
+        ${
+          hiddenHeroCount > 0
+            ? `<button id="btn-open-hero-drawer" class="mob-hero-tile mob-hero-expand-tile" type="button">
+                <span class="mob-expand-plus">+${hiddenHeroCount}</span>
+                <span class="mob-hero-tile-name">更多英雄</span>
+              </button>`
+            : ''
+        }
       </div>
     </div>
   `;
@@ -7298,6 +7335,7 @@ function loop(now: number): void {
 
 engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
 syncMusicMode();
+isUiBootstrapped = true;
 renderOverlay();
 requestAnimationFrame(loop);
 

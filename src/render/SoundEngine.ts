@@ -1060,6 +1060,7 @@ export class SoundEngine {
   private activeBossKind: BossVoiceKind = 'boss';
   private activeHeroId: HeroVoiceId = 'star_cat';
   private sfxAnalyser: AnalyserNode | null = null;
+  private recordDest: MediaStreamAudioDestinationNode | null = null;
   private devDspOverride: SfxDspOverride | null = null;
   private recentWeaponAt: number[] = [];
   private readonly prodSfxBufs = new Map<string, AudioBuffer>();
@@ -4221,6 +4222,16 @@ export class SoundEngine {
     };
     src.start(ctx.currentTime);
     return true;
+  }
+
+  public getRecordingStream(): MediaStream | null {
+    const ctx = this.ensureCtx();
+    if (!ctx || !this.masterGain || typeof ctx.createMediaStreamDestination !== 'function') return null;
+    if (!this.recordDest) {
+      this.recordDest = ctx.createMediaStreamDestination();
+      this.masterGain.connect(this.recordDest);
+    }
+    return this.recordDest.stream;
   }
 
   public getArcZapClipMode(): ArcZapClipMode {
