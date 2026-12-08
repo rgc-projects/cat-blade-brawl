@@ -8,8 +8,29 @@
  *   折叠式视觉版本抽屉、清爽 3 列图标优先武器矩阵、统一 5 阶神兵进度条、可自定义 1~40 只木桩/怪物数量与可折叠辅助工具栏。
  */
 
-import { ELITE_AFFIX_LIST, ELITE_AFFIX_META, ENEMIES, TIER_META, WEAPONS } from '@core/catalog';
-import { ARENA_H, ARENA_W, GameEngine, HitMaterialKind, InputState, SoundEvent } from '@core/GameEngine';
+import {
+  ELITE_AFFIX_LIST,
+  ELITE_AFFIX_META,
+  ENEMIES,
+  LAB_BOSS_KINDS,
+  LAB_ELITE_AFFIX_LIST,
+  LAB_SPECIAL_KINDS,
+  TIER_META,
+  WEAPONS,
+} from '@core/catalog';
+import { DUO_BOSS_PAIRS } from '@core/chapters';
+import {
+  ARENA_H,
+  ARENA_MAX_H,
+  ARENA_MAX_W,
+  ARENA_MIN_H,
+  ARENA_MIN_W,
+  ARENA_W,
+  GameEngine,
+  HitMaterialKind,
+  InputState,
+  SoundEvent,
+} from '@core/GameEngine';
 import { HEROES, HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { ChapterId, EliteAffix, EnemyKind, HeroId, WeaponTier } from '@core/types';
 import { renderHeroPortrait, renderWeaponThumb, RigRenderer } from '@render/RigRenderer';
@@ -26,6 +47,7 @@ import { getVisualProfile, setVisualProfile, VfxPackId, WeaponPackId } from '@re
 import { setWeaponFxDebugOverride, WeaponFxAtomId } from '@render/weaponFx';
 import { BALANCE_LAB_STYLE, createDevBalanceLab } from './DevBalanceLab';
 import {
+  ARC_ZAP_CLIP_MODES,
   AuditionBaseVersionId,
   AuditionTargetKey,
   CC0_LASER_CANDIDATES,
@@ -43,6 +65,8 @@ export interface DevVfxLabHooks {
   sound?: SoundEngine;
   onOpen?: () => void;
   onClose?: () => void;
+  /** V1.47 同步实验室地图尺寸到主游戏对局（便于实机对比 1800/2200/2400/2800 手感） */
+  onArenaSizeChange?: (width: number, height: number) => void;
 }
 
 type SceneTab = 'weapons' | 'heroes' | 'enemies' | 'balance';
@@ -745,6 +769,33 @@ const LAB_STYLE = `
 .dev-lab-perfbar .dev-lab-btn {
   padding: 3.5px 7px;
   font-size: 10.8px;
+}
+.dev-lab-arenabar {
+  position: absolute;
+  bottom: 48px;
+  left: 12px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: rgba(2, 6, 23, 0.84);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  backdrop-filter: blur(6px);
+  z-index: 6;
+}
+.dev-lab-arenabar .dev-lab-btn {
+  padding: 3.5px 7px;
+  font-size: 10.8px;
+}
+.dev-lab-arena-readout {
+  font: 700 10.8px/1.2 monospace;
+  color: #6ee7b7;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(16, 185, 129, 0.14);
+  border: 1px solid rgba(52, 211, 153, 0.28);
 }
 .dev-lab-hint {
   position: absolute;
@@ -1674,6 +1725,17 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
           <div class="dev-lab-skill-label" id="dev-lab-skill-label">英雄奥义</div>
           <button type="button" class="dev-lab-skill-mode" id="dev-lab-skill-mode" title="切换靶场 0CD 连放 / 真实冷却计时">0CD 无限</button>
         </div>
+        <div class="dev-lab-arenabar" id="dev-lab-arenabar">
+          <span class="dev-lab-perf-lbl" style="color:#6ee7b7;">🗺️ 场地</span>
+          <button class="dev-lab-btn" data-arena="1800x1380" title="旧版紧凑竞技场（1800×1380）">1800 紧凑</button>
+          <button class="dev-lab-btn active" data-arena="2200x1720" title="V1.47 黄金甜点默认值（2200×1720，比原版面积 +52%）">2200 默认</button>
+          <button class="dev-lab-btn" data-arena="2400x1880" title="大风筝流竞技场（2400×1880，面积 +81%）">2400 大图</button>
+          <button class="dev-lab-btn" data-arena="2800x2200" title="超大试验竞技场（2800×2200，适合极限双王拉扯）">2800 超大</button>
+          <button class="dev-lab-btn" data-arena-step="-1" title="缩小场地（-200×160）">－</button>
+          <button class="dev-lab-btn" data-arena-step="1" title="扩大场地（+200×160）">＋</button>
+          <span class="dev-lab-arena-readout" id="dev-lab-arena-readout">${ARENA_W}×${ARENA_H}</span>
+          <button class="dev-lab-btn accent" id="dev-lab-arena-sync" title="将该场地尺寸同步到外侧主游戏对局，退出实验室即可直接实机试玩！">📌 同步实战</button>
+        </div>
         <div class="dev-lab-perfbar" id="dev-lab-perfbar">
           <span class="dev-lab-perf-lbl">画质</span>
           <button class="dev-lab-btn" data-qual="eco" title="1× 逻辑分辨率（同主游戏省电画质）">省电 1×</button>
@@ -1746,6 +1808,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     paused: false,
     quality: 'native' as 'eco' | 'hd' | 'native',
     targetFps: 120 as 0 | 60 | 90 | 120,
+    arenaW: ARENA_W,
+    arenaH: ARENA_H,
     // 折叠面板状态（保持侧边栏清爽不拥挤）
     profileOpen: false,
     advancedOpen: false,
@@ -1942,8 +2006,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   }
 
   function spawnLowHpImpactMob(eng: GameEngine, angle: number, radius: number, elite: boolean): void {
-    const ex = Math.max(64, Math.min(ARENA_W - 64, eng.playerX + Math.cos(angle) * radius));
-    const ey = Math.max(64, Math.min(ARENA_H - 64, eng.playerY + Math.sin(angle) * radius));
+    const ex = Math.max(64, Math.min(state.arenaW - 64, eng.playerX + Math.cos(angle) * radius));
+    const ey = Math.max(64, Math.min(state.arenaH - 64, eng.playerY + Math.sin(angle) * radius));
     const kind: EnemyKind = elite ? 'samurai' : (['slime', 'samurai', 'parasol'] as EnemyKind[])[Math.floor(Math.random() * 3)];
     const e = eng.spawnEnemyAt(kind, ex, ey, elite);
     e.maxHp = elite ? 32 : 1;
@@ -1976,8 +2040,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     // 选一把高频顺手的近战/电弧武器打靶，保证打击感节奏密集清晰
     const curWeaponId = state.loadout[0]?.id ?? 'katana';
     state.loadout = [{ id: curWeaponId, tier: state.weaponTier }];
-    labEngine.playerX = ARENA_W / 2;
-    labEngine.playerY = ARENA_H / 2;
+    labEngine.playerX = state.arenaW / 2;
+    labEngine.playerY = state.arenaH / 2;
     clearWorldEntities(labEngine);
     equipWeaponLoadout(labEngine, state.loadout);
 
@@ -2561,6 +2625,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     eng.ultZones.length = 0;
     eng.bossDeathEffects.length = 0;
     eng.bossLines.length = 0;
+    eng.astrolabeZones.length = 0;
+    eng.supplyCrates.length = 0;
     for (const w of eng.weapons) {
       w.arcActive = false;
       w.arcChainPoints = undefined;
@@ -2580,8 +2646,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     const placeRing = (ringCount: number, radius: number, angleOffset: number, baseIdx: number) => {
       for (let i = 0; i < ringCount; i++) {
         const ang = angleOffset + (i / ringCount) * Math.PI * 2;
-        const ex = Math.max(56, Math.min(ARENA_W - 56, eng.playerX + Math.cos(ang) * radius));
-        const ey = Math.max(56, Math.min(ARENA_H - 56, eng.playerY + Math.sin(ang) * radius));
+        const ex = Math.max(56, Math.min(state.arenaW - 56, eng.playerX + Math.cos(ang) * radius));
+        const ey = Math.max(56, Math.min(state.arenaH - 56, eng.playerY + Math.sin(ang) * radius));
         const kind = kinds[(baseIdx + i) % kinds.length];
         const e = eng.spawnEnemyAt(kind, ex, ey, false);
         if (state.invincibleDummies) {
@@ -2666,13 +2732,26 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       } else {
         const ang = count === 1 ? 0 : (i / count) * Math.PI * 2;
         const dist = def.isBoss ? 250 : count === 1 ? 190 : 195 + (i % 2) * 52;
-        ex = Math.max(56, Math.min(ARENA_W - 56, (atX ?? labEngine.playerX) + Math.cos(ang) * dist));
-        ey = Math.max(56, Math.min(ARENA_H - 56, (atY ?? labEngine.playerY) + Math.sin(ang) * dist));
+        ex = Math.max(56, Math.min(state.arenaW - 56, (atX ?? labEngine.playerX) + Math.cos(ang) * dist));
+        ey = Math.max(56, Math.min(state.arenaH - 56, (atY ?? labEngine.playerY) + Math.sin(ang) * dist));
       }
       const e = labEngine.spawnEnemyAt(state.enemyKind, ex, ey, isElite, {
         allowedAffixes: state.enemyAffix !== 'none' ? [state.enemyAffix] : undefined,
       });
       if (e.aiTimer > 0.7) e.aiTimer = 0.65;
+      // 霓虹乐伎在实验室召唤时附带 3 名友军护卫，方便立刻肉眼检视「金弦护佑连线」实战效果！
+      if (isElite && state.enemyAffix === 'neon_musician' && i === 0) {
+        const escortKinds: EnemyKind[] = ['samurai', 'wolf', 'parasol'];
+        for (let k = 0; k < escortKinds.length; k++) {
+          const ea = (k / escortKinds.length) * Math.PI * 2 + 0.5;
+          labEngine.spawnEnemyAt(
+            escortKinds[k],
+            Math.max(56, Math.min(state.arenaW - 56, ex + Math.cos(ea) * 92)),
+            Math.max(56, Math.min(state.arenaH - 56, ey + Math.sin(ea) * 92)),
+            false,
+          );
+        }
+      }
     }
     updateHudLabel();
   }
@@ -2836,8 +2915,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     if (key === 'enemy_charge' || key === 'enemy_cast' || key === 'enemy_explode') {
       clearLiveImpactMode();
       state.sceneTab = 'enemies';
-      labEngine.playerX = ARENA_W / 2 - 80;
-      labEngine.playerY = ARENA_H / 2;
+      labEngine.playerX = state.arenaW / 2 - 80;
+      labEngine.playerY = state.arenaH / 2;
       clearWorldEntities(labEngine);
       labEngine.weapons.length = 0;
       const mobKind: EnemyKind = key === 'enemy_charge' ? 'wolf' : key === 'enemy_cast' ? 'mage' : 'lantern';
@@ -2972,8 +3051,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     overlay.querySelector('#dev-lab-pause')?.classList.remove('active');
     if (labEngine) {
       // 自动回正猫咪到竞技场中心 + 按该武器真实射程刷一圈贴身木桩，保证第 1 帧立刻开打发声！
-      labEngine.playerX = ARENA_W / 2;
-      labEngine.playerY = ARENA_H / 2;
+      labEngine.playerX = state.arenaW / 2;
+      labEngine.playerY = state.arenaH / 2;
       clearWorldEntities(labEngine);
       equipWeaponLoadout(labEngine, state.loadout);
       const def = WEAPONS[weaponId];
@@ -3007,11 +3086,11 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     state.paused = false;
     overlay.querySelector('#dev-lab-pause')?.classList.remove('active');
     if (labEngine) {
-      labEngine.playerX = ARENA_W / 2 - 110;
-      labEngine.playerY = ARENA_H / 2;
+      labEngine.playerX = state.arenaW / 2 - 110;
+      labEngine.playerY = state.arenaH / 2;
       clearWorldEntities(labEngine);
       labEngine.weapons.length = 0;
-      const b = labEngine.spawnEnemyAt(kind, ARENA_W / 2 + 120, ARENA_H / 2, false);
+      const b = labEngine.spawnEnemyAt(kind, state.arenaW / 2 + 120, state.arenaH / 2, false);
       labEngine.replayBossIntro(b);
       audioComparator?.playBossWarningActive(kind);
     }
@@ -3424,6 +3503,38 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       }
       cc0Box.append(cc0Hdr, cc0Row);
       focusCard.appendChild(cc0Box);
+    }
+
+    if (focusKey === 'arc_zap') {
+      const resolvedArcVer = audioComparator?.resolveVersionFor('arc_zap', state.audioVersion) ?? 'v144_default';
+      const arcBox = document.createElement('div');
+      arcBox.style.cssText = 'display:flex;flex-direction:column;gap:3px;padding-top:4px;border-top:1px dashed rgba(56,189,248,0.42);';
+      const arcHdr = document.createElement('div');
+      arcHdr.style.cssText = 'display:flex;align-items:center;justify-content:space-between;font-size:9.4px;color:#7dd3fc;font-weight:700;';
+      arcHdr.innerHTML = '<span>⚡ 电弧圈拆轨 · 单音效独立试听</span><span style="color:#94a3b8;font-weight:500;">E默认 / B开源 / C母带 实时生效</span>';
+      const arcRow = document.createElement('div');
+      arcRow.style.cssText = 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;';
+      const curArcMode = audioComparator?.getArcZapClipMode() ?? labSound?.getArcZapClipMode() ?? 'only_b';
+      for (const m of ARC_ZAP_CLIP_MODES) {
+        const ab = document.createElement('button');
+        ab.type = 'button';
+        ab.dataset.arcZapMode = m.id;
+        const isSel = curArcMode === m.id;
+        ab.className = `dev-lab-aud-vpill${isSel ? ' active' : ''}`;
+        ab.style.setProperty('--ver-col', m.id === 'only_a' ? '#38bdf8' : m.id === 'only_b' ? '#fbbf24' : '#94a3b8');
+        ab.style.cssText += ';padding:4px 4px;font-size:9.3px;';
+        ab.textContent = m.label;
+        ab.title = m.desc;
+        ab.onclick = () => {
+          audioComparator?.setArcZapClipMode(m.id);
+          labSound?.setArcZapClipMode(m.id);
+          audioComparator?.updateSoundDsp('arc_zap', { muted: false });
+          auditionInSpecificVersion(resolvedArcVer, 'arc_zap');
+        };
+        arcRow.appendChild(ab);
+      }
+      arcBox.append(arcHdr, arcRow);
+      focusCard.appendChild(arcBox);
     }
 
     // FMOD/Wwise 级 2×2 实时音色 DSP 调音滑块（全 44 类音效拖拽即刻生效！支持单滑块双击复原 + 一键恢复默认）
@@ -4747,12 +4858,16 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       return;
     }
 
-    // Tab 3: Enemies & Bosses（支持批量召唤数量选择！）
+    // Tab 3: Enemies & Bosses（V1.46 全 10 大正式首领 + 9 大独立骨骼战将 + 黄金盗宝怪！）
     const allEnemies = Object.values(ENEMIES);
-    const mobs = allEnemies.filter((e) => !e.isBoss);
-    const bosses = allEnemies.filter((e) => e.isBoss);
+    const labBossSet = new Set<EnemyKind>(LAB_BOSS_KINDS);
+    const labSpecialSet = new Set<EnemyKind>(LAB_SPECIAL_KINDS);
+    const mobs = allEnemies.filter((e) => !e.isBoss && !labSpecialSet.has(e.kind));
+    const prodBosses = allEnemies.filter((e) => e.isBoss && !labBossSet.has(e.kind));
+    const labBosses = LAB_BOSS_KINDS.map((k) => ENEMIES[k]);
+    const labSpecials = LAB_SPECIAL_KINDS.map((k) => ENEMIES[k]);
 
-    const buildEnemyCard = (def: (typeof allEnemies)[number]): HTMLButtonElement => {
+    const buildEnemyCard = (def: (typeof allEnemies)[number], subLabel?: string): HTMLButtonElement => {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = `dev-lab-icon-card${def.kind === state.enemyKind && (def.isBoss || state.enemyAffix === 'none') ? ' active' : ''}`;
@@ -4771,7 +4886,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       b.appendChild(thumbWrap);
       const meta = document.createElement('div');
       meta.className = 'dev-lab-card-meta';
-      meta.innerHTML = `<span class="dev-lab-card-name">${def.name}</span><span class="dev-lab-card-sub">${def.isBoss ? '👑 首领' : `HP ${def.baseHp}`}</span>`;
+      meta.innerHTML = `<span class="dev-lab-card-name">${def.name}</span><span class="dev-lab-card-sub">${subLabel ?? (def.isBoss ? '👑 首领' : `HP ${def.baseHp}`)}</span>`;
       b.appendChild(meta);
       b.onclick = () => {
         state.enemyKind = def.kind;
@@ -4785,15 +4900,80 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       return b;
     };
 
+    // 🐉 神话生态首领（6 位已转正：CH.01~03 中段首领 + 无尽 W25~50！）
+    const labBossTagMap: Record<string, string> = {
+      boss_taotie: 'CH.01 中段 · 撞墙',
+      boss_zhulong: 'CH.01 中段 · 物理链',
+      boss_spider: 'CH.02 中段 · 六足IK',
+      boss_twins: 'CH.02 中段 · 日月双体',
+      boss_astrolabe: 'CH.03 中段 · 十二宫',
+      boss_xuanwu: 'CH.03 中段 · 绕背核',
+    };
+    const secLabBoss = document.createElement('div');
+    secLabBoss.className = 'dev-lab-sec';
+    secLabBoss.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title" style="color:#67e8f9;">🐉 神话生态首领 (${labBosses.length})</span><span style="font-size:10px;color:#34d399;">已转正 · 中段/无尽</span></div>`;
+    const gLabBoss = document.createElement('div');
+    gLabBoss.className = 'dev-lab-grid-2';
+    for (const lbDef of labBosses) {
+      gLabBoss.appendChild(buildEnemyCard(lbDef, labBossTagMap[lbDef.kind] ?? '👑 神话首领'));
+    }
+    secLabBoss.appendChild(gLabBoss);
+
+    // ⚡ 新晋战将 & 黄金盗宝怪（5 位已全部转正进正式波次池！）
+    const secLabElites = document.createElement('div');
+    secLabElites.className = 'dev-lab-sec';
+    secLabElites.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title" style="color:#fde047;">⚡ 新晋战将 & 盗宝怪 (${labSpecials.length + LAB_ELITE_AFFIX_LIST.length})</span><span style="font-size:10px;color:#34d399;">已全部转正</span></div>`;
+    const gLabElites = document.createElement('div');
+    gLabElites.className = 'dev-lab-grid-2';
+    for (const spDef of labSpecials) {
+      gLabElites.appendChild(buildEnemyCard(spDef, '💰 追击爆箱'));
+    }
+    for (const aff of LAB_ELITE_AFFIX_LIST) {
+      const meta = ELITE_AFFIX_META[aff];
+      const b = document.createElement('button');
+      b.type = 'button';
+      const isSelectedElite = !ENEMIES[state.enemyKind]?.isBoss && state.enemyAffix === aff;
+      b.className = `dev-lab-icon-card${isSelectedElite ? ' active' : ''}`;
+      const thumbWrap = document.createElement('div');
+      thumbWrap.className = 'dev-lab-thumb-box';
+      thumbWrap.style.width = '38px';
+      thumbWrap.style.height = '34px';
+      if (labRenderer) {
+        const rendererRef = labRenderer;
+        thumbWrap.appendChild(
+          createThumbCanvas(38, 34, (ctx, w, hPx) => {
+            rendererRef.renderElitePortrait(ctx, w, hPx, aff, 0);
+          }),
+        );
+      }
+      b.appendChild(thumbWrap);
+      const metaEl = document.createElement('div');
+      metaEl.className = 'dev-lab-card-meta';
+      metaEl.innerHTML = `<span class="dev-lab-card-name" style="color:${meta.color};">${meta.championName}</span><span class="dev-lab-card-sub">⚡ ${meta.label}战将</span>`;
+      b.appendChild(metaEl);
+      b.onclick = () => {
+        if (ENEMIES[state.enemyKind]?.isBoss || state.enemyKind === 'loot_goblin') state.enemyKind = 'samurai';
+        state.enemyAffix = aff;
+        state.enemyBatchCount = 1;
+        if (labEngine) {
+          clearWorldEntities(labEngine);
+          spawnSelectedEnemy();
+        }
+        renderPanel();
+      };
+      gLabElites.appendChild(b);
+    }
+    secLabElites.appendChild(gLabElites);
+
     const secBoss = document.createElement('div');
     secBoss.className = 'dev-lab-sec';
-    secBoss.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">👑 关底 Boss (${bosses.length})</span><span style="font-size:10px;color:#94a3b8;">点击召唤</span></div>`;
+    secBoss.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">👑 现网首领 (${prodBosses.length})</span><span style="font-size:10px;color:#94a3b8;">点击召唤</span></div>`;
     const gBoss = document.createElement('div');
     gBoss.className = 'dev-lab-grid-2';
-    for (const bDef of bosses) gBoss.appendChild(buildEnemyCard(bDef));
+    for (const bDef of prodBosses) gBoss.appendChild(buildEnemyCard(bDef));
     secBoss.appendChild(gBoss);
 
-    // 首领专属入场降临 / 终极大招 / 超新星击败一键演示控制条
+    // 首领专属入场降临 / 终极大招 / 超新星击败 + P1·P2·P3 一键切阶段控制条
     const gBossFx = document.createElement('div');
     gBossFx.className = 'dev-lab-grid-3';
     gBossFx.style.marginTop = '6px';
@@ -4805,7 +4985,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       if (!labEngine) return;
       let boss = labEngine.enemies.find((e) => e.isBoss);
       if (!boss) {
-        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_fox';
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_zhulong';
         clearWorldEntities(labEngine);
         spawnSelectedEnemy();
         boss = labEngine.enemies.find((e) => e.isBoss);
@@ -4821,7 +5001,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       if (!labEngine) return;
       let boss = labEngine.enemies.find((e) => e.isBoss);
       if (!boss) {
-        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_catgod';
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_astrolabe';
         clearWorldEntities(labEngine);
         spawnSelectedEnemy();
         boss = labEngine.enemies.find((e) => e.isBoss);
@@ -4838,7 +5018,7 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       if (!labEngine) return;
       let boss = labEngine.enemies.find((e) => e.isBoss);
       if (!boss) {
-        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_catgod';
+        if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_zhulong';
         clearWorldEntities(labEngine);
         spawnSelectedEnemy();
         boss = labEngine.enemies.find((e) => e.isBoss);
@@ -4848,16 +5028,98 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
       }
     };
     gBossFx.append(bIntro, bUlt, bDefeat);
-    secBoss.appendChild(gBossFx);
+
+    const gBossPhase = document.createElement('div');
+    gBossPhase.className = 'dev-lab-grid-3';
+    gBossPhase.style.marginTop = '4px';
+    ([1, 2, 3] as const).forEach((ph) => {
+      const bp = document.createElement('button');
+      bp.type = 'button';
+      bp.className = 'dev-lab-btn';
+      bp.textContent = ph === 1 ? 'P1 常规' : ph === 2 ? 'P2 觉醒' : 'P3 狂暴';
+      bp.onclick = () => {
+        if (!labEngine) return;
+        let boss = labEngine.enemies.find((e) => e.isBoss);
+        if (!boss) {
+          if (!ENEMIES[state.enemyKind]?.isBoss) state.enemyKind = 'boss_zhulong';
+          clearWorldEntities(labEngine);
+          spawnSelectedEnemy();
+          boss = labEngine.enemies.find((e) => e.isBoss);
+        }
+        if (boss) labEngine.forceBossPhase(boss, ph);
+      };
+      gBossPhase.appendChild(bp);
+    });
+    secLabBoss.appendChild(gBossFx);
+    secLabBoss.appendChild(gBossPhase);
+
+    // V1.47 双王协战黄金 CP 试打区（支持 Attack Token 错峰大招与斩杀残存狂暴演播）
+    const secDuoBoss = document.createElement('div');
+    secDuoBoss.className = 'dev-lab-sec';
+    secDuoBoss.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">⚔️ 双王协战 (${DUO_BOSS_PAIRS.length} 组黄金 CP)</span><span style="font-size:10px;color:#fb7185;">D5/W50/W55+</span></div>`;
+    const gDuo = document.createElement('div');
+    gDuo.className = 'dev-lab-grid-2';
+    for (const pair of DUO_BOSS_PAIRS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'dev-lab-btn';
+      b.style.textAlign = 'left';
+      b.style.padding = '5px 7px';
+      b.innerHTML = `<div style="font-weight:700;color:${pair.accentColor};font-size:11px;">⚔️ ${pair.title}</div><div style="font-size:9px;color:#94a3b8;margin-top:1px;">${ENEMIES[pair.primary].name} × ${ENEMIES[pair.secondary].name}</div>`;
+      b.onclick = () => {
+        if (!labEngine) return;
+        clearWorldEntities(labEngine);
+        labEngine.spawnDuoBossPair(pair.id);
+      };
+      gDuo.appendChild(b);
+    }
+    const gDuoCtrl = document.createElement('div');
+    gDuoCtrl.className = 'dev-lab-grid-2';
+    gDuoCtrl.style.marginTop = '4px';
+    const bDuoUlt = document.createElement('button');
+    bDuoUlt.type = 'button';
+    bDuoUlt.className = 'dev-lab-btn accent';
+    bDuoUlt.textContent = '⚡ 测错峰令牌';
+    bDuoUlt.onclick = () => {
+      if (!labEngine) return;
+      let bosses = labEngine.getActiveBosses();
+      if (bosses.length < 2) {
+        clearWorldEntities(labEngine);
+        bosses = labEngine.spawnDuoBossPair('bamboo_twin');
+      }
+      if (bosses[0]) labEngine.triggerBossUltimate(bosses[0]);
+      if (bosses[1]) labEngine.triggerBossUltimate(bosses[1]);
+    };
+    const bDuoSurv = document.createElement('button');
+    bDuoSurv.type = 'button';
+    bDuoSurv.className = 'dev-lab-btn danger';
+    bDuoSurv.textContent = '🔥 测残存狂暴';
+    bDuoSurv.onclick = () => {
+      if (!labEngine) return;
+      let bosses = labEngine.getActiveBosses();
+      if (bosses.length < 2) {
+        clearWorldEntities(labEngine);
+        bosses = labEngine.spawnDuoBossPair('bamboo_twin');
+      }
+      if (bosses[0]) bosses[0].hp = 0;
+    };
+    gDuoCtrl.append(bDuoUlt, bDuoSurv);
+    secDuoBoss.appendChild(gDuo);
+    secDuoBoss.appendChild(gDuoCtrl);
+
+    panelEl.appendChild(secLabBoss);
+    panelEl.appendChild(secDuoBoss);
+    panelEl.appendChild(secLabElites);
     panelEl.appendChild(secBoss);
 
-    // 5 大独立小 Boss 级精英战将专属一键召唤区（带实时战将肖像！）
+    // 5 大经典独立小 Boss 级精英战将专属一键召唤区（4 大新晋战将已在上方独立分区展示，避免重复）
+    const classicElites = ELITE_AFFIX_LIST.filter((a) => !LAB_ELITE_AFFIX_LIST.includes(a));
     const secElites = document.createElement('div');
     secElites.className = 'dev-lab-sec';
-    secElites.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">⚡ 精英战将 (${ELITE_AFFIX_LIST.length})</span><span style="font-size:10px;color:#fbbf24;">独立小 Boss</span></div>`;
+    secElites.innerHTML = `<div class="dev-lab-sec-head"><span class="dev-lab-sec-title">⚡ 经典精英战将 (${classicElites.length})</span><span style="font-size:10px;color:#fbbf24;">独立小 Boss</span></div>`;
     const gElites = document.createElement('div');
     gElites.className = 'dev-lab-grid-2';
-    for (const aff of ELITE_AFFIX_LIST) {
+    for (const aff of classicElites) {
       const meta = ELITE_AFFIX_META[aff];
       const b = document.createElement('button');
       b.type = 'button';
@@ -5124,9 +5386,10 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     if (!labEngine) {
       labEngine = new GameEngine();
       labEngine.startNewRun(state.heroId, state.skinId, {}, { chapterId: state.chapterId });
+      labEngine.setArenaSize(state.arenaW, state.arenaH);
       labEngine.sandboxMode = true;
-      labEngine.playerX = ARENA_W / 2;
-      labEngine.playerY = ARENA_H / 2;
+      labEngine.playerX = labEngine.arenaW / 2;
+      labEngine.playerY = labEngine.arenaH / 2;
       clearWorldEntities(labEngine);
       labRenderer = new RigRenderer(canvas);
       ensureLabSoundHook();
@@ -5275,6 +5538,45 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
   });
 
   const perfBar = overlay.querySelector<HTMLDivElement>('#dev-lab-perfbar')!;
+  const arenaBar = overlay.querySelector<HTMLDivElement>('#dev-lab-arenabar')!;
+  const arenaReadoutEl = overlay.querySelector<HTMLSpanElement>('#dev-lab-arena-readout')!;
+  const arenaSyncBtn = overlay.querySelector<HTMLButtonElement>('#dev-lab-arena-sync')!;
+  const applyLabArenaSize = (w: number, h: number): void => {
+    const nextW = Math.max(ARENA_MIN_W, Math.min(ARENA_MAX_W, Math.round(w)));
+    const nextH = Math.max(ARENA_MIN_H, Math.min(ARENA_MAX_H, Math.round(h)));
+    state.arenaW = nextW;
+    state.arenaH = nextH;
+    labEngine?.setArenaSize(nextW, nextH);
+    arenaReadoutEl.textContent = `${nextW}×${nextH}`;
+    const key = `${nextW}x${nextH}`;
+    arenaBar.querySelectorAll<HTMLButtonElement>('[data-arena]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.arena === key);
+    });
+  };
+  arenaBar.addEventListener('click', (e) => e.stopPropagation());
+  arenaBar.querySelectorAll<HTMLButtonElement>('[data-arena]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const [wStr, hStr] = (btn.dataset.arena || '').split('x');
+      const w = Number(wStr);
+      const h = Number(hStr);
+      if (w > 0 && h > 0) applyLabArenaSize(w, h);
+    });
+  });
+  arenaBar.querySelectorAll<HTMLButtonElement>('[data-arena-step]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const dir = Number(btn.dataset.arenaStep) >= 0 ? 1 : -1;
+      applyLabArenaSize(state.arenaW + dir * 200, state.arenaH + dir * 160);
+    });
+  });
+  arenaSyncBtn.addEventListener('click', () => {
+    hooks.onArenaSizeChange?.(state.arenaW, state.arenaH);
+    const prev = arenaSyncBtn.textContent;
+    arenaSyncBtn.textContent = '✅ 已同步';
+    window.setTimeout(() => {
+      arenaSyncBtn.textContent = prev || '📌 同步实战';
+    }, 1300);
+  });
+
   perfBar.addEventListener('click', (e) => e.stopPropagation());
   perfBar.querySelectorAll<HTMLButtonElement>('[data-qual]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -5346,8 +5648,8 @@ export function mountDevVfxLab(hooks: DevVfxLabHooks = {}): void {
     const rect = canvas.getBoundingClientRect();
     const wx = labRenderer.camX + ((ev.clientX - rect.left) / rect.width) * labRenderer.viewW;
     const wy = labRenderer.camY + ((ev.clientY - rect.top) / rect.height) * labRenderer.viewH;
-    const clampedX = Math.max(48, Math.min(ARENA_W - 48, wx));
-    const clampedY = Math.max(48, Math.min(ARENA_H - 48, wy));
+    const clampedX = Math.max(48, Math.min(state.arenaW - 48, wx));
+    const clampedY = Math.max(48, Math.min(state.arenaH - 48, wy));
     if (state.sceneTab === 'enemies') {
       spawnSelectedEnemy(clampedX, clampedY, 1);
     } else {

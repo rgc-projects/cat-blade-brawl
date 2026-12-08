@@ -2,9 +2,9 @@ import './styles.css';
 
 import {
   ELEMENT_META,
+  ELITE_AFFIX_META,
   ENEMIES,
   ENEMY_CODEX_META,
-  getWeaponSellPrice,
   ITEMS,
   RESONANCE_RECIPES,
   SYNERGIES,
@@ -22,7 +22,11 @@ import {
   ENDLESS_APEX_BLESSINGS,
   getWavePreviewInfo,
 } from '@core/chapters';
-import { calculateDailyChallengeScore, getDailyChallengeSpec } from '@core/dailyChallenge';
+import {
+  calculateDailyChallengeScore,
+  getDailyChallengeGrade,
+  getDailyChallengeSpec,
+} from '@core/dailyChallenge';
 import { getSkinsForHero, HERO_LIST, HEROES, SKIN_BY_ID } from '@core/heroes';
 import { BlessingNextPreview, GameEngine, InputState, MAX_WEAPONS } from '@core/GameEngine';
 import {
@@ -87,6 +91,8 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const hudLayer = document.getElementById('hud-layer')!;
 const overlayRoot = document.getElementById('overlay-root')!;
 const hpText = document.getElementById('hud-hp-text')!;
+const shieldBadgeEl = document.getElementById('hud-shield-badge')!;
+const shieldCountEl = document.getElementById('hud-shield-count')!;
 const hpFill = document.getElementById('hud-hp-fill')!;
 const goldText = document.getElementById('hud-gold')!;
 const killsText = document.getElementById('hud-kills')!;
@@ -97,9 +103,14 @@ const hudStatusStrip = document.getElementById('hud-status-strip')!;
 const waveTitle = document.getElementById('hud-wave-title')!;
 const waveTimer = document.getElementById('hud-wave-timer')!;
 const bossBar = document.getElementById('hud-boss-bar')!;
+const bossSlot1El = document.getElementById('hud-boss-slot-1')!;
+const bossSlot2El = document.getElementById('hud-boss-slot-2')!;
 const bossNameEl = document.getElementById('hud-boss-name')!;
 const bossHpEl = document.getElementById('hud-boss-hp')!;
 const bossFillEl = document.getElementById('hud-boss-fill')!;
+const bossNameEl2 = document.getElementById('hud-boss-name-2')!;
+const bossHpEl2 = document.getElementById('hud-boss-hp-2')!;
+const bossFillEl2 = document.getElementById('hud-boss-fill-2')!;
 const bossWarnEl = document.getElementById('hud-boss-warning')!;
 const bossWarnNameEl = document.getElementById('hud-boss-warning-name')!;
 const swarmBannerEl = document.getElementById('hud-swarm-banner')!;
@@ -277,11 +288,17 @@ function showToast(msg: string, warn = false): void {
 
 let bossWarnTimer: number | null = null;
 function triggerBossWarningIfPresent(): void {
-  const boss = engine.getActiveBoss();
-  if (!boss) return;
-  bossWarnNameEl.textContent = ENEMIES[boss.kind].name;
+  const bosses = engine.getActiveBosses();
+  if (bosses.length === 0) return;
+  const spec = engine.getCurrentWaveSpec();
+  if (bosses.length >= 2) {
+    const pairPrefix = spec.duoTitle ? `双王 · ${spec.duoTitle}：` : '双王降临：';
+    bossWarnNameEl.textContent = `${pairPrefix}${ENEMIES[bosses[0].kind].name} × ${ENEMIES[bosses[1].kind].name}`;
+  } else {
+    bossWarnNameEl.textContent = ENEMIES[bosses[0].kind].name;
+  }
   bossWarnEl.classList.remove('hidden');
-  sound.playBossWarning(boss.kind);
+  sound.playBossWarning(bosses[0].kind);
   if (bossWarnTimer !== null) window.clearTimeout(bossWarnTimer);
   bossWarnTimer = window.setTimeout(() => {
     bossWarnEl.classList.add('hidden');
@@ -1304,6 +1321,7 @@ function paintEnemyThumbs(root: ParentNode): void {
 const hudCache = {
   showHud: false,
   hpStr: '',
+  shieldText: '',
   hpWidth: '',
   hpPulseState: '',
   goldStr: '',
@@ -1315,11 +1333,19 @@ const hudCache = {
   waveTimerStr: '',
   waveTimerColor: '',
   showBoss: false,
+  bossBarIsElite: false,
+  bossBarIsDuo: false,
+  bossBarIsSurvivor: false,
+  bossSlot1Cast: false,
+  bossSlot2Cast: false,
   arenaBannerId: 0,
   arenaBannerVisible: false,
   bossNameStr: '',
   bossHpStr: '',
   bossWidth: '',
+  bossNameStr2: '',
+  bossHpStr2: '',
+  bossWidth2: '',
   showSwarm: false,
   swarmTextStr: '',
   skillGlow: '',
@@ -1343,13 +1369,25 @@ function syncHud(): void {
   }
   if (!showHud) return;
 
-  const hpStr =
-    engine.playerShieldCharges > 0
-      ? `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp} · 🛡×${engine.playerShieldCharges}`
-      : `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
+  const hpStr = `${Math.ceil(engine.playerHp)}/${engine.stats.maxHp}`;
   if (hudCache.hpStr !== hpStr) {
     hudCache.hpStr = hpStr;
     hpText.textContent = hpStr;
+  }
+  const shieldCharges = Math.max(0, Math.floor(engine.playerShieldCharges));
+  const shieldMax = engine.stats.phaseShieldMax + Math.min(2, engine.getItemStackCount('guardian_aegis'));
+  const shieldText =
+    shieldCharges <= 0
+      ? ''
+      : shieldMax > 0
+        ? `${shieldCharges}/${shieldMax}`
+        : `×${shieldCharges}`;
+  if (hudCache.shieldText !== shieldText) {
+    hudCache.shieldText = shieldText;
+    shieldBadgeEl.classList.toggle('hidden', shieldText === '');
+    if (shieldText) {
+      shieldCountEl.textContent = shieldText;
+    }
   }
 function getArenaPropSvg(kind: 'heal' | 'overdrive' | 'magnet' | 'altar', size = 15): string {
   if (kind === 'heal') {
@@ -1486,33 +1524,85 @@ function getArenaPropSvg(kind: 'heal' | 'overdrive' | 'magnet' | 'altar', size =
     waveTimer.style.color = waveTimerColor;
   }
 
-  // Boss 专属顶部大血条（展示三阶段标识与护盾减伤提示）
-  const boss = engine.getActiveBoss();
-  const showBoss = Boolean(boss);
+  // Boss（单王/双王并排） & 独立精英战将顶部血条（双王持令牌放大招自动金色高亮；无 Boss 时展示战将琥珀血条！）
+  const activeBosses = engine.getActiveBosses();
+  const boss = activeBosses[0] ?? null;
+  const boss2 = activeBosses[1] ?? null;
+  const eliteChamp = boss ? null : engine.getActiveEliteChampion();
+  const barTarget = boss ?? eliteChamp;
+  const showBoss = Boolean(barTarget);
+  const barIsElite = Boolean(!boss && eliteChamp);
+  const barIsDuo = Boolean(boss && boss2);
+  const barIsSurvivor = Boolean(boss && !boss2 && boss.survivorBoosted);
   if (hudCache.showBoss !== showBoss) {
     hudCache.showBoss = showBoss;
     bossBar.classList.toggle('hidden', !showBoss);
   }
+  if (hudCache.bossBarIsElite !== barIsElite) {
+    hudCache.bossBarIsElite = barIsElite;
+    bossBar.classList.toggle('is-elite-bar', barIsElite);
+  }
+  if (hudCache.bossBarIsDuo !== barIsDuo) {
+    hudCache.bossBarIsDuo = barIsDuo;
+    bossBar.classList.toggle('is-duo-bar', barIsDuo);
+    bossSlot2El.classList.toggle('hidden', !barIsDuo);
+  }
+  if (hudCache.bossBarIsSurvivor !== barIsSurvivor) {
+    hudCache.bossBarIsSurvivor = barIsSurvivor;
+    bossBar.classList.toggle('is-survivor-bar', barIsSurvivor);
+  }
+
+  const formatBossBarLabel = (b: typeof boss, compact: boolean): string => {
+    if (!b) return '';
+    const isCastingUlt = engine.bossUltTokenOwnerId === b.id && (b.bossUltTimer ?? 0) > 0;
+    const ltActive = !compact && engine.hasActiveBossLieutenant();
+    const breakActive = Boolean(b.bossBreakTimer && b.bossBreakTimer > 0);
+    const phaseTag = isCastingUlt
+      ? ' · ⚡奥义'
+      : b.survivorBoosted
+        ? ' · 🔥残存暴走'
+        : b.kind === 'boss_catgod' && engine.hasActiveBossPylon()
+          ? compact
+            ? ' · 🛡护盾塔'
+            : ' · 🛡护盾塔(40%减伤)'
+          : b.kind === 'boss_twins' && b.twinShieldSide === 'sun'
+            ? ' · 🛡曦和启盾(转打望舒)'
+            : b.kind === 'boss_twins' && b.twinShieldSide === 'moon'
+              ? ' · 🛡望舒启盾(集火曦和)'
+              : b.kind === 'boss_xuanwu' && (b.overheatTimer ?? 0) > 0
+                ? compact
+                  ? ' · 🔥开壳破核'
+                  : ' · 🔥散热开壳(+45%破核)'
+                : ltActive
+                  ? ' · ⚔护卫副官在场(击破破防)'
+                  : breakActive
+                    ? compact
+                      ? ' · ⚡破防'
+                      : ' · ⚡破防易伤(+22%)'
+                    : b.isMidBoss
+                      ? b.bossPhase === 2
+                        ? ' · ⚔中段 P2'
+                        : ' · ⚔中段首领'
+                      : b.bossPhase === 3
+                        ? compact
+                          ? ' · P3'
+                          : ' · ★P3 终焉狂暴'
+                        : b.bossPhase === 2
+                          ? compact
+                            ? ' · P2'
+                            : ' · ★P2 阶段觉醒'
+                          : ' · P1';
+    return `${ENEMIES[b.kind].name}${phaseTag}`;
+  };
+
   if (boss) {
     if (engine.phase === 'combat' && !engine.paused) {
       const activeTheme = engine.endlessMode ? 'endless' : engine.chapterId;
-      sound.setMusicState(activeTheme, 'boss', boss.bossPhase ?? 1);
+      sound.setActiveBossKind(boss.kind);
+      const maxPhase = Math.max(boss.bossPhase ?? 1, boss2?.bossPhase ?? 1) as 1 | 2 | 3;
+      sound.setMusicState(activeTheme, 'boss', maxPhase);
     }
-    const ltActive = engine.hasActiveBossLieutenant();
-    const breakActive = Boolean(boss.bossBreakTimer && boss.bossBreakTimer > 0);
-    const phaseTag =
-      boss.kind === 'boss_catgod' && engine.hasActiveBossPylon()
-        ? ' · 🛡护盾塔(40%减伤)'
-        : ltActive
-          ? ' · ⚔护卫副官在场(击破破防)'
-          : breakActive
-            ? ' · ⚡破防易伤(+22%)'
-            : boss.bossPhase === 3
-              ? ' · ★P3 终焉狂暴'
-              : boss.bossPhase === 2
-                ? ' · ★P2 阶段觉醒'
-                : ' · P1';
-    const bossNameStr = `${ENEMIES[boss.kind].name}${phaseTag}`;
+    const bossNameStr = formatBossBarLabel(boss, barIsDuo);
     if (hudCache.bossNameStr !== bossNameStr) {
       hudCache.bossNameStr = bossNameStr;
       bossNameEl.textContent = bossNameStr;
@@ -1526,6 +1616,57 @@ function getArenaPropSvg(kind: 'heal' | 'overdrive' | 'magnet' | 'altar', size =
     if (hudCache.bossWidth !== bossWidth) {
       hudCache.bossWidth = bossWidth;
       bossFillEl.style.width = bossWidth;
+    }
+    const slot1Cast = barIsDuo && engine.bossUltTokenOwnerId === boss.id && (boss.bossUltTimer ?? 0) > 0;
+    if (hudCache.bossSlot1Cast !== slot1Cast) {
+      hudCache.bossSlot1Cast = slot1Cast;
+      bossSlot1El.classList.toggle('is-casting-ult', slot1Cast);
+    }
+
+    if (boss2) {
+      const bossNameStr2 = formatBossBarLabel(boss2, true);
+      if (hudCache.bossNameStr2 !== bossNameStr2) {
+        hudCache.bossNameStr2 = bossNameStr2;
+        bossNameEl2.textContent = bossNameStr2;
+      }
+      const bossHpStr2 = `${Math.max(0, Math.ceil(boss2.hp))}/${boss2.maxHp}`;
+      if (hudCache.bossHpStr2 !== bossHpStr2) {
+        hudCache.bossHpStr2 = bossHpStr2;
+        bossHpEl2.textContent = bossHpStr2;
+      }
+      const bossWidth2 = `${Math.max(0, (boss2.hp / boss2.maxHp) * 100).toFixed(1)}%`;
+      if (hudCache.bossWidth2 !== bossWidth2) {
+        hudCache.bossWidth2 = bossWidth2;
+        bossFillEl2.style.width = bossWidth2;
+      }
+      const slot2Cast = engine.bossUltTokenOwnerId === boss2.id && (boss2.bossUltTimer ?? 0) > 0;
+      if (hudCache.bossSlot2Cast !== slot2Cast) {
+        hudCache.bossSlot2Cast = slot2Cast;
+        bossSlot2El.classList.toggle('is-casting-ult', slot2Cast);
+      }
+    }
+  } else if (eliteChamp) {
+    if (hudCache.bossSlot1Cast) {
+      hudCache.bossSlot1Cast = false;
+      bossSlot1El.classList.remove('is-casting-ult');
+    }
+    const em = eliteChamp.eliteAffix ? ELITE_AFFIX_META[eliteChamp.eliteAffix] : null;
+    const eliteNameStr = em
+      ? `⚡ 战将 · ${em.championName} [${em.label}]`
+      : `⚡ 金冠战将 · ${ENEMIES[eliteChamp.kind].name}`;
+    if (hudCache.bossNameStr !== eliteNameStr) {
+      hudCache.bossNameStr = eliteNameStr;
+      bossNameEl.textContent = eliteNameStr;
+    }
+    const eliteHpStr = `${Math.max(0, Math.ceil(eliteChamp.hp))}/${eliteChamp.maxHp}`;
+    if (hudCache.bossHpStr !== eliteHpStr) {
+      hudCache.bossHpStr = eliteHpStr;
+      bossHpEl.textContent = eliteHpStr;
+    }
+    const eliteWidth = `${Math.max(0, (eliteChamp.hp / eliteChamp.maxHp) * 100).toFixed(1)}%`;
+    if (hudCache.bossWidth !== eliteWidth) {
+      hudCache.bossWidth = eliteWidth;
+      bossFillEl.style.width = eliteWidth;
     }
   }
 
@@ -2022,6 +2163,14 @@ function renderLobbyOverlay(): void {
   const dailyState = progressStore.getDailyChallengeState();
   const dailyHero = HEROES[dailySpec.heroId];
   const dailyChapter = CHAPTERS[dailySpec.chapterId];
+  const dailyMidBossName = ENEMIES[dailySpec.midBossKind].name;
+  const dailyFinalBossLabel = dailySpec.finalBossKind2
+    ? `${dailySpec.duoTitle ?? '双王'}（${ENEMIES[dailySpec.finalBossKind].name} × ${ENEMIES[dailySpec.finalBossKind2].name}）`
+    : ENEMIES[dailySpec.finalBossKind].name;
+  const dailyBestGrade =
+    dailyState.bestScoreToday > 0
+      ? getDailyChallengeGrade(dailyState.bestScoreToday, dailyState.clearedToday)
+      : null;
 
   const modeOptions: Array<{ key: ChapterId | 'endless' | 'daily'; unlocked: boolean; lockMsg: string }> = [
     ...CHAPTER_LIST.map((ch) => ({
@@ -2116,7 +2265,7 @@ function renderLobbyOverlay(): void {
           <span class="mutator-chip boon" style="color:${dailySpec.boon.color};border-color:${dailySpec.boon.color}66;" title="${dailySpec.boon.desc}">${dailySpec.boon.icon} ${dailySpec.boon.name}</span>
           <span class="mutator-chip risk" style="color:${dailySpec.risk.color};border-color:${dailySpec.risk.color}66;" title="${dailySpec.risk.desc}">${dailySpec.risk.icon} ${dailySpec.risk.name}</span>
         </div>
-        <span class="crisis-bar-desc" style="color:#fde047;">指定 ${dailyHero.name}（免费）· ${dailyState.bestScoreToday > 0 ? `今日最高 ${dailyState.bestScoreToday} 分` : '参与 +80 / 首通 +240 星尘'}</span>
+        <span class="crisis-bar-desc" style="color:#fde047;">W6 ${dailyMidBossName} → W12 ${dailyFinalBossLabel} · ${dailyBestGrade ? `<b class="daily-grade-pill" style="color:${dailyBestGrade.color};border-color:${dailyBestGrade.color}88;">${dailyBestGrade.grade}</b> ${dailyState.bestScoreToday}分` : '三档共 +420 星尘'}</span>
       </div>
     `
     : !selectedEndless
@@ -2674,12 +2823,22 @@ function renderLobbyOverlay(): void {
       <div class="daily-run-info">
         <div class="daily-run-head">
           <span class="daily-run-badge">⚡ 每日异变特训</span>
-          <strong>${dailyHero.name} · ${dailyChapter.name}（12波 · 固定种子）</strong>
-          <span class="daily-run-score">${dailyState.bestScoreToday > 0 ? `今日最高 ${dailyState.bestScoreToday} 分` : '参与 +80 / 首通 +240 星尘'}</span>
+          <strong>${dailyHero.name}（免费）· ${dailyChapter.name}（12波 · 固定种子）</strong>
+          <span class="daily-run-score">${dailyBestGrade ? `<b class="daily-grade-pill" style="color:${dailyBestGrade.color};border-color:${dailyBestGrade.color}88;">${dailyBestGrade.grade} · ${dailyBestGrade.label}</b> ${dailyState.bestScoreToday} 分` : '三档奖励共 +420 星尘'}</span>
+        </div>
+        <div class="daily-boss-lineup">
+          <span>⚔️ 中段 W6：<b>${dailyMidBossName}</b></span>
+          <span class="daily-boss-sep">→</span>
+          <span>👑 关底 W12：<b>${dailyFinalBossLabel}</b></span>
         </div>
         <div class="daily-run-mutators">
           <span class="mutator-chip boon" style="color:${dailySpec.boon.color};border-color:${dailySpec.boon.color}66;">${dailySpec.boon.icon} ${dailySpec.boon.name}：${dailySpec.boon.desc}</span>
           <span class="mutator-chip risk" style="color:${dailySpec.risk.color};border-color:${dailySpec.risk.color}66;">${dailySpec.risk.icon} ${dailySpec.risk.name}：${dailySpec.risk.desc}</span>
+        </div>
+        <div class="daily-stage-chips">
+          <span class="daily-stage-chip ${dailyState.participationClaimedToday ? 'done' : ''}">${dailyState.participationClaimedToday ? '✓' : '①'} 参与特训 +80</span>
+          <span class="daily-stage-chip ${dailyState.midRewardClaimedToday ? 'done' : ''}">${dailyState.midRewardClaimedToday ? '✓' : '②'} 破中段首领(W6) +100</span>
+          <span class="daily-stage-chip ${dailyState.clearRewardClaimedToday ? 'done' : ''}">${dailyState.clearRewardClaimedToday ? '✓' : '③'} 关底通关(W12) +240</span>
         </div>
       </div>
       <button id="btn-launch-daily-challenge" class="btn btn-cyan daily-run-btn" type="button">
@@ -2804,7 +2963,7 @@ function renderLobbyOverlay(): void {
       : `<div style="font-size:12px;color:#64748b;">暂无无尽突围记录（通关第 1 章后即可解锁无尽模式冲榜）</div>`;
 
   const codexWeaponsCount = snap.codex.weapons.length;
-  const codexEnemyKeys = Object.keys(ENEMIES).filter((k) => k !== 'boss');
+  const codexEnemyKeys = Object.keys(ENEMIES).filter((k) => !ENEMIES[k as EnemyKind]?.labOnly);
   const codexEnemiesCount = codexEnemyKeys.filter((k) => snap.codex.enemies.includes(k)).length;
   const codexBlessingsCount = snap.codex.blessings.length;
   const codexTotalDiscovered = codexWeaponsCount + codexEnemiesCount + codexBlessingsCount;
@@ -2814,7 +2973,15 @@ function renderLobbyOverlay(): void {
   const isWeaponMelee = (w: (typeof WEAPON_LIST)[number]): boolean => w.style === 'slash' || w.style === 'thrust';
   const getEnemyCategory = (kind: EnemyKind): Exclude<CodexEnemyFilter, 'all'> => {
     if (ENEMIES[kind].isBoss) return 'boss';
-    if (kind === 'mage' || kind === 'parasol' || kind === 'lantern' || kind === 'turret' || kind === 'splitter' || kind === 'frost_archer') {
+    if (
+      kind === 'mage' ||
+      kind === 'parasol' ||
+      kind === 'lantern' ||
+      kind === 'turret' ||
+      kind === 'splitter' ||
+      kind === 'frost_archer' ||
+      kind === 'loot_goblin'
+    ) {
       return 'special';
     }
     return 'melee';
@@ -3442,7 +3609,7 @@ function renderLobbyOverlay(): void {
             <div class="setting-row setting-row-stack">
               <div class="setting-meta">
                 <div class="setting-name">适龄提示与隐私协议</div>
-                <div class="setting-sub">猫刃突围 V1.45 · 本地进度自动保护</div>
+                <div class="setting-sub">猫刃突围 V1.50 · 本地进度自动保护</div>
               </div>
               <div class="setting-btn-group">
                 <button id="btn-open-age-from-settings" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;" type="button">12+ 说明</button>
@@ -3514,7 +3681,7 @@ function renderLobbyOverlay(): void {
                         ? `开新局前会自动结算旧局 <strong style="color:#fde047;">+${savedPendingDust} 星尘</strong>${
                             savedDeltaKills > 0 ? ` 与 <strong style="color:#e2e8f0;">${savedDeltaKills}</strong> 累计击败` : ''
                           }，武器熟练度、每日悬赏与成就全部保留。`
-                        : '旧局尚无新增未结算击杀，覆盖不会影响已有的局外星尘与养成进度。'
+                        : '旧局尚无新增未结算击败，覆盖不会影响已有的局外星尘与养成进度。'
                     }</span>
                   </div>
                 </div>
@@ -3975,7 +4142,7 @@ function renderLobbyOverlay(): void {
       <div class="topbar lobby-topbar">
         <div class="brand-block">
           <div class="brand-title">猫刃突围</div>
-          <span class="brand-code">V1.45</span>
+          <span class="brand-code">V1.50</span>
           <button id="btn-lobby-title-badge" class="pill lobby-title-pill" type="button" title="点击切换星穹功勋称号" style="color:${rankInfo.equippedTitle.color};border-color:${rankInfo.equippedTitle.color}55;background:${rankInfo.equippedTitle.bg};">
             <span>${rankInfo.equippedTitle.icon}</span>
             <span>${rankInfo.equippedTitle.titleName}</span>
@@ -5159,8 +5326,14 @@ function renderShopOverlay(): void {
             .join('') + elemPill;
 
         const targetTier = willMerge ? ((tier + 1) as WeaponTier) : tier;
+        const ocEvoText =
+          nextOcLv <= 10
+            ? '✦ 超限突破：武器基伤 +15% · 攻速 +2.5% · 暴击 +1.5%'
+            : nextOcLv <= 13
+              ? '✦ 深度超限：武器基伤 +15% · 暴击 +1.5%（攻速已极速）'
+              : '✦ 极境超限：武器基伤 +15%（攻速/暴击已满阶）';
         const evoLine = willOverclock
-          ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">✦ 超限突破：武器基伤 +15% · 攻速 +2.5% · 暴击 +1.5%</div>`
+          ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">${ocEvoText}</div>`
           : targetTier >= 4 && def.evolutionT4
             ? `<div style="font-size:10.5px;color:#fde047;font-weight:800;">★ 神阶质变：${def.evolutionT4}</div>`
             : targetTier >= 3 && def.evolutionT3
@@ -5298,7 +5471,7 @@ function renderShopOverlay(): void {
     const tm = TIER_META[w.tier];
     const isOc = w.overclockLevel > 0;
     const tierText = isOc ? `✦${tm.label}+${w.overclockLevel}` : tm.label;
-    const sellPrice = getWeaponSellPrice(w.defId, w.tier);
+    const sellPrice = engine.getWeaponSellValue(w);
     const isPicked = selectedSellUid === w.uid;
     rackSlots.push(`
       <div class="rack-slot ${isOc ? 'is-overclock' : ''} ${isPicked ? 'picked' : ''}" ${isOc ? '' : `style="border-color:${isPicked ? '#fbbf24' : tm.color}"`} data-rack-pick="${w.uid}" title="点击查看「${def.name}·${tierText}」详细数值或出售">
@@ -5324,7 +5497,7 @@ function renderShopOverlay(): void {
         const tierText = isOc ? `✦ ${tm.label}+${sel.overclockLevel}` : tm.label;
         const mastery = engine.getWeaponMasteryBonuses(sel.defId);
         const masteryLv = progressStore.getWeaponMastery(sel.defId).level;
-        const sellPrice = getWeaponSellPrice(sel.defId, sel.tier);
+        const sellPrice = engine.getWeaponSellValue(sel);
         const effDmg = Math.round(
           engine.getWeaponEffectiveBaseDamage(def) *
             tm.dmgMult *
@@ -5476,13 +5649,13 @@ function renderShopOverlay(): void {
   const canAdReroll = engine.canAdRerollShop();
   const desktopAdRerollLabel =
     remAdRun <= 0
-      ? `本局广告已满 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
+      ? `本局免费已领完 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
       : engine.shopFreeRerollsUsed >= engine.maxAdRerollsPerWave
         ? `本波已用 (本局余${remAdRun})`
         : `${ICONS.play(12)} 看广告免费刷新 (余${remAdRun}次)`;
   const mobAdRerollLabel =
     remAdRun <= 0
-      ? `广告已满 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
+      ? `免费已领完 (${engine.shopFreeRerollsTotalUsed}/${maxAdRun})`
       : engine.shopFreeRerollsUsed >= engine.maxAdRerollsPerWave
         ? `本波已用 (余${remAdRun})`
         : `${ICONS.play(12)} 广告刷新 (余${remAdRun})`;
@@ -5521,7 +5694,7 @@ function renderShopOverlay(): void {
               engine.hasDailyMutator('fate_shelf')
                 ? `🎲 命运货架禁刷（7折）`
                 : engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
-                  ? `${ICONS.refresh(13)} 金币刷新已满 (0/${engine.maxGoldRerollsPerWave})`
+                  ? `${ICONS.refresh(13)} 本波已刷完 (0/${engine.maxGoldRerollsPerWave})`
                   : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
@@ -5602,7 +5775,7 @@ function renderShopOverlay(): void {
           <button class="btn btn-ghost" data-reroll-gold="1" type="button" ${!engine.canGoldRerollShop() ? 'disabled' : ''}>
             ${
               engine.shopGoldRerollsUsed >= engine.maxGoldRerollsPerWave
-                ? `${ICONS.refresh(13)} 已满 (0/${engine.maxGoldRerollsPerWave})`
+                ? `${ICONS.refresh(13)} 已刷完 (0/${engine.maxGoldRerollsPerWave})`
                 : `${ICONS.refresh(13)} 刷新 ${ICONS.coin(13)}${engine.shopRerollCost} (${engine.maxGoldRerollsPerWave - engine.shopGoldRerollsUsed}/${engine.maxGoldRerollsPerWave})`
             }
           </button>
@@ -5811,35 +5984,33 @@ function renderBlessingOverlay(): void {
     .map((b) => {
       const preview = engine.getNextBlessingPreview(b.id);
       const ownedStacks = preview?.ownedStacks ?? engine.getBlessingStackCount(b.id);
+      const isBreakthrough = Boolean(preview && preview.isDiminished);
+      const breakthroughLv = Math.max(1, (preview?.nextStack ?? ownedStacks + 1) - 2);
       const stackText = b.maxStacks
         ? ` · 已叠 ${ownedStacks}/${b.maxStacks}`
-        : ownedStacks > 0
-          ? ` · 已拥 ×${ownedStacks}`
-          : '';
-      const diminishBadge =
-        preview && preview.isDiminished
-          ? `<span class="blessing-diminish-pill">第 ${preview.nextStack} 层 · 递减 ${Math.round(preview.scale * 100)}%</span>`
-          : '';
+        : isBreakthrough
+          ? ` · 已满阶 (×${ownedStacks})`
+          : ownedStacks > 0
+            ? ` · Lv.${ownedStacks}`
+            : '';
+      const breakthroughBadge = isBreakthrough
+        ? `<span class="blessing-breakthrough-pill">✦ 超限突破 +${breakthroughLv}</span>`
+        : '';
       const descText = formatBlessingDynamicDescription(b, preview);
       return `
-      <button class="blessing-card ${preview?.isDiminished ? 'is-diminished' : ''}" type="button" data-pick-blessing="${b.id}" style="border-color:${b.color}">
+      <button class="blessing-card ${isBreakthrough ? 'is-breakthrough' : ''}" type="button" data-pick-blessing="${b.id}" style="border-color:${b.color}">
         <div style="display:flex;align-items:center;gap:10px;width:100%;">
           ${getBlessingIconSvg(b.id, b.color, 38)}
           <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;flex:1;">
             <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
               <span class="blessing-tag" style="color:${b.color};background:${b.color}22">${b.tag}${stackText}</span>
-              ${diminishBadge}
+              ${breakthroughBadge}
             </div>
-            <div class="blessing-name" style="color:${b.color}">${b.name}</div>
+            <div class="blessing-name" style="color:${isBreakthrough ? '#fef08a' : b.color}">${b.name}</div>
           </div>
         </div>
         <div class="blessing-desc">${descText}</div>
-        ${
-          preview?.isDiminished
-            ? `<div class="blessing-diminish-note">已按本次实得折算（常规祝福第 3 层起平滑递减）</div>`
-            : ''
-        }
-        <div style="font-size:11.5px;font-weight:800;color:#fef08a;">点击激活此祝福 →</div>
+        <div class="blessing-cta ${isBreakthrough ? 'is-breakthrough' : ''}">${isBreakthrough ? '✦ 点击超限突破 →' : '点击激活此祝福 →'}</div>
       </button>
     `;
     })
@@ -6106,7 +6277,7 @@ function renderPauseOverlay(): void {
                     ? ` 与 <strong style="color:#e2e8f0;">${settlePreview.deltaKills}</strong> 累计击败`
                     : ''
                 }，武器熟练度、每日悬赏与成就全部保留。`
-              : '本局尚无新增击杀，退出不会影响已有的局外星尘与养成进度。'
+              : '本局尚无新增击败，退出不会影响已有的局外星尘与养成进度。'
           }</span>
         </div>
       </div>
@@ -6513,6 +6684,8 @@ function renderOverlay(): void {
           engine.elapsedSec,
           isWin,
           engine.hasDailyMutator('no_revive_bounty'),
+          engine.hasDailyMutator('duo_boss'),
+          engine.hasDailyMutator('swarm_rush'),
         )
       : 0;
     lastRunUnlocks = progressStore.recordRunResult(
@@ -6622,7 +6795,7 @@ function renderOverlay(): void {
   const earnedDust = lastRunUnlocks.stardustEarned;
   const chapterName = CHAPTERS[engine.chapterId].name;
   const nextChapter =
-    isWin && !engine.endlessMode
+    isWin && !engine.endlessMode && !engine.dailyChallenge
       ? engine.chapterId === 'bamboo'
         ? CHAPTERS.shrine
         : engine.chapterId === 'shrine'
@@ -6639,7 +6812,7 @@ function renderOverlay(): void {
       secondaryBtns.push(`<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`);
     }
     secondaryBtns.push(`<button id="btn-continue-endless" class="btn btn-cyan">${ICONS.play(12)} 携装续战 ∞ 无尽</button>`);
-  } else if (isWin && !engine.endlessMode && progressStore.isEndlessUnlocked()) {
+  } else if (isWin && !engine.endlessMode && !engine.dailyChallenge && progressStore.isEndlessUnlocked()) {
     primaryBtnHtml = `<button id="btn-continue-endless" class="btn btn-primary result-primary-btn">${ICONS.play(13)} 携当前装备续战 ∞ 无尽 ${ICONS.arrowRight(14)}</button>`;
     if (!doubledStardustThisRun && earnedDust > 0) {
       secondaryBtns.push(`<button id="btn-double-stardust" class="btn btn-ad">${ICONS.play(12)} 双倍星尘 (+${earnedDust})</button>`);
@@ -6724,16 +6897,50 @@ function renderOverlay(): void {
     `result:${engine.phase}:w${engine.waveIndex}`,
     resultDetailsOpen ? 'result-detail' : '',
   );
+  const dailyResultBannerHtml = engine.dailyChallenge
+    ? (() => {
+        const dcScore = calculateDailyChallengeScore(
+          engine.waveIndex + 1,
+          engine.totalKills,
+          engine.playerHp / Math.max(1, engine.stats.maxHp),
+          engine.elapsedSec,
+          isWin,
+          engine.hasDailyMutator('no_revive_bounty'),
+          engine.hasDailyMutator('duo_boss'),
+          engine.hasDailyMutator('swarm_rush'),
+        );
+        const dcGrade = getDailyChallengeGrade(dcScore, isWin);
+        const dcState = progressStore.getDailyChallengeState();
+        return `
+          <div class="result-daily-banner" style="border-color:${dcGrade.color}66;">
+            <div class="result-daily-grade" style="color:${dcGrade.color};border-color:${dcGrade.color}99;background:${dcGrade.color}1a;">${dcGrade.grade}</div>
+            <div class="result-daily-meta">
+              <div class="result-daily-top">
+                <strong style="color:${dcGrade.color};">⚡ 每日特训 · ${dcGrade.label}</strong>
+                <span>本局 <b>${dcScore}</b> 分 · 今日最高 <b>${dcState.bestScoreToday}</b> 分</span>
+              </div>
+              <div class="daily-stage-chips">
+                <span class="daily-stage-chip ${dcState.participationClaimedToday ? 'done' : ''}">${dcState.participationClaimedToday ? '✓' : '①'} 参与 +80</span>
+                <span class="daily-stage-chip ${dcState.midRewardClaimedToday ? 'done' : ''}">${dcState.midRewardClaimedToday ? '✓' : '②'} 破W6 +100</span>
+                <span class="daily-stage-chip ${dcState.clearRewardClaimedToday ? 'done' : ''}">${dcState.clearRewardClaimedToday ? '✓' : '③'} 通关 +240</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })()
+    : '';
+
   overlayRoot.innerHTML = `
     <div class="modal-card result-card result-card-compact" style="text-align:center;">
       <div class="result-head">
-        <div class="brand-title result-title">${isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
+        <div class="brand-title result-title">${engine.dailyChallenge ? (isWin ? '每日特训 · 突围成功' : '每日特训结算') : isWin ? `${chapterName} · 突围成功` : engine.endlessMode ? '无尽突围结算' : '力竭倒下'}</div>
         <div class="result-sub">
           ${engine.getActiveHero().name}（${engine.getActiveSkin().name}） · 第 ${engine.waveIndex + 1}${engine.endlessMode ? '' : `/${engine.getTotalWavesInChapter()}`} 波
         </div>
       </div>
 
       <div class="result-body">
+        ${dailyResultBannerHtml}
         <div class="stardust-reward-box">
           ${ICONS.stardust(15)} 本局获得星尘 <strong>+${doubledStardustThisRun ? earnedDust * 2 : earnedDust}</strong>（总计 ${snap.stardust}）
         </div>
@@ -7106,6 +7313,10 @@ requestAnimationFrame(loop);
   const fillEl = document.getElementById('splash-prog-fill');
   const statusEl = document.getElementById('splash-status');
   const ctaEl = document.getElementById('btn-splash-enter');
+  const splashAgeBtn = document.getElementById('btn-splash-age');
+  const splashAgeLinkBtn = document.getElementById('btn-splash-age-link');
+  const splashPrivacyBtn = document.getElementById('btn-splash-privacy');
+  const splashLegalModalEl = document.getElementById('splash-legal-modal');
 
   // 立即静默预拉取当前地图的大厅与战斗高保真 MP3 字节流
   const activeTheme = selectedEndless ? 'endless' : selectedChapterId;
@@ -7120,9 +7331,63 @@ requestAnimationFrame(loop);
     ctaEl?.classList.add('ready');
   }, 420);
 
+  let splashModalOpen = false;
+  const closeSplashLegalModal = (): void => {
+    splashModalOpen = false;
+    if (splashLegalModalEl) {
+      splashLegalModalEl.classList.add('hidden');
+      splashLegalModalEl.innerHTML = '';
+    }
+  };
+  const openSplashLegalModal = (kind: 'age' | 'privacy'): void => {
+    if (!splashLegalModalEl) return;
+    sound.unlockAudio();
+    sound.playUiClick();
+    splashModalOpen = true;
+    const title = kind === 'age' ? AGE_RATING_TITLE : PRIVACY_POLICY_TITLE;
+    const lines = kind === 'age' ? AGE_RATING_CONTENT : PRIVACY_POLICY_CONTENT;
+    splashLegalModalEl.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-header">
+          <div class="brand-title" style="font-size:19px;">${title}</div>
+          <button id="btn-close-splash-legal" class="btn btn-ghost" type="button" style="padding:6px 12px;">关闭</button>
+        </div>
+        <div class="legal-body">
+          ${lines.map((line) => `<div>${line}</div>`).join('')}
+        </div>
+      </div>
+    `;
+    splashLegalModalEl.classList.remove('hidden');
+    splashLegalModalEl.querySelector('#btn-close-splash-legal')?.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      sound.playUiClick();
+      closeSplashLegalModal();
+    });
+  };
+
+  splashLegalModalEl?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (ev.target === splashLegalModalEl) {
+      sound.playUiClick();
+      closeSplashLegalModal();
+    }
+  });
+  splashAgeBtn?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openSplashLegalModal('age');
+  });
+  splashAgeLinkBtn?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openSplashLegalModal('age');
+  });
+  splashPrivacyBtn?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    openSplashLegalModal('privacy');
+  });
+
   let dismissed = false;
   const dismissSplash = (): void => {
-    if (dismissed) return;
+    if (dismissed || splashModalOpen) return;
     dismissed = true;
     sound.unlockAudio();
     sound.playUiClick();
@@ -7138,6 +7403,11 @@ requestAnimationFrame(loop);
 
   splashEl.addEventListener('click', dismissSplash);
   splashEl.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && splashModalOpen) {
+      ev.preventDefault();
+      closeSplashLegalModal();
+      return;
+    }
     if (ev.key === 'Enter' || ev.key === ' ') {
       ev.preventDefault();
       dismissSplash();
@@ -7236,6 +7506,9 @@ if (import.meta.env.DEV) {
           engine.paused = wasPausedBeforeLab;
         }
         syncMusicMode();
+      },
+      onArenaSizeChange: (w: number, h: number) => {
+        engine.setArenaSize(w, h);
       },
     });
   });

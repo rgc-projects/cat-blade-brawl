@@ -35,6 +35,7 @@ type SfxDspOverride = LaserBeamDsp & { out: AudioNode; pitch: number; gain: numb
 
 export type BossVoiceKind = 'boss_samurai' | 'boss_fox' | 'boss_catgod' | 'boss';
 export type HeroVoiceId = 'star_cat' | 'flame_fox' | 'mecha_cat' | 'frost_blade' | 'cyber_rabbit' | 'shadow_king';
+export type ArcZapClipMode = 'alternate' | 'only_a' | 'only_b';
 
 /** V1.44 正式版默认静默的高频/冗余行为清单（按实机听感定稿：关闭杂乱底噪，保留核心武器与生死交互反馈） */
 export const DEFAULT_MUTED_PROD_SOUND_EVENTS: ReadonlySet<SoundEvent> = new Set<SoundEvent>([
@@ -1064,6 +1065,7 @@ export class SoundEngine {
   private readonly prodSfxBufs = new Map<string, AudioBuffer>();
   private readonly prodSfxLoading = new Set<string>();
   private arcProdRR = 0;
+  private arcZapClipMode: ArcZapClipMode = 'only_b';
   private laserUseProdSample = true;
   private laserStyle: LaserSynthStyle = DEFAULT_LASER_STYLE;
   private readonly laserBuffers = new Map<LaserSynthStyle, AudioBuffer>();
@@ -1179,6 +1181,12 @@ export class SoundEngine {
   public setActiveBossKind(kind?: string | null): void {
     if (kind === 'boss_samurai' || kind === 'boss_fox' || kind === 'boss_catgod' || kind === 'boss') {
       this.activeBossKind = kind;
+    } else if (kind === 'boss_taotie' || kind === 'boss_zhulong') {
+      this.activeBossKind = 'boss_samurai';
+    } else if (kind === 'boss_spider' || kind === 'boss_twins') {
+      this.activeBossKind = 'boss_fox';
+    } else if (kind === 'boss_astrolabe' || kind === 'boss_xuanwu') {
+      this.activeBossKind = 'boss_catgod';
     }
   }
 
@@ -4215,6 +4223,14 @@ export class SoundEngine {
     return true;
   }
 
+  public getArcZapClipMode(): ArcZapClipMode {
+    return this.arcZapClipMode;
+  }
+
+  public setArcZapClipMode(mode: ArcZapClipMode): void {
+    this.arcZapClipMode = mode;
+  }
+
   public getLaserUseProdSample(): boolean {
     return this.laserUseProdSample;
   }
@@ -4636,8 +4652,15 @@ export class SoundEngine {
           const j = this.jitter(0.08);
           const w = this.getWeaponMixGain();
           if (!opts?.forceLegacyV143) {
-            // V1.44 默认定稿：采用实机选定的 CC0 高压跳弧实录（./audio/sfx/arc_zap_a/b.mp3，7.6KB）
-            const clipKey = this.arcProdRR++ % 2 === 0 ? 'arc_zap_a' : 'arc_zap_b';
+            // V1.44 默认定稿：采用实机选定的 CC0 高压跳弧实录（./audio/sfx/arc_zap_a/b.mp3，7.6KB）；支持实验室拆轨单听 A / B
+            const clipKey =
+              this.arcZapClipMode === 'only_a'
+                ? 'arc_zap_a'
+                : this.arcZapClipMode === 'only_b'
+                  ? 'arc_zap_b'
+                  : this.arcProdRR++ % 2 === 0
+                    ? 'arc_zap_a'
+                    : 'arc_zap_b';
             if (this.playProdSfxClip(clipKey, 0.44 * w, j)) {
               break;
             }

@@ -113,7 +113,7 @@ export const CRISIS_LEVELS: Record<CrisisLevel, CrisisDef> = {
     rerollExtraCost: 3,
     invulnSec: 0.61,
     color: '#fde047',
-    summary: '敌血+80% 敌伤+65% · 关底Boss伴随支援精英、无敌帧缩至0.61s · 星尘 +100%',
+    summary: '敌血+80% 敌伤+65% · 关底升级生态双王协战、无敌帧缩至0.61s · 星尘 +100%',
   },
 };
 
@@ -149,7 +149,76 @@ export interface ChapterWaveSpec {
   /** 独立狂潮波（低血量高密度怪海 + 更高金币爆率） */
   isHorde?: boolean;
   bossKind?: EnemyKind;
+  /** V1.47 双王协战副首领（存在时本波升级为双王同台，启用 Attack Token 错峰大招与残存狂暴） */
+  bossKind2?: EnemyKind;
+  /** 双王协战专属战阵名（如「竹林双绝」「龟蛇龙阵」） */
+  duoTitle?: string;
+  /** 生态随机中段首领池（每局随机抽取 1 位登场，提升重复刷图新鲜感） */
+  bossPool?: EnemyKind[];
+  /** 中段首领标记（2 阶段紧凑血量，讨伐后必掉金色祝福并推进后续波次） */
+  isMidBoss?: boolean;
 }
+
+export interface DuoBossPairDef {
+  id: string;
+  title: string;
+  primary: EnemyKind;
+  secondary: EnemyKind;
+  tagline: string;
+  accentColor: string;
+}
+
+/**
+ * V1.47 精选「近战突进 × 远程控场」非对称双王 CP 池（严禁双全屏封路/三体过载）
+ */
+export const DUO_BOSS_PAIRS: DuoBossPairDef[] = [
+  {
+    id: 'bamboo_twin',
+    title: '竹林双绝',
+    primary: 'boss_samurai',
+    secondary: 'boss_taotie',
+    tagline: '影武瞬斩 × 饕餮撞墙破防',
+    accentColor: '#34d399',
+  },
+  {
+    id: 'shrine_twin',
+    title: '赤狐织命',
+    primary: 'boss_fox',
+    secondary: 'boss_spider',
+    tagline: '九尾炎浪 × 绯金天网织茧',
+    accentColor: '#fb7185',
+  },
+  {
+    id: 'star_twin',
+    title: '星穹双璧',
+    primary: 'boss',
+    secondary: 'boss_astrolabe',
+    tagline: '机皇双刃 × 浑天十二宫生门',
+    accentColor: '#a855f7',
+  },
+  {
+    id: 'mythos_twin',
+    title: '龟蛇龙阵',
+    primary: 'boss_xuanwu',
+    secondary: 'boss_zhulong',
+    tagline: '玄武绕背核 × 烛龙抢珠反噬',
+    accentColor: '#38bdf8',
+  },
+  {
+    id: 'mech_twin',
+    title: '虚空双尊',
+    primary: 'boss_catgod',
+    secondary: 'boss_xuanwu',
+    tagline: '猫神光柱矩阵 × 玄武穹盾堡垒',
+    accentColor: '#f59e0b',
+  },
+];
+
+export const CHAPTER_DUO_BOSS_PARTNER: Record<ChapterId, { secondary: EnemyKind; duoTitle: string }> = {
+  bamboo: { secondary: 'boss_taotie', duoTitle: '竹林双绝' },
+  shrine: { secondary: 'boss_spider', duoTitle: '赤狐织命' },
+  void: { secondary: 'boss_xuanwu', duoTitle: '虚空双尊' },
+};
 
 export interface WavePreviewInfo {
   waveType: WaveType;
@@ -162,7 +231,7 @@ export interface WavePreviewInfo {
 
 export function getWaveType(spec: ChapterWaveSpec): WaveType {
   if (spec.waveType) return spec.waveType;
-  if (spec.bossKind) return 'boss';
+  if (spec.bossKind || (spec.bossPool && spec.bossPool.length > 0)) return 'boss';
   if (spec.isHorde) return 'horde';
   if (spec.hasElite || (spec.eliteCount ?? 0) > 0) return 'elite';
   return 'normal';
@@ -177,6 +246,26 @@ export function getWavePreviewInfo(spec: ChapterWaveSpec): WavePreviewInfo {
   const waveType = getWaveType(spec);
   const eliteCount = getWaveEliteCount(spec);
   if (waveType === 'boss') {
+    if (spec.bossKind2) {
+      return {
+        waveType,
+        badgeText: spec.duoTitle ? `双王 · ${spec.duoTitle}` : '双王协战',
+        detailText: '生态双首领同台 · 错峰大招令牌 · 击倒其一触发残存决战',
+        accentColor: '#f43f5e',
+        eliteCount: 0,
+        isDualElite: false,
+      };
+    }
+    if (spec.isMidBoss) {
+      return {
+        waveType,
+        badgeText: '中段首领',
+        detailText: '生态双首领随机降临 · 2阶段破防讨伐 · 必掉金色祝福',
+        accentColor: '#f59e0b',
+        eliteCount: 0,
+        isDualElite: false,
+      };
+    }
     return {
       waveType,
       badgeText: '首领决战',
@@ -256,7 +345,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.01',
     difficultyLabel: '普通',
     difficultyStars: '★',
-    subtitle: '12波 · 霓虹竹影 · 竹林影武者',
+    subtitle: '12波 · 中段(青铜饕餮/烛龙) · 关底 竹林影武者',
     accentColor: '#34d399',
     unlockLabel: '初始解锁',
     hpMult: 1.0,
@@ -269,7 +358,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 3, title: '金冠先锋', waveType: 'elite', durationSec: 28, spawnIntervalSec: 0.29, maxAlive: 56, pool: ['bat', 'samurai', 'wolf'], hasElite: true, eliteCount: 1 },
       { wave: 4, title: '啸月霜影', waveType: 'normal', durationSec: 30, spawnIntervalSec: 0.27, maxAlive: 62, pool: ['slime', 'samurai', 'wolf', 'frost_archer'] },
       { wave: 5, title: '妖林狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.17, maxAlive: 82, pool: ['slime', 'bat', 'wolf', 'samurai'], isHorde: true },
-      { wave: 6, title: '精英围猎', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.24, maxAlive: 70, pool: ['samurai', 'wolf', 'frost_archer', 'golem'], hasElite: true, eliteCount: 1 },
+      { wave: 6, title: '古迹中段首领', waveType: 'boss', durationSec: 56, spawnIntervalSec: 0.34, maxAlive: 48, pool: ['samurai', 'wolf', 'frost_archer'], bossPool: ['boss_taotie', 'boss_zhulong'], isMidBoss: true },
       { wave: 7, title: '巨傀压境', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['assassin', 'samurai', 'wolf', 'mage', 'golem'] },
       { wave: 8, title: '暗影突袭', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.21, maxAlive: 78, pool: ['bat', 'assassin', 'wolf', 'mage', 'frost_archer'] },
       { wave: 9, title: '幽林双煞', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['frost_archer', 'assassin', 'wolf', 'mage', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
@@ -285,7 +374,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.02',
     difficultyLabel: '困难',
     difficultyStars: '★★',
-    subtitle: '15波 · 绯红鸟居 · 九尾炎灵狐（推荐星魂强化）',
+    subtitle: '15波 · 中段(盘丝姬/日月双灵) · 关底 九尾炎灵狐',
     accentColor: '#fb7185',
     unlockRequirement: 'bamboo',
     unlockLabel: '通关第 1 章解锁',
@@ -301,7 +390,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 5, title: '妖灯狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.16, maxAlive: 84, pool: ['bat', 'parasol', 'lantern', 'wolf'], isHorde: true },
       { wave: 6, title: '炎妖精英', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.23, maxAlive: 72, pool: ['parasol', 'lantern', 'frost_archer', 'golem'], hasElite: true, eliteCount: 1 },
       { wave: 7, title: '爆燃暗影', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['lantern', 'assassin', 'mage', 'parasol'] },
-      { wave: 8, title: '妖狐仪仗', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.21, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'frost_archer'] },
+      { wave: 8, title: '神殿中段首领', waveType: 'boss', durationSec: 60, spawnIntervalSec: 0.32, maxAlive: 52, pool: ['parasol', 'lantern', 'assassin'], bossPool: ['boss_spider', 'boss_twins'], isMidBoss: true },
       { wave: 9, title: '绯夜双煞', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.2, maxAlive: 78, pool: ['parasol', 'lantern', 'assassin', 'frost_archer', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
       { wave: 10, title: '业火围城', waveType: 'normal', durationSec: 36, spawnIntervalSec: 0.19, maxAlive: 82, pool: ['parasol', 'lantern', 'mage', 'golem'] },
       { wave: 11, title: '炽魂突袭', waveType: 'normal', durationSec: 38, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['lantern', 'assassin', 'frost_archer', 'mage', 'golem'] },
@@ -318,7 +407,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
     code: 'CH.03',
     difficultyLabel: '噩梦',
     difficultyStars: '★★★',
-    subtitle: '15波 · 深空矩阵 · 零号机械猫神（终极试炼）',
+    subtitle: '15波 · 中段(浑天星仪/玄武) · 关底 零号机械猫神',
     accentColor: '#c084fc',
     unlockRequirement: 'shrine',
     unlockLabel: '通关第 2 章解锁',
@@ -334,7 +423,7 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
       { wave: 5, title: '脉冲狂潮', waveType: 'horde', durationSec: 32, spawnIntervalSec: 0.15, maxAlive: 86, pool: ['bat', 'splitter', 'wolf', 'parasol'], isHorde: true },
       { wave: 6, title: '虚空金冠', waveType: 'elite', durationSec: 34, spawnIntervalSec: 0.22, maxAlive: 74, pool: ['splitter', 'turret', 'golem', 'lantern'], hasElite: true, eliteCount: 1 },
       { wave: 7, title: '分裂暗影', waveType: 'normal', durationSec: 34, spawnIntervalSec: 0.21, maxAlive: 76, pool: ['splitter', 'assassin', 'turret', 'frost_archer'] },
-      { wave: 8, title: '全息重压', waveType: 'normal', durationSec: 35, spawnIntervalSec: 0.2, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'lantern', 'mage'] },
+      { wave: 8, title: '虚空中段首领', waveType: 'boss', durationSec: 64, spawnIntervalSec: 0.3, maxAlive: 54, pool: ['splitter', 'turret', 'assassin'], bossPool: ['boss_astrolabe', 'boss_xuanwu'], isMidBoss: true },
       { wave: 9, title: '双核奇点', waveType: 'elite', durationSec: 38, spawnIntervalSec: 0.19, maxAlive: 80, pool: ['splitter', 'turret', 'assassin', 'golem'], hasElite: true, eliteCount: 2, eliteStagger: true },
       { wave: 10, title: '防火墙阵', waveType: 'normal', durationSec: 36, spawnIntervalSec: 0.18, maxAlive: 84, pool: ['turret', 'frost_archer', 'parasol', 'golem'] },
       { wave: 11, title: '过载突围', waveType: 'normal', durationSec: 38, spawnIntervalSec: 0.17, maxAlive: 86, pool: ['splitter', 'turret', 'assassin', 'lantern', 'golem'] },
@@ -348,7 +437,19 @@ export const CHAPTERS: Record<ChapterId, ChapterDef> = {
 
 export const CHAPTER_LIST: ChapterDef[] = [CHAPTERS.bamboo, CHAPTERS.shrine, CHAPTERS.void];
 
-const ENDLESS_BOSSES: EnemyKind[] = ['boss_samurai', 'boss_fox', 'boss_catgod'];
+/** V1.46 无尽 10 大首领 50 层不重样阶梯大轮换（W5~W50 全员登场，W55+ 整轮循环不连重！） */
+const ENDLESS_BOSSES: EnemyKind[] = [
+  'boss_samurai', // W5 竹林影武者
+  'boss_fox', // W10 九尾炎灵狐
+  'boss_catgod', // W15 零号机械猫神
+  'boss', // W20 终焉双刃机皇（里程碑霸主！）
+  'boss_taotie', // W25 青铜饕餮
+  'boss_zhulong', // W30 烛龙星虺
+  'boss_spider', // W35 盘丝织命姬
+  'boss_twins', // W40 日月双灵
+  'boss_astrolabe', // W45 浑天星仪
+  'boss_xuanwu', // W50 玄武穹盾
+];
 const ENDLESS_POOL: EnemyKind[] = [
   'slime',
   'bat',
@@ -379,8 +480,9 @@ export function getWaveSpecForRun(
     if (crisisLevel <= 0) return base;
     const spec: ChapterWaveSpec = { ...base, pool: [...base.pool] };
     const waveNum = spec.wave;
-    // Lv.1+：第 4 / 8 波增派额外金冠精英突袭
-    if (crisisLevel >= 1 && (waveNum === 4 || waveNum === 8) && !spec.bossKind) {
+    const isAnyBossWave = Boolean(spec.bossKind || (spec.bossPool && spec.bossPool.length > 0));
+    // Lv.1+：第 4 / 8 波增派额外金冠精英突袭（跳过中段/关底首领波）
+    if (crisisLevel >= 1 && (waveNum === 4 || waveNum === 8) && !isAnyBossWave) {
       spec.hasElite = true;
       spec.eliteCount = Math.max(1, spec.eliteCount ?? 0);
       spec.waveType = 'elite';
@@ -391,11 +493,20 @@ export function getWaveSpecForRun(
       spec.maxAlive = Math.min(108, Math.round(spec.maxAlive * 1.22));
     }
     // Lv.4+：第 10 波升级为双子精英同台围猎
-    if (crisisLevel >= 4 && waveNum === 10 && !spec.bossKind) {
+    if (crisisLevel >= 4 && waveNum === 10 && !isAnyBossWave) {
       spec.hasElite = true;
       spec.eliteCount = 2;
       spec.eliteStagger = false;
       spec.waveType = 'elite';
+    }
+    // V1.47 Lv.5：主线关底首领升级为「生态双王协战」（净空场地、错峰大招、残存 1v1 决战）
+    if (crisisLevel >= 5 && Boolean(spec.bossKind) && !spec.isMidBoss) {
+      const partner = CHAPTER_DUO_BOSS_PARTNER[chapterId];
+      spec.bossKind2 = partner.secondary;
+      spec.duoTitle = partner.duoTitle;
+      spec.title = `危机极境 · ${partner.duoTitle}`;
+      spec.maxAlive = Math.min(spec.maxAlive, 12);
+      spec.durationSec = Math.max(spec.durationSec, 96);
     }
     return spec;
   }
@@ -414,10 +525,32 @@ export function getWaveSpecForRun(
         : waveNum <= 4
           ? ['samurai', 'wolf', 'mage', 'parasol', 'assassin', 'frost_archer']
           : ENDLESS_POOL;
+  // V1.47 无尽 50 层大关首秀「龟蛇龙阵」双王毕业战，55 层起二周目每 5 层轮换 5 组精选黄金双王 CP！
+  let endlessBoss1: EnemyKind | undefined;
+  let endlessBoss2: EnemyKind | undefined;
+  let endlessDuoTitle: string | undefined;
+  if (isBossWave) {
+    if (waveNum === 50) {
+      const w50Pair = DUO_BOSS_PAIRS[3]; // 龟蛇龙阵：boss_xuanwu + boss_zhulong（保留 W50=boss_xuanwu 锚点）
+      endlessBoss1 = w50Pair.primary;
+      endlessBoss2 = w50Pair.secondary;
+      endlessDuoTitle = w50Pair.title;
+    } else if (waveNum >= 55) {
+      const duoIdx = Math.floor((waveNum - 55) / 5) % DUO_BOSS_PAIRS.length;
+      const pair = DUO_BOSS_PAIRS[duoIdx];
+      endlessBoss1 = pair.primary;
+      endlessBoss2 = pair.secondary;
+      endlessDuoTitle = pair.title;
+    } else {
+      endlessBoss1 = ENDLESS_BOSSES[(Math.floor(waveNum / 5) - 1) % ENDLESS_BOSSES.length];
+    }
+  }
   return {
     wave: waveNum,
     title: isBossWave
-      ? `无尽首领 · 第 ${waveNum} 层`
+      ? endlessDuoTitle
+        ? `无尽双王 · ${endlessDuoTitle} · 第 ${waveNum} 层`
+        : `无尽首领 · 第 ${waveNum} 层`
       : isHordeWave
         ? `无尽狂潮 · 第 ${waveNum} 层`
         : isEliteWave && eliteCount >= 3
@@ -426,15 +559,23 @@ export function getWaveSpecForRun(
             ? `无尽双煞 · 第 ${waveNum} 层`
             : `无尽突围 · 第 ${waveNum} 层`,
     waveType,
-    durationSec: isBossWave ? (waveNum >= 20 ? 95 : 90) : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
+    durationSec: isBossWave
+      ? endlessBoss2
+        ? 105
+        : waveNum >= 20
+          ? 95
+          : 90
+      : Math.min(44, 26 + Math.floor(waveNum * 0.9)),
     spawnIntervalSec: Math.max(0.12, (isHordeWave ? 0.34 : 0.44) - waveIndex * 0.018),
-    maxAlive: Math.min(98, (isHordeWave ? 42 : 30) + waveIndex * 4),
+    maxAlive: endlessBoss2 ? 12 : Math.min(98, (isHordeWave ? 42 : 30) + waveIndex * 4),
     pool: earlyPool,
     hasElite: isEliteWave,
     eliteCount,
     eliteStagger,
     isHorde: isHordeWave,
-    bossKind: isBossWave ? ENDLESS_BOSSES[(Math.floor(waveNum / 5) - 1) % ENDLESS_BOSSES.length] : undefined,
+    bossKind: endlessBoss1,
+    bossKind2: endlessBoss2,
+    duoTitle: endlessDuoTitle,
   };
 }
 
@@ -485,7 +626,7 @@ export const BLESSINGS: BlessingDef[] = [
   {
     id: 'blessing_titan',
     name: '泰坦破军',
-    tag: '暴力增伤',
+    tag: '极致增伤',
     color: '#f43f5e',
     description: '全武器与技能伤害 +30%',
     effects: { damagePct: 0.3 },
@@ -555,9 +696,14 @@ export function getEndlessScaling(
   const ratio = (w + 1) / 30;
   const hpExp = role === 'boss' ? 1.85 : role === 'elite' ? 1.94 : 1.85;
   const bossLateFactor = role === 'boss' ? 1 - 0.15 * Math.min(1, (w - 29) / 20) : 1;
-  const hpMult = anchorHp * Math.pow(ratio, hpExp) * bossLateFactor;
-  const dmgMult = anchorDmg * Math.pow(ratio, 1.5);
-  return { hpMult, dmgMult, phase: 3, phaseLabel: '深渊冲榜期' };
+  // V1.47 深渊极限压力期（W51+）：W1~W50 维持既有手感与校验锚点 100% 不变；
+  // W51 起引入平滑指数斜率，反制玩家多乘区无上限叠乘，让 W80~W120 进入刀尖走位决战、W150+ 形成真正深渊天花板！
+  const deepWaves = Math.max(0, w - 49);
+  const abyssHpAccel = deepWaves > 0 ? Math.pow(1.022, deepWaves) : 1;
+  const abyssDmgAccel = deepWaves > 0 ? Math.pow(1.016, deepWaves) : 1;
+  const hpMult = anchorHp * Math.pow(ratio, hpExp) * bossLateFactor * abyssHpAccel;
+  const dmgMult = anchorDmg * Math.pow(ratio, 1.5) * abyssDmgAccel;
+  return { hpMult, dmgMult, phase: 3, phaseLabel: deepWaves >= 30 ? '极限深渊墙' : '深渊冲榜期' };
 }
 
 /**
@@ -570,7 +716,7 @@ export const ENDLESS_APEX_BLESSINGS: BlessingDef[] = [
     tag: '无尽·免伤盾',
     color: '#38bdf8',
     maxStacks: 3,
-    description: '每波额外恢复 1 层相位护盾（上限 3 层，可完全抵挡 1 次受击伤害；善用走位可常驻满层）',
+    description: '每波开场回满相位护盾（每层可完全抵挡 1 次受击伤害，最高叠加 3 层）',
     effects: { phaseShieldStacks: 1 },
   },
   {

@@ -71,7 +71,7 @@ export function renderSharePosterDataUrl(payload: SharePosterPayload): string | 
   // 顶部品牌与称号
   ctx.fillStyle = '#38bdf8';
   ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
-  ctx.fillText('猫刃突围 // CYBER BLADE V1.45', 48, 72);
+  ctx.fillText('猫刃突围 // CYBER BLADE V1.50', 48, 72);
 
   ctx.fillStyle = payload.titleColor || '#fde047';
   ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';

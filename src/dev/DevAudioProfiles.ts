@@ -9,7 +9,20 @@
  */
 
 import { HitMaterialKind, SoundEvent } from '@core/GameEngine';
-import { BossVoiceKind, buildSeamlessLoopBuffer, DEFAULT_MUTED_PROD_SOUND_EVENTS, LaserSynthStyle, SoundEngine } from '@render/SoundEngine';
+import {
+  ArcZapClipMode,
+  BossVoiceKind,
+  buildSeamlessLoopBuffer,
+  DEFAULT_MUTED_PROD_SOUND_EVENTS,
+  LaserSynthStyle,
+  SoundEngine,
+} from '@render/SoundEngine';
+
+export const ARC_ZAP_CLIP_MODES: readonly { id: ArcZapClipMode; label: string; desc: string }[] = [
+  { id: 'only_a', label: '⚡ 仅 A 轨（单音效）', desc: '锁定只播第 1 个电弧实录（arc_zap_a / cc0_arc_a / arc_crackle_a）' },
+  { id: 'only_b', label: '★ 仅 B 轨（正式默认）', desc: 'V1.48 正式默认：锁定只播第 2 个电弧实录（arc_zap_b / cc0_arc_b / arc_crackle_b），彻底消除双轨交替感' },
+  { id: 'alternate', label: '🔁 A/B 交替（旧版）', desc: '旧版双轨轮流交替播放（arc_zap_a ↔ arc_zap_b）' },
+];
 
 export const LASER_BEAM_STYLES: readonly { id: LaserSynthStyle; label: string; desc: string }[] = [
   { id: 'laser_classic', label: '⚡ 脉冲能量炮·合成', desc: '纯代码 A计权脉冲炮合成（离线兜底轨）：空气涡轮充能 + 65.6Hz 呼吸反应堆 + 919Hz 晶振' },
@@ -170,6 +183,7 @@ const CUSTOM_MIX_STORAGE_KEY = 'cat_blade_dev_audio_mix_v3';
 const CUSTOM_DSP_STORAGE_KEY = 'cat_blade_dev_audio_dsp_v2';
 const SNAPSHOTS_STORAGE_KEY = 'cat_blade_dev_audio_snapshots_v1';
 const CC0_LASER_PICK_KEY = 'cat_blade_dev_cc0_laser_v1';
+const ARC_ZAP_MODE_KEY = 'cat_blade_dev_arc_zap_mode_v1';
 
 const CC0_MP3_MODULES = import.meta.glob<string>('./audio/cc0/*.mp3', {
   query: '?url',
@@ -221,6 +235,7 @@ export class DevAudioComparator {
   private lastBossBurstAt = 0;
   private hitRR = 0;
   private arcRR = 0;
+  private arcZapClipMode: ArcZapClipMode = 'only_b';
   private selectedCc0LaserId: Cc0LaserCandidateId = 'cc0_beam_plasma_hybrid';
   private cc0LaserLoop: {
     clipId: string;
@@ -272,8 +287,27 @@ export class DevAudioComparator {
       if (rawLaser && CC0_LASER_CANDIDATES.some((c) => c.id === rawLaser)) {
         this.selectedCc0LaserId = rawLaser as Cc0LaserCandidateId;
       }
+      const rawArcMode = window.localStorage.getItem(ARC_ZAP_MODE_KEY);
+      if (rawArcMode === 'only_a' || rawArcMode === 'only_b' || rawArcMode === 'alternate') {
+        this.arcZapClipMode = rawArcMode;
+        this.sound.setArcZapClipMode(rawArcMode);
+      }
     } catch {
       // ignore storage errors
+    }
+  }
+
+  public getArcZapClipMode(): ArcZapClipMode {
+    return this.arcZapClipMode;
+  }
+
+  public setArcZapClipMode(mode: ArcZapClipMode): void {
+    this.arcZapClipMode = mode;
+    this.sound.setArcZapClipMode(mode);
+    try {
+      window.localStorage?.setItem(ARC_ZAP_MODE_KEY, mode);
+    } catch {
+      // ignore
     }
   }
 
@@ -1367,7 +1401,14 @@ export class DevAudioComparator {
         break;
       case 'arc_zap':
         if (ok('arc_zap', 120)) {
-          const clip = this.arcRR++ % 2 === 0 ? 'cc0_arc_a' : 'cc0_arc_b';
+          const clip =
+            this.arcZapClipMode === 'only_a'
+              ? 'cc0_arc_a'
+              : this.arcZapClipMode === 'only_b'
+                ? 'cc0_arc_b'
+                : this.arcRR++ % 2 === 0
+                  ? 'cc0_arc_a'
+                  : 'cc0_arc_b';
           this.playClip(clip, 0.5, this.jitter(0.07));
         }
         break;
@@ -1536,7 +1577,14 @@ export class DevAudioComparator {
         break;
       case 'arc_zap':
         if (ok('arc_zap', 120)) {
-          const clip = this.arcRR++ % 2 === 0 ? 'arc_crackle_a' : 'arc_crackle_b';
+          const clip =
+            this.arcZapClipMode === 'only_a'
+              ? 'arc_crackle_a'
+              : this.arcZapClipMode === 'only_b'
+                ? 'arc_crackle_b'
+                : this.arcRR++ % 2 === 0
+                  ? 'arc_crackle_a'
+                  : 'arc_crackle_b';
           this.playClip(clip, 0.54, this.jitter(0.07));
         }
         break;

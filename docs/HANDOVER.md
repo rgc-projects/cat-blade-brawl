@@ -1,6 +1,6 @@
-# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.45）
+# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.50）
 
-> 最后更新：2026-12-07 ｜ 当前版本：**V1.45** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
+> 最后更新：2026-12-08 ｜ 当前版本：**V1.50（正式上线整点大版本）** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
 
 ---
 
@@ -8,12 +8,12 @@
 
 | 项目项 | 当前状态 |
 | :--- | :--- |
-| **当前版本** | `CYBER BLADE // V1.45`（主角同源赛博矢量场地道具与血契祭坛重绘 + 飞星归心/真乘区 ×1.50 过载/满血纳米护盾/四维感官反馈 + 手机竖屏每日特训三模式直达与 `0px` 零跳动大厅布局；承接 V1.44 正式默认音效定稿与实时音效实验室 2.0） |
+| **当前版本** | `CYBER BLADE // V1.50`（TapTap 正式上线大版本定稿：承接 V1.46/V1.47 全 10 首领 / 9 独立战将 / 黄金盗宝怪 / 5 组生态双王协战与 `2200×1720` 黄金竞技场；全 12 把武器射程 +22%~+28% + 表面边缘距索敌 + 远程战术节点智能锁敌；祝福三选一「✦ 超限突破 +N」星金流光卡面 + 保底抬升至 `50%`；相位护盾每波满格回充 + 冰蓝发光 SVG 护盾胶囊 `3/3`；无尽超限武器回收价同步通胀零套利；每日异变特训升级为 10 首领 W6/W12 混编 + 5 对双王池 + 专精军械/狂潮加速新词条 + 三档 `+420` 星尘与 S/A/B/C 评级；磁暴电弧圈定稿为 B 轨单音效；W51+ 深渊指数墙与主线三章中段首领 `0.25×/0.62×` 精准校准；开屏与大厅双入口 CADPA `12+` /《隐私政策》/ 健康游戏忠告 + 全仓 TapTap 12+ 合规清零） |
 | **本地工作区** | `e:\AI\google\cat-blade-brawl`（工作区全局规范见 `e:\AI\google\AGENTS.md` 与 `e:\AI\google\GAME_DEV_MASTER_ARCHITECTURE.md`） |
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
 | **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（`npm run pack:h5` 一键生成；未获用户明确确认前绝不提交审核） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **79/79 全部通过**（73 项核心引擎单测 + 6 项持续激光波形/生命周期单测）；`vite build`（`dist/` 72 文件 `6.28 MB`）；`node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全 22 首静态预烘焙 MP3 经 ffmpeg/PCM 校验 DC 均值 `0.0000`、循环接缝跳变 `< 0.008`；桌面 `1280×800` 及手机竖屏 `390×844`（含三模式 `0px` 零跳动坐标实测）与实时实验室实拍目视验收通过（0 报错） |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **92/92 全部通过**（79 项核心引擎单测 + 7 项持续激光单测 + 6 项广告位单测）；`vite build` + `node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全量 TapTap 12+ 文本合规复查 0 违规项；桌面 `1280×800` 与手机竖屏 `390×844` 全页面端到端实机目视验收通过（0 报错 / 0 404） |
 
 ---
 

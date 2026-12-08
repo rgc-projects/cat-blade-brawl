@@ -12,10 +12,12 @@ import {
 } from './catalog';
 import {
   BLESSINGS,
+  CHAPTER_DUO_BOSS_PARTNER,
   CHAPTERS,
   ChapterWaveSpec,
   clampCrisisLevel,
   CRISIS_LEVELS,
+  DUO_BOSS_PAIRS,
   ENDLESS_APEX_BLESSINGS,
   getEndlessScaling,
   getWaveEliteCount,
@@ -32,6 +34,7 @@ import {
   ArenaCrateEntity,
   ArenaCrateReward,
   ArenaRewardOrbEntity,
+  AstrolabeZoneEntity,
   BeamEffectEntity,
   BlessingDef,
   BossDeathEffect,
@@ -67,20 +70,31 @@ import {
   WeaponTier,
 } from './types';
 
-export const ARENA_W = 1800;
-export const ARENA_H = 1380;
+export const ARENA_W = 2200;
+export const ARENA_H = 1720;
+export const ARENA_MIN_W = 1400;
+export const ARENA_MAX_W = 3600;
+export const ARENA_MIN_H = 1080;
+export const ARENA_MAX_H = 2800;
 export const MAX_WEAPONS = 6;
 /** 影皇灵猫场上可同时存在的虚空影阵上限（2 轮起终点双阵 = 4 座，超限按 FIFO 引爆最旧影阵终结斩） */
 export const MAX_SHADOW_SINGULARITIES = 4;
 
 /** 精确射线-竞技场矩形边界求交：激光贴墙时笔直截断在护栏处，绝不弯折也绝不伸出地图外 */
-export function clipRayToArena(x0: number, y0: number, angle: number, maxLen: number): Vec2 {
+export function clipRayToArena(
+  x0: number,
+  y0: number,
+  angle: number,
+  maxLen: number,
+  arenaW: number = ARENA_W,
+  arenaH: number = ARENA_H,
+): Vec2 {
   const dx = Math.cos(angle);
   const dy = Math.sin(angle);
   const minX = 16;
-  const maxX = ARENA_W - 16;
+  const maxX = arenaW - 16;
   const minY = 16;
-  const maxY = ARENA_H - 16;
+  const maxY = arenaH - 16;
   let tMax = maxLen;
   if (dx > 1e-6) tMax = Math.min(tMax, (maxX - x0) / dx);
   else if (dx < -1e-6) tMax = Math.min(tMax, (minX - x0) / dx);
@@ -314,6 +328,10 @@ export class GameEngine {
   public activeHeroId: HeroId = 'star_cat';
   public activeSkinId: string = HEROES.star_cat.defaultSkinId;
 
+  /** V1.47 运行时可变竞技场尺寸（默认 2200×1720 黄金甜点；支持 F9 实机实验室动态无重启缩放） */
+  public arenaW = ARENA_W;
+  public arenaH = ARENA_H;
+
   // 玩家状态
   public playerX = ARENA_W / 2;
   public playerY = ARENA_H / 2;
@@ -392,12 +410,15 @@ export class GameEngine {
   public ultZones: UltimateZoneEntity[] = [];
   public bossDeathEffects: BossDeathEffect[] = [];
   public bossLines: BossTelegraphLine[] = [];
+  public astrolabeZones: AstrolabeZoneEntity[] = [];
   /** V1.35 局内微交互事件实体：霓虹补给晶箱 & 风险契约祭坛 */
   public supplyCrates: ArenaCrateEntity[] = [];
   public arenaRewardOrbs: ArenaRewardOrbEntity[] = [];
   public riskAltar: RiskAltarEntity | null = null;
   private cratesSpawnedThisWave = 0;
   private altarRolledThisWave = false;
+  public goblinsSpawnedThisRun = 0;
+  private goblinSpawnedThisWave = false;
 
   // 商店
   public shopOffers: ShopOffer[] = [];
@@ -415,6 +436,10 @@ export class GameEngine {
   public ultCutInTimer = 0;
   /** V1.30 首领阵亡演出停留计时（1.65s）：让玩家完整欣赏首领多段崩解与超新星大爆炸后再弹出结算/祝福 */
   public bossDeathLingerTimer = 0;
+  /** V1.47 双王协战 AI 导演大招令牌（Attack Token）：同一时间仅允许 1 位首领进入 4 拍终极大招，防双全屏弹幕叠死 */
+  public bossUltTokenOwnerId: number | null = null;
+  /** V1.47 双王大招全局错峰冷却（4.5s）：主王大招收束后给足喘息与反击窗口，副王才能接棒持令 */
+  public bossUltGlobalCooldown = 0;
   public swarmRushTriggered = false;
   public swarmRushBannerTimer = 0;
   public elapsedSec = 0;
@@ -471,6 +496,68 @@ export class GameEngine {
   /** 注入确定性随机数源（供实机数值实验室固定种子复现使用） */
   public setRng(rng: () => number): void {
     this.rng = rng;
+  }
+
+  /** V1.47 运行时热切竞技场尺寸（支持实机实验室实时调图：围绕中心对称扩缩并平滑平移/夹紧所有场上实体） */
+  public setArenaSize(width: number, height: number): void {
+    const nextW = Math.max(ARENA_MIN_W, Math.min(ARENA_MAX_W, Math.round(width)));
+    const nextH = Math.max(ARENA_MIN_H, Math.min(ARENA_MAX_H, Math.round(height)));
+    if (nextW === this.arenaW && nextH === this.arenaH) return;
+    const dx = (nextW - this.arenaW) * 0.5;
+    const dy = (nextH - this.arenaH) * 0.5;
+    this.arenaW = nextW;
+    this.arenaH = nextH;
+    const clampX = (x: number, pad = 44) => Math.max(pad, Math.min(nextW - pad, x + dx));
+    const clampY = (y: number, pad = 44) => Math.max(pad, Math.min(nextH - pad, y + dy));
+    this.playerX = clampX(this.playerX, 36);
+    this.playerY = clampY(this.playerY, 36);
+    this.scarf.reset(this.playerX, this.playerY - 4, this.playerFacingX);
+    this.antiCampAnchorX = clampX(this.antiCampAnchorX, 36);
+    this.antiCampAnchorY = clampY(this.antiCampAnchorY, 36);
+    for (const e of this.enemies) {
+      e.x = clampX(e.x, Math.max(40, e.radius + 8));
+      e.y = clampY(e.y, Math.max(40, e.radius + 8));
+      if (e.bossSegments) {
+        for (const seg of e.bossSegments) {
+          seg.x = clampX(seg.x, 32);
+          seg.y = clampY(seg.y, 32);
+        }
+      }
+    }
+    for (const p of this.projectiles) {
+      p.x += dx;
+      p.y += dy;
+    }
+    for (const pk of this.pickups) {
+      pk.x = clampX(pk.x, 28);
+      pk.y = clampY(pk.y, 28);
+    }
+    for (const c of this.supplyCrates) {
+      c.x = clampX(c.x, 60);
+      c.y = clampY(c.y, 60);
+    }
+    if (this.riskAltar) {
+      this.riskAltar.x = clampX(this.riskAltar.x, 80);
+      this.riskAltar.y = clampY(this.riskAltar.y, 80);
+    }
+    for (const h of this.hazards) {
+      h.x = clampX(h.x, 32);
+      h.y = clampY(h.y, 32);
+    }
+    for (const z of this.astrolabeZones) {
+      z.x = clampX(z.x, 60);
+      z.y = clampY(z.y, 60);
+    }
+    for (const l of this.bossLines) {
+      l.x1 = clampX(l.x1, 16);
+      l.y1 = clampY(l.y1, 16);
+      l.x2 = clampX(l.x2, 16);
+      l.y2 = clampY(l.y2, 16);
+    }
+    for (const uz of this.ultZones) {
+      uz.x = clampX(uz.x, 40);
+      uz.y = clampY(uz.y, 40);
+    }
   }
 
   private createDefaultStats(): PlayerStats {
@@ -939,6 +1026,7 @@ export class GameEngine {
     this.blessingReturnPhase = 'combat';
     this.blessingSource = 'elite';
     this.endlessBossKills = 0;
+    this.goblinsSpawnedThisRun = 0;
     this.goldBastionHpApplied = 0;
     this.playerShieldCharges = 0;
     this.lastClearedBossName = '';
@@ -1038,6 +1126,18 @@ export class GameEngine {
         const picked = pool[Math.floor(this.rng() * pool.length)] ?? WEAPON_LIST[0];
         this.addOrMergeWeapon(picked.id, 2, false);
       }
+    } else if (this.hasDailyMutator('mono_armory')) {
+      const pool = this.hasDailyMutator('melee_only')
+        ? WEAPON_LIST.filter((w) => w.style !== 'ranged')
+        : WEAPON_LIST;
+      const featuredId =
+        this.dailyChallenge?.monoWeaponId && pool.some((w) => w.id === this.dailyChallenge?.monoWeaponId)
+          ? this.dailyChallenge.monoWeaponId
+          : (pool[Math.floor(this.rng() * pool.length)] ?? WEAPON_LIST[0]).id;
+      // 3 把同款二阶自动合成 1 把三阶 + 1 把二阶，开局即可体验极速升阶
+      this.addOrMergeWeapon(featuredId, 2, false);
+      this.addOrMergeWeapon(featuredId, 2, true);
+      this.addOrMergeWeapon(featuredId, 2, false);
     } else if (this.hasDailyMutator('melee_only')) {
       const meleePool = WEAPON_LIST.filter((w) => w.style !== 'ranged');
       this.addOrMergeWeapon(meleePool[0]?.id ?? 'katana', 1, false);
@@ -1106,8 +1206,8 @@ export class GameEngine {
     this.firstEliteSpawnAngle = 0;
     this.secondEliteDelayTimer = 0;
     this.hordeIntroBannerTriggered = false;
-    this.antiCampAnchorX = ARENA_W / 2;
-    this.antiCampAnchorY = ARENA_H / 2;
+    this.antiCampAnchorX = this.arenaW / 2;
+    this.antiCampAnchorY = this.arenaH / 2;
     this.antiCampTimer = 0;
     this.lastCritHealTime = -999;
     this.critHealWindowStart = 0;
@@ -1128,25 +1228,18 @@ export class GameEngine {
     this.momentumDistAccum = 0;
     this.momentumCharged = false;
     this.syncGoldBastionHp();
-    // V1.31 相位护盾过波充能机制 + V1.34「量子应急盾」开场临时护盾叠加
+    // V1.48 相位护盾每波开场直接回满全部层数 + 「量子应急盾」开场临时护盾叠加（确保高层三层圣遗物体验名副其实）
     const guardianShieldBonus = Math.min(2, this.getItemStackCount('guardian_aegis'));
-    if (this.stats.phaseShieldMax > 0) {
-      const baseShield =
-        index === 0
-          ? this.stats.phaseShieldMax
-          : Math.min(this.stats.phaseShieldMax, this.playerShieldCharges + 1);
-      this.playerShieldCharges = baseShield + guardianShieldBonus;
-    } else {
-      this.playerShieldCharges = guardianShieldBonus;
-    }
+    this.playerShieldCharges = this.stats.phaseShieldMax + guardianShieldBonus;
 
-    this.playerX = ARENA_W / 2;
-    this.playerY = ARENA_H / 2;
+    this.playerX = this.arenaW / 2;
+    this.playerY = this.arenaH / 2;
     this.playerVx = 0;
     this.playerVy = 0;
+    const isWaveBoss = Boolean(spec.bossKind || (spec.bossPool && spec.bossPool.length > 0));
     // 过波补给：普通章与无尽前 30 层维持 35% / 65% 友好节奏；无尽 W31+ 收紧至 22% / 58%，保持血线管理压力
     const isDeepEndless = this.endlessMode && index >= 30;
-    if (spec.bossKind) {
+    if (isWaveBoss) {
       const bossPrepFloor = isDeepEndless ? 0.58 : 0.65;
       const bossPrepAdd = isDeepEndless ? 0.36 : 0.5;
       const bossPrepHp = Math.max(
@@ -1181,8 +1274,12 @@ export class GameEngine {
     this.altarTickAccum = 0;
     this.cratesSpawnedThisWave = 0;
     this.altarRolledThisWave = false;
+    this.goblinSpawnedThisWave = false;
     this.bossLines = [];
+    this.astrolabeZones = [];
     this.bossDeathLingerTimer = 0;
+    this.bossUltTokenOwnerId = null;
+    this.bossUltGlobalCooldown = 0;
     this.ultCutInTimer = 0;
     this.swarmRushTriggered = false;
     this.swarmRushBannerTimer = 0;
@@ -1202,22 +1299,55 @@ export class GameEngine {
       w.arcChainPoints = undefined;
     }
 
-    // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏
-    const initCount = this.waveIndex === 0 ? 4 : this.ecoMode ? 6 : 8;
+    // 第 1 波预刷 4 只温和起步，后续波次预刷 6~8 只确保开局交战节奏；双王协战波净空场地让主角专注双王对决
+    const initCount = spec.bossKind2 ? 0 : this.waveIndex === 0 ? 4 : this.ecoMode ? 6 : 8;
     for (let i = 0; i < initCount; i++) {
       const kind = spec.pool[i % spec.pool.length];
       const ang = (i / initCount) * Math.PI * 2 + 0.35;
       this.spawnEnemyAt(kind, this.playerX + Math.cos(ang) * 295, this.playerY + Math.sin(ang) * 245);
     }
-    if (spec.bossKind) {
-      this.spawnEnemyAt(spec.bossKind, this.playerX, this.playerY - 310);
-      // V1.34 危机 V（Lv.5）关底首领附带 1 名支援精英护卫
-      if (!this.endlessMode && this.crisisLevel >= 5) {
-        const escortKind = spec.pool[0] ?? 'samurai';
-        this.spawnEnemyAt(escortKind, this.playerX + 260, this.playerY - 220, true, {
-          hpMultOverride: 0.65,
-          isBossLieutenant: true,
+    const resolvedBossKind: EnemyKind | undefined =
+      spec.bossKind ??
+      (spec.bossPool && spec.bossPool.length > 0
+        ? spec.bossPool[Math.floor(this.rng() * spec.bossPool.length) % spec.bossPool.length]
+        : undefined);
+    if (resolvedBossKind) {
+      if (spec.bossKind2) {
+        // V1.47 双王协战同台：左右错位登场、各 0.72× 血量（抵消后期 AOE/连锁双杀红利）与 0.88× 伤害、副王技能错峰防同帧叠弹
+        const leftX = Math.max(150, Math.min(this.arenaW - 150, this.playerX - 235));
+        const rightX = Math.max(150, Math.min(this.arenaW - 150, this.playerX + 235));
+        const bossY = Math.max(140, Math.min(this.arenaH - 140, this.playerY - 260));
+        const b1 = this.spawnEnemyAt(resolvedBossKind, leftX, bossY, false, { hpMultOverride: 0.72 });
+        b1.isDuoBoss = true;
+        b1.duoBossSlot = 0;
+        b1.damage = Math.max(12, Math.round(b1.damage * 0.88));
+        b1.goldDrop = Math.max(40, Math.round(b1.goldDrop * 0.72));
+
+        const b2 = this.spawnEnemyAt(spec.bossKind2, rightX, bossY, false, { hpMultOverride: 0.72 });
+        b2.isDuoBoss = true;
+        b2.duoBossSlot = 1;
+        b2.damage = Math.max(12, Math.round(b2.damage * 0.88));
+        b2.goldDrop = Math.max(40, Math.round(b2.goldDrop * 0.72));
+        // 副王技能节拍 +2.2s 错峰，且跳过同帧首拍技能循环，确保弹幕与位移自然交错
+        b2.aiTimer = Math.max(b2.aiTimer, 2.2) + 2.2;
+        b2.bossSkillIdx = 1;
+      } else {
+        const spawnedBoss = this.spawnEnemyAt(resolvedBossKind, this.playerX, this.playerY - 310, false, {
+          hpMultOverride: spec.isMidBoss ? 0.25 : undefined,
         });
+        if (spec.isMidBoss) {
+          spawnedBoss.isMidBoss = true;
+          spawnedBoss.damage = Math.max(12, Math.round(spawnedBoss.damage * 0.62));
+          spawnedBoss.goldDrop = Math.max(35, Math.round(spawnedBoss.goldDrop * 0.65));
+        }
+        // V1.34 危机 V（Lv.5）非双王兜底护卫（主线关底已升级为双王协战）
+        if (!this.endlessMode && !spec.isMidBoss && this.crisisLevel >= 5) {
+          const escortKind = spec.pool[0] ?? 'samurai';
+          this.spawnEnemyAt(escortKind, this.playerX + 260, this.playerY - 220, true, {
+            hpMultOverride: 0.65,
+            isBossLieutenant: true,
+          });
+        }
       }
     }
   }
@@ -1232,11 +1362,51 @@ export class GameEngine {
           ? ch.waves[ch.waves.length - 1]
           : ch.waves[Math.min(clamped, ch.waves.length - 2)];
       const spec: ChapterWaveSpec = { ...base, wave: clamped + 1, pool: [...base.pool] };
-      if (this.hasDailyMutator('elite_siege') && (spec.wave === 3 || spec.wave === 6 || spec.wave === 9)) {
+      // 清除非第 6/12 波沿用自章节模板的旧中段首领标记，确保每日特训精准在 W6 中段首领 + W12 关底首领发力
+      if (spec.wave !== 6 && clamped < total - 1) {
+        delete spec.bossKind;
+        delete spec.bossKind2;
+        delete spec.isMidBoss;
+        delete spec.duoTitle;
+        if (spec.waveType === 'boss') spec.waveType = 'normal';
+      }
+      if (this.hasDailyMutator('elite_siege') && (spec.wave === 3 || spec.wave === 9 || spec.wave === 11)) {
         spec.hasElite = true;
         spec.eliteCount = 2;
         spec.eliteStagger = true;
         spec.waveType = 'elite';
+      }
+      // V1.48 第 6 波：全图鉴 10 位首领中按日随机抽取 1 位中段首领（0.25× 血量 / 0.62× 伤害，打通即可领取 +100 星尘阶段箱）
+      if (spec.wave === 6) {
+        spec.bossKind = this.dailyChallenge.midBossKind;
+        spec.isMidBoss = true;
+        spec.waveType = 'boss';
+        spec.hasElite = false;
+        spec.eliteCount = 0;
+        spec.title = '每日中段首领';
+        spec.durationSec = Math.max(spec.durationSec, 48);
+        spec.maxAlive = Math.min(spec.maxAlive, 28);
+      }
+      // V1.48 第 12 波：全图鉴 10 位首领按日随机抽取关底（若抽到「双王降临」异变，则升级为 5 对精选生态双王协战）
+      if (clamped >= total - 1) {
+        spec.bossKind = this.dailyChallenge.finalBossKind;
+        spec.isMidBoss = false;
+        spec.waveType = 'boss';
+        spec.title = '每日关底首领';
+        if (this.hasDailyMutator('duo_boss')) {
+          const fallbackPartner = CHAPTER_DUO_BOSS_PARTNER[this.chapterId];
+          spec.bossKind2 = this.dailyChallenge.finalBossKind2 ?? fallbackPartner.secondary;
+          spec.duoTitle = this.dailyChallenge.duoTitle ?? fallbackPartner.duoTitle;
+          spec.title = `每日双王 · ${spec.duoTitle}`;
+          spec.maxAlive = Math.min(spec.maxAlive, 12);
+          spec.durationSec = Math.max(spec.durationSec, 96);
+        }
+      }
+      // V1.48 「狂潮加速」异变：非首领波时长缩短 25%、刷怪速度提升 ~40%，极致快节奏割草
+      if (this.hasDailyMutator('swarm_rush') && !spec.bossKind) {
+        spec.durationSec = Math.max(16, Math.round(spec.durationSec * 0.75));
+        spec.spawnIntervalSec = Math.max(0.18, Number((spec.spawnIntervalSec * 0.72).toFixed(2)));
+        spec.maxAlive = Math.min(72, Math.round(spec.maxAlive * 1.3));
       }
       return spec;
     }
@@ -1256,8 +1426,47 @@ export class GameEngine {
     return CHAPTERS[this.chapterId].waves.length;
   }
 
+  /** V1.47 获取场上所有存活首领（按双王左右站位 slot 排序；单王时返回长度 1 数组） */
+  public getActiveBosses(): EnemyEntity[] {
+    const bosses = this.enemies.filter((e) => e.isBoss && e.hp > 0);
+    if (bosses.length > 1) {
+      bosses.sort((a, b) => (a.duoBossSlot ?? 0) - (b.duoBossSlot ?? 0) || a.id - b.id);
+    }
+    return bosses;
+  }
+
   public getActiveBoss(): EnemyEntity | null {
-    return this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null;
+    return this.getActiveBosses()[0] ?? null;
+  }
+
+  /** V1.47 供实机特效库一键召唤精选「黄金双王 CP」进行实机试打与错峰大招演播 */
+  public spawnDuoBossPair(pairId: string): EnemyEntity[] {
+    const pair = DUO_BOSS_PAIRS.find((p) => p.id === pairId) ?? DUO_BOSS_PAIRS[0];
+    this.bossUltTokenOwnerId = null;
+    this.bossUltGlobalCooldown = 0;
+    const leftX = Math.max(150, Math.min(this.arenaW - 150, this.playerX - 210));
+    const rightX = Math.max(150, Math.min(this.arenaW - 150, this.playerX + 210));
+    const bossY = Math.max(140, Math.min(this.arenaH - 140, this.playerY - 190));
+    const b1 = this.spawnEnemyAt(pair.primary, leftX, bossY, false, { hpMultOverride: 0.72 });
+    b1.isDuoBoss = true;
+    b1.duoBossSlot = 0;
+    const b2 = this.spawnEnemyAt(pair.secondary, rightX, bossY, false, { hpMultOverride: 0.72 });
+    b2.isDuoBoss = true;
+    b2.duoBossSlot = 1;
+    b2.aiTimer = Math.max(b2.aiTimer, 2.2) + 2.2;
+    b2.bossSkillIdx = 1;
+    return [b1, b2];
+  }
+
+  /** V1.46 获取当前在场的最高血量独立精英战将（用于顶部战将血条展示，放大每局小 Boss 体感！） */
+  public getActiveEliteChampion(): EnemyEntity | null {
+    let best: EnemyEntity | null = null;
+    for (const e of this.enemies) {
+      if (e.isElite && !e.isBoss && !e.isBossLieutenant && !e.bossNodeKind && e.hp > 0) {
+        if (!best || e.hp > best.hp) best = e;
+      }
+    }
+    return best;
   }
 
   public hasActiveBossLieutenant(): boolean {
@@ -1398,14 +1607,14 @@ export class GameEngine {
     this.playerHp = Math.min(this.stats.maxHp, Math.max(this.playerHp, this.stats.maxHp));
   }
 
-  /** V1.31 常规重复祝福长线递减倍率（单一事实来源：第 1~2 层 100%，第 3 层 72%，第 4 层 55%，第 5 层起平滑递减保底 28%；无尽圣遗物不递减） */
+  /** V1.48 常规重复祝福超限突破倍率（第 1~2 层 100% 满阶，第 3 层 80%、第 4 层 65%、第 5 层起平滑保底 50%，稳稳优于单件商店模组；无尽圣遗物不递减） */
   public getBlessingDiminishScale(b: BlessingDef, ownedBeforePick: number): number {
     if (typeof b.maxStacks === 'number') return 1;
     const prevStacks = Math.max(0, Math.floor(ownedBeforePick));
     if (prevStacks <= 1) return 1;
-    if (prevStacks === 2) return 0.72;
-    if (prevStacks === 3) return 0.55;
-    return Math.max(0.28, 1 / (1 + 0.42 * (prevStacks - 1)));
+    if (prevStacks === 2) return 0.8;
+    if (prevStacks === 3) return 0.65;
+    return Math.max(0.5, 1 / (1 + 0.22 * (prevStacks - 1)));
   }
 
   /** 按递减倍率精确计算单次拾取祝福的实际生效数值（引擎应用与 UI 卡面共用，确保 0 偏差） */
@@ -1574,13 +1783,34 @@ export class GameEngine {
     return 'equipped';
   }
 
-  /** 出售多余武器腾出槽位凑羁绊（至少保留 1 把武器，返还 60% 阶数价值） */
+  /**
+   * V1.48 武器实际回收价（单一事实来源，供商店卡面与 sellWeapon 共用）：
+   * - 普通章节：保持 60% 基础阶数回收价不变；
+   * - 无尽模式：同步当波商店通胀（阶数 32% + 每级超限 8.5% 残值，10 级后平滑软上限），
+   *   既让高层神阶超限武器卖旧换新有合理残值，又严格低于当波买入价（零买卖套利漏洞）！
+   */
+  public getWeaponSellValue(w: { defId: string; tier: WeaponTier; overclockLevel: number }): number {
+    const def = WEAPONS[w.defId];
+    if (!def) return 8;
+    const ocLv = w.tier >= 4 ? Math.max(0, Math.floor(w.overclockLevel)) : 0;
+    const baseRefund = getWeaponSellPrice(w.defId, w.tier, ocLv);
+    if (!this.endlessMode) return baseRefund;
+
+    const tierPriceNow = this.getInflatedShopPrice(Math.round(def.price * TIER_META[w.tier].priceMult));
+    const tierSell = Math.round(tierPriceNow * 0.32);
+    const effOc = ocLv <= 10 ? ocLv : 10 + (ocLv - 10) * 0.5;
+    const ocUnitNow = this.getInflatedShopPrice(Math.round(def.price * 2.15));
+    const ocSell = ocLv > 0 ? Math.round(ocUnitNow * 0.085 * effOc) : 0;
+    return Math.max(baseRefund, tierSell + ocSell);
+  }
+
+  /** 出售多余武器腾出槽位凑羁绊（至少保留 1 把武器，返还当波合理残值） */
   public sellWeapon(uid: number): number {
     if (this.phase !== 'shop' || this.weapons.length <= 1) return 0;
     const idx = this.weapons.findIndex((w) => w.uid === uid);
     if (idx < 0) return 0;
     const w = this.weapons[idx];
-    const refund = getWeaponSellPrice(w.defId, w.tier);
+    const refund = this.getWeaponSellValue(w);
     this.weapons.splice(idx, 1);
     this.gold += refund;
     this.syncGoldBastionHp();
@@ -1809,6 +2039,13 @@ export class GameEngine {
     );
 
     const pickWeightedWeapon = () => {
+      // V1.48 每日特训「专精军械」：商店 45% 概率直出今日专精武器，极速冲击神阶
+      if (this.hasDailyMutator('mono_armory') && this.dailyChallenge?.monoWeaponId) {
+        const featured = activeWeaponPool.find((def) => def.id === this.dailyChallenge?.monoWeaponId);
+        if (featured && this.rng() < 0.45) {
+          return featured;
+        }
+      }
       const earlyBonus = wave <= 4 ? 0.1 : 0;
       const sameWeaponChance = 0.25 + earlyBonus;
       const sameTagChance = 0.25 + earlyBonus;
@@ -2351,8 +2588,8 @@ export class GameEngine {
     const startX = this.playerX;
     const startY = this.playerY;
     const dashDist = isShadowTwin ? 215 : 195;
-    const endX = Math.max(36, Math.min(ARENA_W - 36, startX + dx * dashDist));
-    const endY = Math.max(36, Math.min(ARENA_H - 36, startY + dy * dashDist));
+    const endX = Math.max(36, Math.min(this.arenaW - 36, startX + dx * dashDist));
+    const endY = Math.max(36, Math.min(this.arenaH - 36, startY + dy * dashDist));
     const angle = Math.atan2(endY - startY, endX - startX);
 
     for (let i = 0; i < (isShadowTwin ? 7 : 6); i++) {
@@ -2630,6 +2867,7 @@ export class GameEngine {
     this.updateRotatingLasers(dt);
     this.updateHazards(dt);
     this.updateBossLines(dt);
+    this.updateAstrolabeZones(dt);
     this.updateUltZones(dt);
     this.updateEnemies(dt);
     this.flushDeadEnemies();
@@ -2651,15 +2889,33 @@ export class GameEngine {
     this.waveTimeLeft = Math.max(0, this.waveTimeLeft - dt);
     this.waveElapsedSec += dt;
     const spec = this.getCurrentWaveSpec();
-    const isBossWave = Boolean(spec.bossKind);
-    const activeBoss = isBossWave ? this.enemies.find((e) => e.isBoss && e.hp > 0) ?? null : null;
-    if (isBossWave && activeBoss && this.waveTimeLeft <= 0 && !this.bossEnraged) {
+    const isBossWave = Boolean(spec.bossKind || (spec.bossPool && spec.bossPool.length > 0));
+    const activeBosses = isBossWave ? this.getActiveBosses() : [];
+    const activeBoss = activeBosses[0] ?? null;
+
+    // V1.47 AI 导演大招令牌更新：实时回收已结束/阵亡的大招令牌，并在双王场自动施加 4.5s 全局错峰喘息窗
+    if (this.bossUltGlobalCooldown > 0) {
+      this.bossUltGlobalCooldown = Math.max(0, this.bossUltGlobalCooldown - dt);
+    }
+    if (this.bossUltTokenOwnerId !== null) {
+      const owner = this.enemies.find((e) => e.id === this.bossUltTokenOwnerId && e.hp > 0);
+      if (!owner || (owner.bossUltTimer ?? 0) <= 0) {
+        this.bossUltTokenOwnerId = null;
+        if (this.getActiveBosses().length >= 2) {
+          this.bossUltGlobalCooldown = Math.max(this.bossUltGlobalCooldown, 4.5);
+        }
+      }
+    }
+
+    if (isBossWave && activeBosses.length > 0 && this.waveTimeLeft <= 0 && !this.bossEnraged) {
       this.bossEnraged = true;
-      activeBoss.damage = Math.round(activeBoss.damage * 1.35);
-      activeBoss.speed = Math.round(activeBoss.speed * 1.25);
+      for (const b of activeBosses) {
+        b.damage = Math.round(b.damage * 1.35);
+        b.speed = Math.round(b.speed * 1.25);
+      }
       this.pushShockwave({
-        x: activeBoss.x,
-        y: activeBoss.y,
+        x: activeBoss!.x,
+        y: activeBoss!.y,
         maxRadius: 280,
         color: '#f43f5e',
         accentColor: '#fde047',
@@ -2669,10 +2925,10 @@ export class GameEngine {
         rotation: 0,
       });
       this.pushFloatingText({
-        x: activeBoss.x,
-        y: activeBoss.y - activeBoss.radius - 26,
+        x: activeBoss!.x,
+        y: activeBoss!.y - activeBoss!.radius - 26,
         vy: -30,
-        text: '⚠️ 限时已到 · 首领超时狂暴!',
+        text: activeBosses.length > 1 ? '⚠️ 限时已到 · 双王超时狂暴!' : '⚠️ 限时已到 · 首领超时狂暴!',
         color: '#fb7185',
         crit: true,
         life: 2.2,
@@ -2742,8 +2998,8 @@ export class GameEngine {
             } else {
               const ang = this.rng() * Math.PI * 2;
               const dist = Math.sqrt(this.rng()) * z.radius * 0.85;
-              tx = Math.max(40, Math.min(ARENA_W - 40, z.x + Math.cos(ang) * dist));
-              ty = Math.max(40, Math.min(ARENA_H - 40, z.y + Math.sin(ang) * dist));
+              tx = Math.max(40, Math.min(this.arenaW - 40, z.x + Math.cos(ang) * dist));
+              ty = Math.max(40, Math.min(this.arenaH - 40, z.y + Math.sin(ang) * dist));
             }
             // 从高空垂直劈下的锯齿状天雷！
             this.pushLightningBolt({
@@ -2956,8 +3212,8 @@ export class GameEngine {
     this.playerVx += (targetVx - this.playerVx) * Math.min(1, accel * dt);
     this.playerVy += (targetVy - this.playerVy) * Math.min(1, accel * dt);
 
-    this.playerX = Math.max(36, Math.min(ARENA_W - 36, this.playerX + this.playerVx * dt));
-    this.playerY = Math.max(36, Math.min(ARENA_H - 36, this.playerY + this.playerVy * dt));
+    this.playerX = Math.max(36, Math.min(this.arenaW - 36, this.playerX + this.playerVx * dt));
+    this.playerY = Math.max(36, Math.min(this.arenaH - 36, this.playerY + this.playerVy * dt));
 
     const speed = Math.hypot(this.playerVx, this.playerVy);
     this.playerMoving = speed > 22;
@@ -3111,7 +3367,7 @@ export class GameEngine {
     }
 
     // 眼神看向最近敌人或鼠标方向
-    const nearest = this.findNearestEnemy(this.playerX, this.playerY, 420);
+    const nearest = this.findNearestEnemy(this.playerX, this.playerY, 520);
     if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
       this.playerLookAngle = Math.atan2(input.aimWorldY - this.playerY, input.aimWorldX - this.playerX);
     } else if (nearest) {
@@ -3144,8 +3400,8 @@ export class GameEngine {
       for (let i = 0; i < introBurst && this.enemies.length < maxCap; i++) {
         const ang = (i / introBurst) * Math.PI * 2 + this.rng() * 0.18;
         const dist = 340 + this.rng() * 85;
-        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
-        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        const sx = Math.max(48, Math.min(this.arenaW - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(this.arenaH - 48, this.playerY + Math.sin(ang) * dist));
         const kind = spec.pool[i % spec.pool.length];
         this.spawnEnemyAt(kind, sx, sy, false, { hpMultOverride: 0.72 });
       }
@@ -3159,8 +3415,8 @@ export class GameEngine {
       const eliteKind = spec.pool[spec.pool.length - 1] ?? 'samurai';
       const ang = this.rng() * Math.PI * 2;
       this.firstEliteSpawnAngle = ang;
-      const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
-      const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
+      const sx = Math.max(64, Math.min(this.arenaW - 64, this.playerX + Math.cos(ang) * 340));
+      const sy = Math.max(64, Math.min(this.arenaH - 64, this.playerY + Math.sin(ang) * 280));
       const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, { hpMultOverride: eliteHpMult });
       this.firstEliteAffixThisWave = spawned.eliteAffix ?? null;
       if (spawned.eliteAffix) this.elitesAffixesThisWave.push(spawned.eliteAffix);
@@ -3194,15 +3450,19 @@ export class GameEngine {
         const eliteKind = spec.pool[Math.max(0, spec.pool.length - 2)] ?? 'golem';
         // 从与第一只精英相反一侧刷出，避免两只叠在一起遮挡血条与技能读招
         const ang = this.firstEliteSpawnAngle + Math.PI + (this.rng() - 0.5) * 0.65;
-        const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 340));
-        const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 280));
-        // 词缀安全保护：绝不与第一只同词缀；若第一只为雷域/极寒，或处于第 1 章新手关，则禁用第二只旋转激光
+        const sx = Math.max(64, Math.min(this.arenaW - 64, this.playerX + Math.cos(ang) * 340));
+        const sy = Math.max(64, Math.min(this.arenaH - 64, this.playerY + Math.sin(ang) * 280));
+        // 词缀安全保护：绝不与第一只同词缀；若第一只为雷域/极寒，或处于第 1 章新手关，则禁用第二只旋转激光；且全场至多 1 只霓虹乐伎防互奶
         const disallowStorm =
           this.firstEliteAffixThisWave === 'storm_caller' ||
           this.firstEliteAffixThisWave === 'frost_nova' ||
           (!this.endlessMode && this.chapterId === 'bamboo');
+        const disallowMusician = this.firstEliteAffixThisWave === 'neon_musician';
         const allowedAffixes = ELITE_AFFIX_LIST.filter(
-          (a) => a !== this.firstEliteAffixThisWave && (!disallowStorm || a !== 'storm_caller'),
+          (a) =>
+            a !== this.firstEliteAffixThisWave &&
+            (!disallowStorm || a !== 'storm_caller') &&
+            (!disallowMusician || a !== 'neon_musician'),
         );
         const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, {
           hpMultOverride: eliteHpMult,
@@ -3233,11 +3493,15 @@ export class GameEngine {
       this.thirdEliteSpawnedThisWave = true;
       const eliteKind = spec.pool[Math.max(0, spec.pool.length - 3)] ?? 'assassin';
       const ang = this.firstEliteSpawnAngle + Math.PI * 0.5 + (this.rng() - 0.5) * 0.5;
-      const sx = Math.max(64, Math.min(ARENA_W - 64, this.playerX + Math.cos(ang) * 350));
-      const sy = Math.max(64, Math.min(ARENA_H - 64, this.playerY + Math.sin(ang) * 285));
+      const sx = Math.max(64, Math.min(this.arenaW - 64, this.playerX + Math.cos(ang) * 350));
+      const sy = Math.max(64, Math.min(this.arenaH - 64, this.playerY + Math.sin(ang) * 285));
       const hasStormAlready = this.elitesAffixesThisWave.includes('storm_caller');
+      const hasMusicianAlready = this.elitesAffixesThisWave.includes('neon_musician');
       const allowedAffixes = ELITE_AFFIX_LIST.filter(
-        (a) => !this.elitesAffixesThisWave.includes(a) && (!hasStormAlready || a !== 'storm_caller'),
+        (a) =>
+          !this.elitesAffixesThisWave.includes(a) &&
+          (!hasStormAlready || a !== 'storm_caller') &&
+          (!hasMusicianAlready || a !== 'neon_musician'),
       );
       const spawned = this.spawnEnemyAt(eliteKind, sx, sy, true, {
         hpMultOverride: eliteHpMult,
@@ -3257,9 +3521,29 @@ export class GameEngine {
       });
     }
 
+    // V1.46 惊喜盗宝事件：黄金盗宝怪（主线 W4~W11 每局保底 1 只、无尽逢 7 的倍数层刷 1 只，绝不印钞破坏经济！）
+    const isBossWaveNow = Boolean(spec.bossKind || (spec.bossPool && spec.bossPool.length > 0));
+    if (!isBossWaveNow && !this.goblinSpawnedThisWave && this.waveElapsedSec >= 8) {
+      const waveNum = this.waveIndex + 1;
+      const shouldSpawnGoblin = this.endlessMode
+        ? waveNum >= 7 && waveNum % 7 === 0
+        : this.goblinsSpawnedThisRun < 1 &&
+          waveNum >= 4 &&
+          waveNum <= 11 &&
+          (waveNum >= 9 || this.rng() < 0.34);
+      this.goblinSpawnedThisWave = true;
+      if (shouldSpawnGoblin) {
+        this.goblinsSpawnedThisRun += 1;
+        const ga = this.rng() * Math.PI * 2;
+        const gx = Math.max(72, Math.min(this.arenaW - 72, this.playerX + Math.cos(ga) * 235));
+        const gy = Math.max(72, Math.min(this.arenaH - 72, this.playerY + Math.sin(ga) * 210));
+        this.spawnEnemyAt('loot_goblin', gx, gy, false);
+      }
+    }
+
     // ⚡ 怪潮来袭（第 3 波起非 Boss 波倒计时 12 秒触发一轮环形围剿；Boss 波关闭此通用触发保持战斗读招干净）
     if (
-      !spec.bossKind &&
+      !isBossWaveNow &&
       this.waveIndex >= 2 &&
       !this.swarmRushTriggered &&
       this.waveTimeLeft <= 12 &&
@@ -3273,8 +3557,8 @@ export class GameEngine {
       for (let i = 0; i < rushCount && this.enemies.length < maxCap; i++) {
         const ang = (i / rushCount) * Math.PI * 2 + this.rng() * 0.2;
         const dist = 330 + this.rng() * 90;
-        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
-        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        const sx = Math.max(48, Math.min(this.arenaW - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(this.arenaH - 48, this.playerY + Math.sin(ang) * dist));
         const kind = i === 0 ? spec.pool[spec.pool.length - 1] : spec.pool[i % Math.min(2, spec.pool.length)];
         this.spawnEnemyAt(kind, sx, sy, false, hordeHpOverride ? { hpMultOverride: hordeHpOverride } : undefined);
       }
@@ -3287,7 +3571,7 @@ export class GameEngine {
     if (this.spawnTimer <= 0 && this.enemies.length < maxAlive) {
       const rushFactor = this.swarmRushTriggered ? 0.72 : 1;
       // 成群刷怪：独立狂潮波（普通/无尽）或无尽中后期自动小队齐出，维持 98 只同屏上限的同时拉满割草爽感
-      const clusterSize = spec.bossKind
+      const clusterSize = isBossWaveNow
         ? 1
         : spec.isHorde
           ? this.ecoMode
@@ -3313,8 +3597,8 @@ export class GameEngine {
         const kind = spec.pool[Math.floor(this.rng() * spec.pool.length)];
         const ang = baseAng + (c - (clusterSize - 1) * 0.5) * 0.22 + (this.rng() - 0.5) * 0.08;
         const dist = baseDist + (c > 0 ? (this.rng() - 0.5) * 55 : 0);
-        const sx = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(ang) * dist));
-        const sy = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(ang) * dist));
+        const sx = Math.max(48, Math.min(this.arenaW - 48, this.playerX + Math.cos(ang) * dist));
+        const sy = Math.max(48, Math.min(this.arenaH - 48, this.playerY + Math.sin(ang) * dist));
         this.spawnEnemyAt(kind, sx, sy, false, mobHpOverride ? { hpMultOverride: mobHpOverride } : undefined);
       }
     }
@@ -3421,11 +3705,68 @@ export class GameEngine {
       bossAnimMax: def.isBoss || isElite ? 0.1 : undefined,
       bossSlashDir: def.isBoss || isElite ? 1 : undefined,
       bossSkillIdx: def.isBoss || isElite ? 0 : undefined,
+      bossSegments:
+        kind === 'boss_zhulong'
+          ? Array.from({ length: 9 }, (_, segIdx) => ({
+              x: x + segIdx * 24,
+              y: y + Math.sin(segIdx * 0.7) * 14,
+            }))
+          : undefined,
+      goblinEscapeTimer: kind === 'loot_goblin' ? 12 : undefined,
+      goblinEscapeMax: kind === 'loot_goblin' ? 12 : undefined,
+      goblinHitDropCd: kind === 'loot_goblin' ? 0 : undefined,
+      twinShieldSide: kind === 'boss_twins' ? 'none' : undefined,
+      shieldFacingAngle:
+        kind === 'boss_xuanwu' || eliteAffix === 'qin_vanguard'
+          ? Math.atan2(this.playerY - y, this.playerX - x)
+          : undefined,
     };
     this.enemies.push(enemy);
-    this.onDiscover?.('enemy', kind);
+    if (!def.labOnly) {
+      this.onDiscover?.('enemy', kind);
+    }
+    if (kind === 'boss_twins') {
+      // 同步召唤伴生月神「望舒」（共享 boss_twins 血池，零改动单 Boss HUD！）
+      const mx = Math.max(88, Math.min(this.arenaW - 88, this.playerX - (x - this.playerX) * 0.72));
+      const my = Math.max(88, Math.min(this.arenaH - 88, this.playerY - (y - this.playerY) * 0.55 - 50));
+      const moon = this.spawnEnemyAt('mage', mx, my, false);
+      moon.bossNodeKind = 'moon_twin';
+      moon.bossNodeOwnerId = enemy.id;
+      moon.isSummonedMinion = true;
+      moon.maxHp = enemy.maxHp;
+      moon.hp = enemy.maxHp;
+      moon.speed = Math.round(enemy.speed * 1.06);
+      moon.damage = Math.round(enemy.damage * 0.92);
+      moon.radius = 34;
+      moon.aiTimer = 1.35;
+      moon.bossAnim = 'idle';
+      moon.bossAnimTimer = 0;
+      moon.bossAnimMax = 0.1;
+    }
     if (def.isBoss) {
       this.emitBossEntranceBanner(enemy);
+    } else if (kind === 'loot_goblin') {
+      this.pushShockwave({
+        x: enemy.x,
+        y: enemy.y,
+        maxRadius: 110,
+        color: '#fbbf24',
+        accentColor: '#fef08a',
+        kind: 'plasma',
+        life: 0.4,
+        maxLife: 0.4,
+        rotation: 0,
+      });
+      this.pushFloatingText({
+        x: enemy.x,
+        y: enemy.y - enemy.radius - 52,
+        vy: -24,
+        text: '💰 黄金盗宝怪现身! 限时追击!',
+        color: '#fde047',
+        crit: true,
+        life: 1.8,
+        maxLife: 1.8,
+      });
     } else if (isElite && eliteAffix) {
       // 小 Boss 级独立精英战将非阻塞登场闪光与战将横幅（不阻塞单测即时触发技能）
       const em = ELITE_AFFIX_META[eliteAffix];
@@ -3496,6 +3837,60 @@ export class GameEngine {
         defeatText: '✨ 零号机械猫神 · 神核崩解!',
       };
     }
+    if (kind === 'boss_zhulong') {
+      return {
+        primary: '#06b6d4',
+        accent: '#fbbf24',
+        shockKind: 'flame_vortex',
+        entranceText: '🐉 烛龙星虺 · 衔烛临世!',
+        defeatText: '✨ 烛龙星虺 · 昼夜归寂!',
+      };
+    }
+    if (kind === 'boss_spider') {
+      return {
+        primary: '#f43f5e',
+        accent: '#f472b6',
+        shockKind: 'crimson_moon',
+        entranceText: '🕸️ 盘丝织命姬 · 登台起舞!',
+        defeatText: '✨ 盘丝织命姬 · 天网断丝!',
+      };
+    }
+    if (kind === 'boss_astrolabe') {
+      return {
+        primary: '#38bdf8',
+        accent: '#fde047',
+        shockKind: 'plasma',
+        entranceText: '🧭 浑天星仪 · 司时降临!',
+        defeatText: '✨ 浑天星仪 · 星枢停摆!',
+      };
+    }
+    if (kind === 'boss_taotie') {
+      return {
+        primary: '#10b981',
+        accent: '#fbbf24',
+        shockKind: 'plasma',
+        entranceText: '🐂 青铜饕餮 · 镇岳降临!',
+        defeatText: '✨ 青铜饕餮 · 铜躯瓦解!',
+      };
+    }
+    if (kind === 'boss_twins') {
+      return {
+        primary: '#f59e0b',
+        accent: '#38bdf8',
+        shockKind: 'flame_vortex',
+        entranceText: '☀️ 日月双灵 · 曦和望舒降世!',
+        defeatText: '✨ 日月双灵 · 交蚀归寂!',
+      };
+    }
+    if (kind === 'boss_xuanwu') {
+      return {
+        primary: '#0284c7',
+        accent: '#fb923c',
+        shockKind: 'frost_star',
+        entranceText: '🐢 玄武穹盾 · 镇海降临!',
+        defeatText: '✨ 玄武穹盾 · 穹甲崩碎!',
+      };
+    }
     return {
       primary: '#f43f5e',
       accent: '#fde047',
@@ -3545,6 +3940,26 @@ export class GameEngine {
     this.onSound?.('boss_death');
   }
 
+  /** 开发测试场专用：一键切换首领至指定阶段（P1/P2/P3），便于实验室逐阶段检视招式与视觉 */
+  public forceBossPhase(boss: EnemyEntity, targetPhase: 1 | 2 | 3): void {
+    if (!boss.isBoss || boss.hp <= 0) return;
+    boss.bossIntroTimer = 0;
+    boss.bossUltTimer = 0;
+    boss.phaseTransitionTimer = 0;
+    boss.aiState = 'chase';
+    boss.aiTimer = 0.25;
+    if (targetPhase === 1) {
+      boss.bossPhase = 1;
+      boss.hp = boss.maxHp;
+    } else if (targetPhase === 2) {
+      boss.bossPhase = 1;
+      boss.hp = Math.floor(boss.maxHp * 0.69);
+    } else {
+      boss.bossPhase = 2;
+      boss.hp = Math.floor(boss.maxHp * 0.34);
+    }
+  }
+
   /**
    * 触发 4 大关底首领「4 拍电影级专属终极大招」（供实战周期/转阶段自动触发，及特效实验室一键演示！）
    * - Beat 1 (0.00~0.85s): 舞台微暗角聚光 + 大招名横幅 + 专属奥义蓄势姿态
@@ -3552,13 +3967,31 @@ export class GameEngine {
    * - Beat 3 (2.55s): 终结大爆裂与巨型刀光/冲击波
    * - Beat 4 (2.55~3.55s): 1.0s 喘息破绽输出窗（exhaust）
    */
-  public triggerBossUltimate(boss: EnemyEntity): void {
-    if (!boss.isBoss || boss.hp <= 0) return;
+  public triggerBossUltimate(boss: EnemyEntity, force = false): boolean {
+    if (!boss.isBoss || boss.hp <= 0) return false;
+    // V1.47 双王协战 Attack Token 校验：严禁两只 Boss 同帧开 4 拍全屏大招，并确保收束后有 4.5s 喘息间隔
+    if (!force && this.getActiveBosses().length >= 2) {
+      if (
+        (this.bossUltTokenOwnerId !== null && this.bossUltTokenOwnerId !== boss.id) ||
+        this.bossUltGlobalCooldown > 0
+      ) {
+        boss.aiTimer = Math.max(boss.aiTimer, 1.85);
+        boss.bossSkillIdx = Math.max(0, (boss.bossSkillIdx ?? 1) - 1);
+        return false;
+      }
+    }
+    this.bossUltTokenOwnerId = boss.id;
     const meta = this.getBossVfxMeta(boss.kind);
     const ultNames: Record<string, string> = {
-      boss_samurai: '🌟 奥义 · 瞬狱·千竹次元斩!',
+      boss_samurai: '🌟 奥义 · 瞬影·千竹次元斩!',
       boss_fox: '🌟 奥义 · 九尾显圣·红莲天幕!',
       boss_catgod: '🌟 奥义 · 零号降维·天基歼星协议!',
+      boss_zhulong: '🌟 奥义 · 衔烛盘天·昼夜星涡!',
+      boss_spider: '🌟 奥义 · 天罗织命·八荒绯丝!',
+      boss_astrolabe: '🌟 奥义 · 十二星辰·浑天裁决!',
+      boss_taotie: '🌟 奥义 · 裂岳吞星·三连狂撞!',
+      boss_twins: '🌟 奥义 · 日月同辉·交蚀天轮!',
+      boss_xuanwu: '🌟 奥义 · 四象归元·玄冥炮阵!',
       boss: '🌟 奥义 · 终焉皇权·万刃星陨!',
     };
     boss.aiState = 'chase';
@@ -3594,6 +4027,7 @@ export class GameEngine {
     });
     this.triggerShake(0.28, 7.5);
     this.onSound?.('boss_telegraph');
+    return true;
   }
 
   private spawnBossLine(
@@ -3636,6 +4070,120 @@ export class GameEngine {
     if (lenSq <= 0.001) return Math.hypot(px - x1, py - y1);
     const t = Math.max(0, Math.min(1, ((px - x1) * vx + (py - y1) * vy) / lenSq));
     return Math.hypot(px - (x1 + vx * t), py - (y1 + vy * t));
+  }
+
+  private updateAstrolabeZones(dt: number): void {
+    for (let i = this.astrolabeZones.length - 1; i >= 0; i--) {
+      const z = this.astrolabeZones[i];
+      if (!z.detonated) {
+        z.warmupSec -= dt;
+        if (z.warmupSec <= 0) {
+          z.detonated = true;
+          const dx = this.playerX - z.x;
+          const dy = this.playerY - z.y;
+          const dist = Math.hypot(dx, dy);
+          const ang = Math.atan2(dy, dx);
+          const diff = Math.abs(Math.atan2(Math.sin(ang - z.safeAngle), Math.cos(ang - z.safeAngle)));
+          const inSafeSector = dist <= z.radius && diff <= z.safeHalfAngle;
+          if (inSafeSector) {
+            // 玩家成功踏入翡翠生门扇区：无伤并触发「逆时洞察」破防首领！
+            const boss = this.enemies.find((en) => en.id === z.sourceBossId && en.hp > 0);
+            if (boss) {
+              boss.bossBreakTimer = Math.max(boss.bossBreakTimer ?? 0, 3.6);
+            }
+            this.pushShockwave({
+              x: this.playerX,
+              y: this.playerY,
+              maxRadius: 110,
+              color: '#34d399',
+              accentColor: '#fde047',
+              kind: 'plasma',
+              life: 0.42,
+              maxLife: 0.42,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: this.playerX,
+              y: this.playerY - 38,
+              vy: -28,
+              text: '✨ 逆时洞察! 浑天破防(+22%)',
+              color: '#34d399',
+              crit: true,
+              life: 1.65,
+              maxLife: 1.65,
+            });
+          } else if (dist <= z.radius + 14) {
+            this.damagePlayer(z.damage);
+          }
+          this.triggerShake(0.36, 9.5);
+          this.onSound?.('boss_burst');
+        }
+      } else {
+        z.detonateLife -= dt;
+        if (z.detonateLife <= 0) {
+          this.astrolabeZones.splice(i, 1);
+        }
+      }
+    }
+  }
+
+  /** 为候补神话首领生成可破坏战术子节点（日月星珠 / 彩灯傀儡茧） */
+  private spawnBossNode(
+    owner: EnemyEntity,
+    nodeKind: 'sun_orb' | 'lantern_cocoon',
+    x: number,
+    y: number,
+  ): EnemyEntity {
+    const cx = Math.max(76, Math.min(this.arenaW - 76, x));
+    const cy = Math.max(76, Math.min(this.arenaH - 76, y));
+    const baseKind: EnemyKind = nodeKind === 'sun_orb' ? 'turret' : 'lantern';
+    const node = this.spawnEnemyAt(baseKind, cx, cy, false);
+    node.bossNodeKind = nodeKind;
+    node.bossNodeOwnerId = owner.id;
+    node.isSummonedMinion = true;
+    node.speed = 0;
+    node.damage = 0;
+    node.radius = nodeKind === 'sun_orb' ? 20 : 19;
+    const hpRatio = nodeKind === 'sun_orb' ? 0.022 : 0.018;
+    node.maxHp = Math.max(160, Math.round(owner.maxHp * hpRatio));
+    node.hp = node.maxHp;
+    node.bossNodeMaxTimer = nodeKind === 'sun_orb' ? 10 : 4.2;
+    node.bossNodeTimer = node.bossNodeMaxTimer;
+    this.emitRing(cx, cy, nodeKind === 'sun_orb' ? '#fbbf24' : '#f472b6', 64);
+    return node;
+  }
+
+  /** 更新烛龙星虺 9 节实时物理链坐标（定长平滑跟随，杜绝折叠重叠） */
+  private updateBossSegments(e: EnemyEntity, dt: number): void {
+    if (!e.bossSegments || e.bossSegments.length === 0) return;
+    e.bossSegments[0].x = e.x;
+    e.bossSegments[0].y = e.y;
+    const segLen = 25;
+    for (let s = 1; s < e.bossSegments.length; s++) {
+      const prev = e.bossSegments[s - 1];
+      const cur = e.bossSegments[s];
+      let dx = cur.x - prev.x;
+      let dy = cur.y - prev.y;
+      const d = Math.hypot(dx, dy);
+      if (d < 0.001) {
+        dx = -e.facingX;
+        dy = 0;
+      } else {
+        dx /= d;
+        dy /= d;
+      }
+      // 柔和的龙身正弦侧摆，让 9 节游龙即使静止也有鲜活的游曳韵律
+      const sway = Math.sin(this.elapsedSec * 5.2 - s * 0.72) * 18 * dt;
+      const px = -dy;
+      const py = dx;
+      const nx = prev.x + dx * segLen + px * sway;
+      const ny = prev.y + dy * segLen + py * sway;
+      const rdx = nx - prev.x;
+      const rdy = ny - prev.y;
+      const rd = Math.hypot(rdx, rdy) || 1;
+      cur.x = prev.x + (rdx / rd) * segLen;
+      cur.y = prev.y + (rdy / rd) * segLen;
+    }
   }
 
   private updateBossLines(dt: number): void {
@@ -3687,8 +4235,8 @@ export class GameEngine {
     // 默认期间原地稳立/悬空，仅由特定节拍触发闪现位移
     e.vx = 0;
     e.vy = 0;
-    const clampX = (v: number) => Math.max(96, Math.min(ARENA_W - 96, v));
-    const clampY = (v: number) => Math.max(96, Math.min(ARENA_H - 96, v));
+    const clampX = (v: number) => Math.max(96, Math.min(this.arenaW - 96, v));
+    const clampY = (v: number) => Math.max(96, Math.min(this.arenaH - 96, v));
 
     if (e.kind === 'boss_samurai') {
       // 【瞬狱·千竹次元斩】Beat 2: 4 次瞬闪划出延迟次元斩痕 -> Beat 3: 收刀同步引爆 + 中心满月绝斩！
@@ -3904,7 +4452,7 @@ export class GameEngine {
         const baseA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
         const sweepOff = (beat - 2) * 0.36;
         const beamA = baseA + sweepOff;
-        const endPt = clipRayToArena(e.x, e.y, beamA, 620);
+        const endPt = clipRayToArena(e.x, e.y, beamA, 620, this.arenaW, this.arenaH);
         this.spawnBossLine(
           e.x,
           e.y,
@@ -3975,6 +4523,520 @@ export class GameEngine {
         this.triggerShake(0.4, 10);
         this.onSound?.('boss_telegraph');
         beat += 1;
+      }
+    } else if (e.kind === 'boss_zhulong') {
+      // 【衔烛盘天 · 昼夜绞杀】Beat 2: 9 节天龙绕玩家高速盘旋收缩 + 龙节交替昼金/夜紫弹幕 + 3 道交错龙息斩 -> Beat 3: 太极双色星潮！
+      const orbitAngle = e.aimAngle + elapsed * 3.1;
+      const orbitR = Math.max(150, 265 - elapsed * 32);
+      const tx = clampX(this.playerX + Math.cos(orbitAngle) * orbitR);
+      const ty = clampY(this.playerY + Math.sin(orbitAngle) * orbitR);
+      e.x += (tx - e.x) * Math.min(1, dt * 6.5);
+      e.y += (ty - e.y) * Math.min(1, dt * 6.5);
+      this.updateBossSegments(e, dt);
+
+      const pulseTimes = [0.9, 1.35, 1.8, 2.25];
+      while (beat < pulseTimes.length && elapsed >= pulseTimes[beat]) {
+        const isDay = beat % 2 === 0;
+        this.setBossAnim(e, 'tail_whip', 0.34, orbitAngle);
+        const segs = e.bossSegments ?? [{ x: e.x, y: e.y }];
+        for (let s = 0; s < segs.length; s += 2) {
+          const seg = segs[s];
+          const toP = Math.atan2(this.playerY - seg.y, this.playerX - seg.x);
+          const spd = isDay ? 275 : 190;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: seg.x,
+            y: seg.y,
+            prevX: seg.x,
+            prevY: seg.y,
+            vx: Math.cos(toP) * spd,
+            vy: Math.sin(toP) * spd,
+            angle: toP,
+            damage: Math.round(e.damage * 0.78),
+            radius: isDay ? 7.5 : 8.5,
+            color: isDay ? '#fbbf24' : '#a855f7',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.8,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+          });
+        }
+        const breathAng = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        this.spawnBossLine(
+          e.x,
+          e.y,
+          e.x + Math.cos(breathAng) * 620,
+          e.y + Math.sin(breathAng) * 620,
+          17,
+          isDay ? '#fbbf24' : '#06b6d4',
+          '#fef08a',
+          'dimensional_cut',
+          0.56,
+          Math.round(e.damage * 0.92),
+        );
+        beat += 1;
+      }
+      if (beat === 4 && elapsed >= 2.52) {
+        // Beat 3: 龙首太极星潮大爆裂 + 补刷 1 枚日月星珠供反制
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2 + elapsed;
+          const isDay = k % 2 === 0;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: e.x,
+            y: e.y,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * (isDay ? 260 : 185),
+            vy: Math.sin(a) * (isDay ? 260 : 185),
+            angle: a,
+            damage: Math.round(e.damage * 0.8),
+            radius: 7.5,
+            color: isDay ? '#fbbf24' : '#38bdf8',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.7,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+          });
+        }
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 270,
+          color: '#06b6d4',
+          accentColor: '#fbbf24',
+          kind: 'flame_vortex',
+          life: 0.54,
+          maxLife: 0.54,
+          rotation: 0,
+        });
+        this.triggerShake(0.36, 9.5);
+        beat += 1;
+      }
+    } else if (e.kind === 'boss_spider') {
+      // 【天罗织命 · 八荒绯丝】Beat 2: 两轮斜向 45° 交错绯金天网（留出清晰菱形安全格）+ 两侧 2 枚灯茧 -> Beat 3: 绯丝晶爆！
+      if (beat === 0 && elapsed >= 0.86) {
+        this.setBossAnim(e, 'ult_active', 1.65, e.aimAngle);
+        const cx = this.playerX;
+        const cy = this.playerY;
+        const gap = 112;
+        for (const offset of [-gap, gap]) {
+          // +45° 斜丝
+          this.spawnBossLine(
+            clampX(cx + offset - 320),
+            clampY(cy - 320),
+            clampX(cx + offset + 320),
+            clampY(cy + 320),
+            15,
+            '#f43f5e',
+            '#fbcfe8',
+            'dimensional_cut',
+            0.78,
+            Math.round(e.damage * 0.9),
+          );
+          // -45° 斜丝
+          this.spawnBossLine(
+            clampX(cx + offset - 320),
+            clampY(cy + 320),
+            clampX(cx + offset + 320),
+            clampY(cy - 320),
+            15,
+            '#ec4899',
+            '#fde047',
+            'dimensional_cut',
+            0.78,
+            Math.round(e.damage * 0.9),
+          );
+        }
+        beat = 1;
+      } else if (beat === 1 && elapsed >= 1.65) {
+        // 第二拍：纵横收口丝线 + 产下 2 枚彩灯傀儡茧
+        const cx = this.playerX;
+        const cy = this.playerY;
+        for (const off of [-108, 108]) {
+          this.spawnBossLine(
+            clampX(cx + off),
+            clampY(cy - 340),
+            clampX(cx + off),
+            clampY(cy + 340),
+            15,
+            '#f43f5e',
+            '#fde047',
+            'orbital_grid',
+            0.72,
+            Math.round(e.damage * 0.88),
+          );
+          this.spawnBossLine(
+            clampX(cx - 340),
+            clampY(cy + off),
+            clampX(cx + 340),
+            clampY(cy + off),
+            15,
+            '#f472b6',
+            '#fde047',
+            'orbital_grid',
+            0.72,
+            Math.round(e.damage * 0.88),
+          );
+        }
+        const existingCocoons = this.enemies.filter((en) => en.bossNodeKind === 'lantern_cocoon').length;
+        if (existingCocoons < 3) {
+          this.spawnBossNode(e, 'lantern_cocoon', e.x - 125, e.y + 70);
+          this.spawnBossNode(e, 'lantern_cocoon', e.x + 125, e.y - 70);
+        }
+        beat = 2;
+      } else if (beat === 2 && elapsed >= 2.52) {
+        // Beat 3: 纺车绯红冲击波 + 12 向折返丝针
+        for (let k = 0; k < 12; k++) {
+          const a = (k / 12) * Math.PI * 2;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: e.x,
+            y: e.y,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * 245,
+            vy: Math.sin(a) * 245,
+            angle: a,
+            damage: Math.round(e.damage * 0.78),
+            radius: 6.5,
+            color: k % 2 === 0 ? '#f43f5e' : '#f472b6',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.5,
+            knockback: 0,
+            critChance: 0,
+            shape: 'bolt',
+          });
+        }
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 255,
+          color: '#f43f5e',
+          accentColor: '#fbcfe8',
+          kind: 'crimson_moon',
+          life: 0.52,
+          maxLife: 0.52,
+          rotation: 0,
+        });
+        this.triggerShake(0.36, 9.2);
+        beat = 3;
+      }
+    } else if (e.kind === 'boss_astrolabe') {
+      // 【十二星辰 · 浑天裁决】Beat 2: 全屏 12 宫浑天星盘投影，11 宫炽红天罚、唯独亮起 1 个 45° 翡翠生门扇区！
+      if (beat === 0 && elapsed >= 0.85) {
+        this.setBossAnim(e, 'ult_active', 1.68, e.aimAngle);
+        const toPlayer = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        // 生门放在玩家侧方 75°~115° 处，既看得清又必须主动走位冲进生门！
+        const side = this.rng() < 0.5 ? 1 : -1;
+        const safeAngle = toPlayer + side * (Math.PI * 0.45);
+        this.astrolabeZones.push({
+          id: this.nextId++,
+          x: e.x,
+          y: e.y,
+          radius: 440,
+          safeAngle,
+          safeHalfAngle: Math.PI / 7.2, // ~50° 宽敞翡翠生门，手机端手感极佳
+          sectorCount: 12,
+          rotation: safeAngle,
+          warmupSec: 1.62,
+          maxWarmupSec: 1.62,
+          detonateLife: 0.48,
+          maxDetonateLife: 0.48,
+          detonated: false,
+          damage: Math.round(e.damage * 1.18),
+          sourceBossId: e.id,
+        });
+        this.pushFloatingText({
+          x: e.x,
+          y: e.y - e.radius - 36,
+          vy: -18,
+          text: '🧭 速入翡翠生门躲避十二宫天罚!',
+          color: '#34d399',
+          crit: true,
+          life: 1.65,
+          maxLife: 1.65,
+        });
+        beat = 1;
+      } else if (beat === 1 && elapsed >= 1.55) {
+        // 伴随一圈柔和的时停星弹点缀压迫感
+        for (let k = 0; k < 10; k++) {
+          const a = (k / 10) * Math.PI * 2 + 0.15;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: e.x,
+            y: e.y,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * 195,
+            vy: Math.sin(a) * 195,
+            angle: a,
+            damage: Math.round(e.damage * 0.72),
+            radius: 7,
+            color: '#38bdf8',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 3.4,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+            freezeDelaySec: 0.42,
+            freezeHoldSec: 0.85,
+            freezeBurstSpeed: 295,
+          });
+        }
+        beat = 2;
+      } else if (beat === 2 && elapsed >= 2.52) {
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 280,
+          color: '#38bdf8',
+          accentColor: '#fde047',
+          kind: 'plasma',
+          life: 0.52,
+          maxLife: 0.52,
+          rotation: 0,
+        });
+        beat = 3;
+      }
+    } else if (e.kind === 'boss_taotie') {
+      // 【裂岳吞星 · 三连狂撞】Beat 2: 连续 3 次锁敌红廊高速狂奔撞击 + 落点青铜地震波 -> Beat 3: 过热喷蒸汽破防窗！
+      const rushTimes = [0.86, 1.42, 1.98];
+      while (beat < rushTimes.length && elapsed >= rushTimes[beat]) {
+        const aimR = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        e.aimAngle = aimR;
+        this.setBossAnim(e, 'slash', 0.42, aimR);
+        this.spawnBossLine(
+          e.x,
+          e.y,
+          e.x + Math.cos(aimR) * 520,
+          e.y + Math.sin(aimR) * 520,
+          24,
+          '#10b981',
+          '#fbbf24',
+          'dimensional_cut',
+          0.32,
+          Math.round(e.damage * 0.96),
+        );
+        e.x = clampX(e.x + Math.cos(aimR) * 230);
+        e.y = clampY(e.y + Math.sin(aimR) * 230);
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 195,
+          color: '#10b981',
+          accentColor: '#fbbf24',
+          kind: 'plasma',
+          life: 0.45,
+          maxLife: 0.45,
+          rotation: aimR,
+        });
+        for (let k = 0; k < 8; k++) {
+          const a = (k / 8) * Math.PI * 2 + aimR;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: e.x,
+            y: e.y,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * 235,
+            vy: Math.sin(a) * 235,
+            angle: a,
+            damage: Math.round(e.damage * 0.76),
+            radius: 7.5,
+            color: k % 2 === 0 ? '#fbbf24' : '#34d399',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.3,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+          });
+        }
+        this.triggerShake(0.28, 8);
+        this.onSound?.('boss_atk');
+        beat += 1;
+      }
+      if (beat === 3 && elapsed >= 2.52) {
+        e.overheatTimer = 2.4;
+        e.bossBreakTimer = Math.max(e.bossBreakTimer ?? 0, 2.8);
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 265,
+          color: '#fbbf24',
+          accentColor: '#34d399',
+          kind: 'flame_vortex',
+          life: 0.54,
+          maxLife: 0.54,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: e.x,
+          y: e.y - e.radius - 36,
+          vy: -22,
+          text: '💨 引擎过热! 破防易伤!',
+          color: '#67e8f9',
+          crit: true,
+          life: 1.6,
+          maxLife: 1.6,
+        });
+        beat = 4;
+      }
+    } else if (e.kind === 'boss_twins') {
+      // 【日月同辉 · 交蚀天轮】Beat 2: 曦和与望舒三次对角极速交叉穿刺 + 场中绽放金青双色星瓣弹幕！
+      const moon = this.enemies.find((en) => en.bossNodeKind === 'moon_twin' && en.bossNodeOwnerId === e.id);
+      const swapTimes = [0.88, 1.48, 2.08];
+      while (beat < swapTimes.length && elapsed >= swapTimes[beat]) {
+        this.setBossAnim(e, 'ult_active', 0.48, e.aimAngle);
+        const a = (beat / 3) * Math.PI + 0.4;
+        const rOrbit = 225;
+        const sx1 = clampX(this.playerX + Math.cos(a) * rOrbit);
+        const sy1 = clampY(this.playerY + Math.sin(a) * rOrbit);
+        const sx2 = clampX(this.playerX - Math.cos(a) * rOrbit);
+        const sy2 = clampY(this.playerY - Math.sin(a) * rOrbit);
+        e.x = sx1;
+        e.y = sy1;
+        if (moon) {
+          moon.x = sx2;
+          moon.y = sy2;
+        }
+        this.spawnBossLine(sx1, sy1, sx2, sy2, 16, '#f59e0b', '#fef08a', 'dimensional_cut', 0.58, Math.round(e.damage * 0.88));
+        this.spawnBossLine(
+          clampX(this.playerX - Math.sin(a) * rOrbit),
+          clampY(this.playerY + Math.cos(a) * rOrbit),
+          clampX(this.playerX + Math.sin(a) * rOrbit),
+          clampY(this.playerY - Math.cos(a) * rOrbit),
+          15,
+          '#38bdf8',
+          '#e0f2fe',
+          'dimensional_cut',
+          0.58,
+          Math.round(e.damage * 0.86),
+        );
+        for (let k = 0; k < 10; k++) {
+          const pa = (k / 10) * Math.PI * 2 + beat * 0.35;
+          const isSun = k % 2 === 0;
+          const ox = isSun ? e.x : (moon?.x ?? e.x);
+          const oy = isSun ? e.y : (moon?.y ?? e.y);
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            x: ox,
+            y: oy,
+            prevX: ox,
+            prevY: oy,
+            vx: Math.cos(pa) * 235,
+            vy: Math.sin(pa) * 235,
+            angle: pa,
+            damage: Math.round(e.damage * 0.74),
+            radius: 7,
+            color: isSun ? '#fbbf24' : '#38bdf8',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.6,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+          });
+        }
+        this.onSound?.('boss_telegraph');
+        beat += 1;
+      }
+      if (beat === 3 && elapsed >= 2.52) {
+        e.twinShieldSide = 'none';
+        this.pushShockwave({
+          x: this.playerX,
+          y: this.playerY,
+          maxRadius: 240,
+          color: '#f59e0b',
+          accentColor: '#38bdf8',
+          kind: 'flame_vortex',
+          life: 0.5,
+          maxLife: 0.5,
+          rotation: 0,
+        });
+        beat = 4;
+      }
+    } else if (e.kind === 'boss_xuanwu') {
+      // 【四象归元 · 玄冥炮阵】Beat 2: 四轮寒冰要塞弹幕墙 + 玄蛇旋光柱 -> Beat 3: 龟甲全面展开散热 3s（360° 绕背破核暴击！）
+      const volleyTimes = [0.88, 1.32, 1.76, 2.2];
+      if (beat === 0 && elapsed >= 0.88) {
+        this.spawnRotatingLaser(e, 2, 430, 0.78, 2.4, 0.65, Math.round(e.damage * 0.88), '#38bdf8');
+      }
+      while (beat < volleyTimes.length && elapsed >= volleyTimes[beat]) {
+        this.setBossAnim(e, 'cannon', 0.34, e.aimAngle);
+        const baseA = Math.atan2(this.playerY - e.y, this.playerX - e.x);
+        e.shieldFacingAngle = baseA;
+        for (let k = -3; k <= 3; k++) {
+          const a = baseA + k * 0.19;
+          this.pushProjectile({
+            id: this.nextId++,
+            fromEnemy: true,
+            isBossCore: true,
+            chillsPlayer: k % 2 === 0,
+            x: e.x,
+            y: e.y,
+            prevX: e.x,
+            prevY: e.y,
+            vx: Math.cos(a) * 245,
+            vy: Math.sin(a) * 245,
+            angle: a,
+            damage: Math.round(e.damage * 0.78),
+            radius: 7.4,
+            color: k % 2 === 0 ? '#38bdf8' : '#e0f2fe',
+            pierceLeft: 1,
+            hitIds: new Set(),
+            lifeSec: 2.7,
+            knockback: 0,
+            critChance: 0,
+            shape: 'orb',
+          });
+        }
+        this.onSound?.('boss_atk');
+        beat += 1;
+      }
+      if (beat === 4 && elapsed >= 2.52) {
+        e.overheatTimer = 3.2;
+        this.pushShockwave({
+          x: e.x,
+          y: e.y,
+          maxRadius: 270,
+          color: '#0284c7',
+          accentColor: '#fb923c',
+          kind: 'frost_star',
+          life: 0.54,
+          maxLife: 0.54,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: e.x,
+          y: e.y - e.radius - 36,
+          vy: -22,
+          text: '🔥 玄武散热开壳! 全向破核(+45%)!',
+          color: '#fb923c',
+          crit: true,
+          life: 1.8,
+          maxLife: 1.8,
+        });
+        beat = 5;
       }
     } else {
       // 【终焉皇权·万刃星陨】Beat 2: 6 把巨型悬浮绯金幻影星剑环列锁敌穿刺 -> Beat 3: 贯屏绯金 X 终焉斩裂！
@@ -4175,8 +5237,8 @@ export class GameEngine {
     for (let i = 0; i < count; i++) {
       const side = count === 2 ? (i === 0 ? 1 : -1) : this.rng() < 0.5 ? 1 : -1;
       const ang = baseAng + side * (count === 2 ? 1.25 : 1.15);
-      const sx = Math.max(88, Math.min(ARENA_W - 88, boss.x + Math.cos(ang) * 185));
-      const sy = Math.max(88, Math.min(ARENA_H - 88, boss.y + Math.sin(ang) * 165));
+      const sx = Math.max(88, Math.min(this.arenaW - 88, boss.x + Math.cos(ang) * 185));
+      const sy = Math.max(88, Math.min(this.arenaH - 88, boss.y + Math.sin(ang) * 165));
       const available = safePool.filter((a) => !usedAffixes.includes(a));
       const lt = this.spawnEnemyAt(kind, sx, sy, true, {
         hpMultOverride: hpMult,
@@ -4221,8 +5283,8 @@ export class GameEngine {
     if (this.hazards.length >= cap) return;
     this.hazards.push({
       id: this.nextId++,
-      x: Math.max(48, Math.min(ARENA_W - 48, x)),
-      y: Math.max(48, Math.min(ARENA_H - 48, y)),
+      x: Math.max(48, Math.min(this.arenaW - 48, x)),
+      y: Math.max(48, Math.min(this.arenaH - 48, y)),
       radius,
       delaySec,
       maxDelaySec: delaySec,
@@ -4386,7 +5448,9 @@ export class GameEngine {
       const target =
         def.id === 'laser_prism'
           ? this.findPriorityTarget(w.mountX, w.mountY, effectiveRange * 1.25)
-          : this.findNearestEnemy(w.mountX, w.mountY, effectiveRange * 1.25);
+          : def.style === 'ranged'
+            ? this.findSmartRangedTarget(w.mountX, w.mountY, effectiveRange * 1.25)
+            : this.findNearestEnemy(w.mountX, w.mountY, effectiveRange * 1.25);
       let desiredAngle = this.playerFacingX > 0 ? 0 : Math.PI;
       if (input.manualAim && input.aimWorldX !== null && input.aimWorldY !== null) {
         desiredAngle = Math.atan2(input.aimWorldY - w.mountY, input.aimWorldX - w.mountX);
@@ -4421,7 +5485,8 @@ export class GameEngine {
       const canAttack =
         w.animState === 'idle' &&
         w.cooldownTimer <= 0 &&
-        (target !== null && Math.hypot(target.x - w.mountX, target.y - w.mountY) <= fireRange);
+        target !== null &&
+        Math.max(0, Math.hypot(target.x - w.mountX, target.y - w.mountY) - target.radius) <= fireRange;
 
       if (canAttack && target) {
         const atkSpeedMult = this.getEffectiveAttackSpeedMult(def.style === 'ranged');
@@ -4889,7 +5954,7 @@ export class GameEngine {
     const inRange =
       nearestTarget !== null &&
       nearestTarget.hp > 0 &&
-      Math.hypot(nearestTarget.x - w.mountX, nearestTarget.y - w.mountY) <= lockRange;
+      Math.max(0, Math.hypot(nearestTarget.x - w.mountX, nearestTarget.y - w.mountY) - nearestTarget.radius) <= lockRange;
 
     if (!inRange || !nearestTarget) {
       w.arcActive = false;
@@ -5074,7 +6139,7 @@ export class GameEngine {
     for (let b = 0; b < beamCount; b++) {
       const frac = beamCount === 1 ? 0 : b / (beamCount - 1) - 0.5;
       const ang = baseAngle + frac * (beamCount === 2 ? 0.16 : 0.28);
-      const end = clipRayToArena(muzzleX, muzzleY, ang, beamLen);
+      const end = clipRayToArena(muzzleX, muzzleY, ang, beamLen, this.arenaW, this.arenaH);
       const vx = end.x - muzzleX;
       const vy = end.y - muzzleY;
       const lenSq = vx * vx + vy * vy || 1;
@@ -5229,7 +6294,7 @@ export class GameEngine {
         color: def.color,
         pierceLeft: (def.pierce ?? 1) + extraPierce,
         hitIds: new Set(),
-        lifeSec: (def.range * 1.25) / speed,
+        lifeSec: (def.range * 1.35) / speed,
         knockback: def.knockback,
         critChance,
         explosiveRadius,
@@ -5274,7 +6339,7 @@ export class GameEngine {
 
       // 紫晶法杖专属：自动追踪星陨彗星（平滑转向最近敌人）
       if (p.homing && !p.fromEnemy) {
-        const target = this.findNearestEnemy(p.x, p.y, 380);
+        const target = this.findNearestEnemy(p.x, p.y, 460);
         if (target && !p.hitIds.has(target.id)) {
           const spd = Math.hypot(p.vx, p.vy) || 450;
           const desired = Math.atan2(target.y - p.y, target.x - p.x);
@@ -5285,11 +6350,30 @@ export class GameEngine {
         }
       }
 
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
+      // 浑天星仪「时停星弹阵」：飞出后悬停冻结闪耀金光，倒计时结束瞬间二次加速爆发！
+      let frozenNow = false;
+      if (p.fromEnemy && p.freezeDelaySec !== undefined && p.freezeHoldSec !== undefined) {
+        if (p.freezeDelaySec > 0) {
+          p.freezeDelaySec -= dt;
+        } else if (p.freezeHoldSec > 0) {
+          p.freezeHoldSec -= dt;
+          frozenNow = true;
+          if (p.freezeHoldSec <= 0) {
+            const burstSpd = p.freezeBurstSpeed ?? 300;
+            p.vx = Math.cos(p.angle) * burstSpd;
+            p.vy = Math.sin(p.angle) * burstSpd;
+            p.color = '#fde047';
+          }
+        }
+      }
+
+      if (!frozenNow) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+      }
       p.lifeSec -= dt;
 
-      if (p.lifeSec <= 0 || p.x < 0 || p.x > ARENA_W || p.y < 0 || p.y > ARENA_H) {
+      if (p.lifeSec <= 0 || p.x < 0 || p.x > this.arenaW || p.y < 0 || p.y > this.arenaH) {
         this.projectiles.splice(i, 1);
         continue;
       }
@@ -5574,8 +6658,8 @@ export class GameEngine {
           if (e.kind === 'boss_catgod') {
             // 召唤 2 座护盾充能塔（存活时 Boss 获得 75% 减伤护盾！）
             for (const side of [-1, 1]) {
-              const px = Math.max(96, Math.min(ARENA_W - 96, e.x + side * 215));
-              const py = Math.max(96, Math.min(ARENA_H - 96, e.y + 42));
+              const px = Math.max(96, Math.min(this.arenaW - 96, e.x + side * 215));
+              const py = Math.max(96, Math.min(this.arenaH - 96, e.y + 42));
               const pylon = this.spawnEnemyAt('turret', px, py, false);
               pylon.bossPylon = true;
               pylon.isSummonedMinion = true;
@@ -5627,6 +6711,145 @@ export class GameEngine {
               crit: true,
               life: 1.8,
               maxLife: 1.8,
+            });
+          } else if (e.kind === 'boss_zhulong') {
+            this.spawnBossNode(e, 'sun_orb', e.x - 190, e.y - 70);
+            this.spawnBossNode(e, 'sun_orb', e.x + 190, e.y + 70);
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 265,
+              color: '#06b6d4',
+              accentColor: '#fbbf24',
+              kind: 'flame_vortex',
+              life: 0.54,
+              maxLife: 0.54,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 衔烛临昼 · 速碎双日月星珠!',
+              color: '#fbbf24',
+              crit: true,
+              life: 1.9,
+              maxLife: 1.9,
+            });
+          } else if (e.kind === 'boss_spider') {
+            this.spawnBossNode(e, 'lantern_cocoon', e.x - 140, e.y + 85);
+            this.spawnBossNode(e, 'lantern_cocoon', e.x + 140, e.y + 85);
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 255,
+              color: '#f43f5e',
+              accentColor: '#fbcfe8',
+              kind: 'crimson_moon',
+              life: 0.52,
+              maxLife: 0.52,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 绯丝千灯 · 速清彩灯傀儡茧!',
+              color: '#f472b6',
+              crit: true,
+              life: 1.85,
+              maxLife: 1.85,
+            });
+          } else if (e.kind === 'boss_astrolabe') {
+            this.spawnRotatingLaser(e, 3, 450, 0.72, 4.2, 0.85, Math.round(e.damage * 0.88), '#38bdf8');
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 270,
+              color: '#38bdf8',
+              accentColor: '#fde047',
+              kind: 'plasma',
+              life: 0.55,
+              maxLife: 0.55,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 浑天三针 · 顺时针绕圈躲避!',
+              color: '#fde047',
+              crit: true,
+              life: 1.85,
+              maxLife: 1.85,
+            });
+          } else if (e.kind === 'boss_taotie') {
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 270,
+              color: '#10b981',
+              accentColor: '#fbbf24',
+              kind: 'plasma',
+              life: 0.54,
+              maxLife: 0.54,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 镇岳狂奔 · 诱撞破防解禁!',
+              color: '#34d399',
+              crit: true,
+              life: 1.85,
+              maxLife: 1.85,
+            });
+          } else if (e.kind === 'boss_twins') {
+            e.twinShieldSide = 'sun';
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 260,
+              color: '#f59e0b',
+              accentColor: '#38bdf8',
+              kind: 'flame_vortex',
+              life: 0.54,
+              maxLife: 0.54,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 曦和开盾 · 速转火攻击望舒!',
+              color: '#38bdf8',
+              crit: true,
+              life: 1.9,
+              maxLife: 1.9,
+            });
+          } else if (e.kind === 'boss_xuanwu') {
+            this.spawnRotatingLaser(e, 2, 430, 0.72, 3.8, 0.85, Math.round(e.damage * 0.88), '#38bdf8');
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 275,
+              color: '#0284c7',
+              accentColor: '#fb923c',
+              kind: 'frost_star',
+              life: 0.55,
+              maxLife: 0.55,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 22,
+              vy: -30,
+              text: '★ P2 玄冥八卦 · 绕背切核打出暴击!',
+              color: '#fb923c',
+              crit: true,
+              life: 1.9,
+              maxLife: 1.9,
             });
           } else if (e.kind === 'boss') {
             // 终焉双刃机皇 P2：双刃绯金交叉光束 + 帝皇冲击波
@@ -5681,7 +6904,7 @@ export class GameEngine {
           this.spawnBurstParticles(e.x, e.y, '#fbbf24', 24);
           this.triggerShake(0.35, 9);
           this.onSound?.('boss_phase');
-        } else if (e.bossPhase === 2 && e.hp <= e.maxHp * 0.35) {
+        } else if (e.bossPhase === 2 && !e.isMidBoss && e.hp <= e.maxHp * 0.35) {
           e.bossPhase = 3;
           e.phaseTransitionTimer = 1.3;
           e.aiState = 'chase';
@@ -5703,8 +6926,8 @@ export class GameEngine {
             this.spawnRotatingLaser(e, 4, 480, 0.76, 4.4, 0.85, Math.round(e.damage * 0.92), '#c084fc');
             if (!this.hasActiveBossPylon()) {
               for (const side of [-1, 1]) {
-                const px = Math.max(96, Math.min(ARENA_W - 96, e.x + side * 225));
-                const py = Math.max(96, Math.min(ARENA_H - 96, e.y - 35));
+                const px = Math.max(96, Math.min(this.arenaW - 96, e.x + side * 225));
+                const py = Math.max(96, Math.min(this.arenaH - 96, e.y - 35));
                 const pylon = this.spawnEnemyAt('turret', px, py, false);
                 pylon.bossPylon = true;
                 pylon.isSummonedMinion = true;
@@ -5747,6 +6970,146 @@ export class GameEngine {
               y: e.y - e.radius - 24,
               vy: -32,
               text: '★ P3 九尾焚天 · 三旋烈焰狂暴!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_zhulong') {
+            this.spawnBossNode(e, 'sun_orb', e.x - 210, e.y);
+            this.spawnBossNode(e, 'sun_orb', e.x + 210, e.y);
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 290,
+              color: '#fbbf24',
+              accentColor: '#06b6d4',
+              kind: 'flame_vortex',
+              life: 0.58,
+              maxLife: 0.58,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 烛龙破晓 · 九节齐射狂暴!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_spider') {
+            this.spawnBossNode(e, 'lantern_cocoon', e.x - 160, e.y - 75);
+            this.spawnBossNode(e, 'lantern_cocoon', e.x + 160, e.y - 75);
+            this.spawnBossNode(e, 'lantern_cocoon', e.x, e.y + 135);
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 280,
+              color: '#f43f5e',
+              accentColor: '#fde047',
+              kind: 'crimson_moon',
+              life: 0.56,
+              maxLife: 0.56,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 盘丝终舞 · 天罗三茧齐落!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_astrolabe') {
+            this.spawnRotatingLaser(e, 4, 470, 0.78, 4.4, 0.85, Math.round(e.damage * 0.92), '#fde047');
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 295,
+              color: '#38bdf8',
+              accentColor: '#fde047',
+              kind: 'plasma',
+              life: 0.58,
+              maxLife: 0.58,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 司时终焉 · 四象日晷天罚!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_taotie') {
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 295,
+              color: '#fbbf24',
+              accentColor: '#10b981',
+              kind: 'flame_vortex',
+              life: 0.58,
+              maxLife: 0.58,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 饕餮焚炉 · 三连裂岳狂冲!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_twins') {
+            e.twinShieldSide = 'moon';
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 285,
+              color: '#38bdf8',
+              accentColor: '#fbbf24',
+              kind: 'plasma',
+              life: 0.56,
+              maxLife: 0.56,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 望舒开盾 · 集火突破曦和!',
+              color: '#fde047',
+              crit: true,
+              life: 2.0,
+              maxLife: 2.0,
+            });
+          } else if (e.kind === 'boss_xuanwu') {
+            this.spawnRotatingLaser(e, 3, 460, 0.78, 4.2, 0.85, Math.round(e.damage * 0.92), '#38bdf8');
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 295,
+              color: '#0284c7',
+              accentColor: '#fb923c',
+              kind: 'frost_star',
+              life: 0.58,
+              maxLife: 0.58,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: e.x,
+              y: e.y - e.radius - 24,
+              vy: -32,
+              text: '★ P3 镇海全开 · 玄蛇三旋冰炮!',
               color: '#fde047',
               crit: true,
               life: 2.0,
@@ -5860,6 +7223,201 @@ export class GameEngine {
       if ((e.stunTimer && e.stunTimer > 0) || (e.phaseTransitionTimer && e.phaseTransitionTimer > 0)) {
         e.vx = 0;
         e.vy = 0;
+        if (e.kind === 'boss_zhulong') this.updateBossSegments(e, dt);
+        continue;
+      }
+
+      // 衰减辅助连线护盾 / 引力脉冲 / 烛龙白昼狂暴
+      if (e.healerBuffTimer && e.healerBuffTimer > 0) {
+        e.healerBuffTimer = Math.max(0, e.healerBuffTimer - dt);
+        if (e.hp > 0 && e.hp < e.maxHp) {
+          e.hp = Math.min(e.maxHp, e.hp + e.maxHp * 0.03 * dt);
+        }
+      }
+      if (e.gravityPulseTimer && e.gravityPulseTimer > 0) {
+        e.gravityPulseTimer = Math.max(0, e.gravityPulseTimer - dt);
+      }
+      if (e.bossFrenzyTimer && e.bossFrenzyTimer > 0) {
+        e.bossFrenzyTimer = Math.max(0, e.bossFrenzyTimer - dt);
+      }
+      if (e.overheatTimer && e.overheatTimer > 0) {
+        e.overheatTimer = Math.max(0, e.overheatTimer - dt);
+      }
+
+      // 可破坏首领战术子节点（日月星珠 / 彩灯傀儡茧 / 望舒月灵伴生体 / 墨家脉冲机关鸟）
+      if (e.bossNodeKind) {
+        if (e.bossNodeKind === 'moon_twin') {
+          const sunOwner = this.enemies.find((en) => en.id === e.bossNodeOwnerId && en.hp > 0);
+          if (!sunOwner) {
+            this.enemies.splice(i, 1);
+            continue;
+          }
+          // 同步显示血量与曦和一致，确保单血条双体共死
+          e.hp = sunOwner.hp;
+          e.maxHp = sunOwner.maxHp;
+          const twinDist = Math.hypot(sunOwner.x - e.x, sunOwner.y - e.y);
+          sunOwner.twinSynergyActive = twinDist <= 190;
+          // 望舒在 185~255px 远程绕圈游走并规律射出寒月棱镜弹
+          const orbitDir = -1;
+          const perpX = -ny * orbitDir;
+          const perpY = nx * orbitDir;
+          const mSpd = e.speed * (sunOwner.twinSynergyActive ? 1.18 : 1);
+          if (dist < 175) {
+            e.vx = (-nx * 0.55 + perpX * 0.85) * mSpd;
+            e.vy = (-ny * 0.55 + perpY * 0.85) * mSpd;
+          } else if (dist < 255) {
+            e.vx = (nx * 0.14 + perpX * 0.96) * mSpd;
+            e.vy = (ny * 0.14 + perpY * 0.96) * mSpd;
+          } else {
+            e.vx = (nx * 0.9 + perpX * 0.3) * mSpd;
+            e.vy = (ny * 0.9 + perpY * 0.3) * mSpd;
+          }
+          e.x = Math.max(36, Math.min(this.arenaW - 36, e.x + e.vx * dt));
+          e.y = Math.max(36, Math.min(this.arenaH - 36, e.y + e.vy * dt));
+          e.walkPhase += 4.6 * dt;
+          e.aiTimer -= dt * (sunOwner.twinSynergyActive ? 1.3 : 1);
+          if (e.aiTimer <= 0 && (sunOwner.bossUltTimer ?? 0) <= 0) {
+            const aimM = Math.atan2(dy, dx);
+            const cnt = sunOwner.bossPhase === 3 ? 5 : 3;
+            for (let k = 0; k < cnt; k++) {
+              const a = aimM + (k - (cnt - 1) * 0.5) * 0.24;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                isBossCore: true,
+                chillsPlayer: k === Math.floor(cnt / 2),
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 235,
+                vy: Math.sin(a) * 235,
+                angle: a,
+                damage: Math.round(e.damage * 0.72),
+                radius: 7,
+                color: '#38bdf8',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.8,
+                knockback: 0,
+                critChance: 0,
+                shape: 'orb',
+              });
+            }
+            this.emitRing(e.x, e.y, '#38bdf8', 68);
+            e.aiTimer = 2.05;
+          }
+          if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < e.radius + 14) {
+            this.damagePlayer(e.damage);
+          }
+          continue;
+        }
+        if (e.bossNodeKind === 'mech_bird') {
+          // 墨家脉冲机关鸟：高速追踪主角，超时或碰触自爆！
+          e.vx = nx * e.speed;
+          e.vy = ny * e.speed;
+          e.x = Math.max(24, Math.min(this.arenaW - 24, e.x + e.vx * dt));
+          e.y = Math.max(24, Math.min(this.arenaH - 24, e.y + e.vy * dt));
+          e.walkPhase += 12 * dt;
+          if (e.bossNodeTimer !== undefined) {
+            e.bossNodeTimer -= dt;
+            if (e.bossNodeTimer <= 0) {
+              this.emitRing(e.x, e.y, '#f59e0b', 56);
+              this.enemies.splice(i, 1);
+              continue;
+            }
+          }
+          if (Math.hypot(this.playerX - e.x, this.playerY - e.y) < e.radius + 16) {
+            this.damagePlayer(e.damage);
+            this.emitRing(e.x, e.y, '#f59e0b', 68);
+            this.enemies.splice(i, 1);
+          }
+          continue;
+        }
+        e.vx = 0;
+        e.vy = 0;
+        e.walkPhase += 3.6 * dt;
+        if (e.bossNodeTimer !== undefined) {
+          e.bossNodeTimer -= dt;
+          if (e.bossNodeTimer <= 0) {
+            if (e.bossNodeKind === 'lantern_cocoon') {
+              // 4.2s 未清除则孵化高速自爆灯傀！
+              const spawned = this.spawnEnemyAt('lantern', e.x, e.y, false);
+              spawned.isSummonedMinion = true;
+              spawned.speed *= 1.38;
+              this.emitRing(e.x, e.y, '#f43f5e', 84);
+              this.pushFloatingText({
+                x: e.x,
+                y: e.y - 26,
+                vy: -24,
+                text: '🏮 傀儡茧孵化!',
+                color: '#fb7185',
+                crit: false,
+                life: 1.2,
+                maxLife: 1.2,
+              });
+            }
+            this.enemies.splice(i, 1);
+          }
+        }
+        continue;
+      }
+
+      // 特殊事件怪：黄金盗宝怪（不攻击、沿场地内圈高速蛇形逃窜，12s 后钻入传送阵逃逸！）
+      if (e.kind === 'loot_goblin') {
+        if (e.goblinHitDropCd && e.goblinHitDropCd > 0) {
+          e.goblinHitDropCd = Math.max(0, e.goblinHitDropCd - dt);
+        }
+        e.goblinEscapeTimer = Math.max(0, (e.goblinEscapeTimer ?? 12) - dt);
+        if (e.goblinEscapeTimer <= 0) {
+          this.pushShockwave({
+            x: e.x,
+            y: e.y,
+            maxRadius: 96,
+            color: '#fbbf24',
+            accentColor: '#ffffff',
+            kind: 'plasma',
+            life: 0.36,
+            maxLife: 0.36,
+            rotation: 0,
+          });
+          this.pushFloatingText({
+            x: e.x,
+            y: e.y - 28,
+            vy: -24,
+            text: '💨 盗宝怪钻入星门溜走了!',
+            color: '#fde047',
+            crit: false,
+            life: 1.5,
+            maxLife: 1.5,
+          });
+          this.enemies.splice(i, 1);
+          continue;
+        }
+        const slowFactorG = e.slowTimer && e.slowTimer > 0 ? 0.52 : 1;
+        const fleeSpd = e.speed * slowFactorG;
+        // 环绕式猫鼠追逐 AI：距离近时外逃，达到 190~275px 时沿切线高速蛇形绕圈逃窜，确保始终留在屏幕视野内供玩家爽快追击！
+        const orbitDir = e.id % 2 === 0 ? 1 : -1;
+        const tangX = -ny * orbitDir;
+        const tangY = nx * orbitDir;
+        const radialWeight = dist < 175 ? -0.92 : dist > 270 ? 0.68 : -0.14;
+        const zigzag = Math.sin(this.elapsedSec * 5.2 + e.id) * 0.34;
+        let steerX = nx * (radialWeight + zigzag) + tangX * 0.94;
+        let steerY = ny * (radialWeight + zigzag) + tangY * 0.94;
+        const pad = 120;
+        if (e.x < pad) steerX += (pad - e.x) / 55;
+        if (e.x > this.arenaW - pad) steerX -= (e.x - (this.arenaW - pad)) / 55;
+        if (e.y < pad) steerY += (pad - e.y) / 55;
+        if (e.y > this.arenaH - pad) steerY -= (e.y - (this.arenaH - pad)) / 55;
+        const sl = Math.hypot(steerX, steerY) || 1;
+        e.vx = (steerX / sl) * fleeSpd;
+        e.vy = (steerY / sl) * fleeSpd;
+        if (Math.abs(e.vx) > 4) e.facingX = e.vx > 0 ? 1 : -1;
+        e.x = Math.max(32, Math.min(this.arenaW - 32, e.x + (e.vx + e.knockVx) * dt));
+        e.y = Math.max(32, Math.min(this.arenaH - 32, e.y + (e.vy + e.knockVy) * dt));
+        e.knockVx *= Math.pow(0.004, dt);
+        e.knockVy *= Math.pow(0.004, dt);
+        e.walkPhase += (9.5 + Math.hypot(e.vx, e.vy) * 0.12) * dt;
         continue;
       }
 
@@ -5886,8 +7444,8 @@ export class GameEngine {
         eliteHandledMovement = this.updateEliteAffixSkill(e, dt, dx, dy, dist, nx, ny, moveSpeed);
       }
       if (eliteHandledMovement) {
-        e.x = Math.max(24, Math.min(ARENA_W - 24, e.x + (e.vx + e.knockVx) * dt));
-        e.y = Math.max(24, Math.min(ARENA_H - 24, e.y + (e.vy + e.knockVy) * dt));
+        e.x = Math.max(24, Math.min(this.arenaW - 24, e.x + (e.vx + e.knockVx) * dt));
+        e.y = Math.max(24, Math.min(this.arenaH - 24, e.y + (e.vy + e.knockVy) * dt));
         e.knockVx *= Math.pow(0.004, dt);
         e.knockVy *= Math.pow(0.004, dt);
         e.walkPhase += (4 + Math.hypot(e.vx, e.vy) * 0.085) * dt;
@@ -6039,8 +7597,8 @@ export class GameEngine {
             e.aiTimer = 0.72;
             e.cloakAlpha = 0.24;
             const flankA = Math.atan2(dy, dx) + (this.rng() < 0.5 ? 1.25 : -1.25);
-            e.blinkTargetX = Math.max(48, Math.min(ARENA_W - 48, this.playerX + Math.cos(flankA) * 92));
-            e.blinkTargetY = Math.max(48, Math.min(ARENA_H - 48, this.playerY + Math.sin(flankA) * 92));
+            e.blinkTargetX = Math.max(48, Math.min(this.arenaW - 48, this.playerX + Math.cos(flankA) * 92));
+            e.blinkTargetY = Math.max(48, Math.min(this.arenaH - 48, this.playerY + Math.sin(flankA) * 92));
           }
         } else if (e.aiState === 'charge') {
           moveSpeed = 12;
@@ -6130,7 +7688,9 @@ export class GameEngine {
         }
         if (e.isBoss) {
           const pCd = e.bossPhase === 3 ? 0.58 : e.bossPhase === 2 ? 0.74 : 0.92;
-          e.aiTimer -= dt / pCd;
+          // V1.47 双王 AI 导演压节奏：当搭档持令牌放 4 拍大招时，本王自动降速 0.45× 转为侧翼低频牵制
+          const partnerCastingUlt = this.bossUltTokenOwnerId !== null && this.bossUltTokenOwnerId !== e.id;
+          e.aiTimer -= (dt * (partnerCastingUlt ? 0.45 : 1)) / pCd;
           if (e.kind === 'boss_samurai') {
             // CH.01 竹林影武者（赛博居合剑豪 · 四大招式轮替 + 3阶段自然拔刀挥劈）：
             // Skill 0 满月居合·竹月大劈斩（0.48s 慢蓄收刀 -> 0.36s 225°巨型翠金月牙刀光 + 扇形剑气）
@@ -6436,8 +7996,8 @@ export class GameEngine {
                 const oldY = e.y;
                 const blinkAng = aimA + (this.rng() < 0.5 ? 1.15 : -1.15);
                 const blinkDist = 250 + this.rng() * 70;
-                const destX = Math.max(110, Math.min(ARENA_W - 110, this.playerX + Math.cos(blinkAng) * blinkDist));
-                const destY = Math.max(110, Math.min(ARENA_H - 110, this.playerY + Math.sin(blinkAng) * blinkDist));
+                const destX = Math.max(110, Math.min(this.arenaW - 110, this.playerX + Math.cos(blinkAng) * blinkDist));
+                const destY = Math.max(110, Math.min(this.arenaH - 110, this.playerY + Math.sin(blinkAng) * blinkDist));
                 this.pushShockwave({
                   x: oldX,
                   y: oldY,
@@ -6533,8 +8093,8 @@ export class GameEngine {
                 // 九尾烈焰横扫释放！9 条炎尾前伸挥鞭 + 绯金巨型烈焰弧斩 + 炎轮冲击波 + 5/7 枚烈焰狐火！
                 this.setBossAnim(e, 'tail_whip', 0.38, e.aimAngle);
                 // 优雅微前冲 34px 强化甩尾发力感
-                e.x = Math.max(48, Math.min(ARENA_W - 48, e.x + Math.cos(e.aimAngle) * 34));
-                e.y = Math.max(48, Math.min(ARENA_H - 48, e.y + Math.sin(e.aimAngle) * 34));
+                e.x = Math.max(48, Math.min(this.arenaW - 48, e.x + Math.cos(e.aimAngle) * 34));
+                e.y = Math.max(48, Math.min(this.arenaH - 48, e.y + Math.sin(e.aimAngle) * 34));
 
                 this.pushSlashBurst({
                   x: e.x + Math.cos(e.aimAngle) * 20,
@@ -6817,6 +8377,666 @@ export class GameEngine {
                 e.aiTimer = 2.05;
               }
             }
+          } else if (e.kind === 'boss_zhulong') {
+            // 烛龙星虺（9 节物理链游龙 + 抢吃日月星珠反制博弈）：
+            // 若场上有日月星珠，烛龙会游过去尝试吞吃；被吞则回血4%+白昼狂暴4s，被玩家抢爆则永夜麻痹破防！
+            const sunOrb = this.enemies.find((en) => en.bossNodeKind === 'sun_orb' && en.hp > 0);
+            if (sunOrb && Math.hypot(sunOrb.x - e.x, sunOrb.y - e.y) < 58) {
+              const orbIdx = this.enemies.indexOf(sunOrb);
+              if (orbIdx >= 0) this.enemies.splice(orbIdx, 1);
+              e.hp = Math.min(e.maxHp, Math.round(e.hp + e.maxHp * 0.04));
+              e.bossFrenzyTimer = 4.2;
+              this.pushShockwave({
+                x: e.x,
+                y: e.y,
+                maxRadius: 190,
+                color: '#fbbf24',
+                accentColor: '#ffffff',
+                kind: 'flame_vortex',
+                life: 0.48,
+                maxLife: 0.48,
+                rotation: 0,
+              });
+              this.pushFloatingText({
+                x: e.x,
+                y: e.y - e.radius - 34,
+                vy: -26,
+                text: '☀️ 烛龙吞珠 · 白昼狂暴!',
+                color: '#fde047',
+                crit: true,
+                life: 1.6,
+                maxLife: 1.6,
+              });
+            }
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const aimA = Math.atan2(dy, dx);
+              if (slot === 0) {
+                // Skill 0：游龙侧舷星弹齐射（9 节龙身依次向两侧喷吐青金星弹！）
+                this.setBossAnim(e, 'tail_whip', 0.44, aimA);
+                const segs = e.bossSegments ?? [{ x: e.x, y: e.y }];
+                for (let s = 0; s < segs.length; s += 2) {
+                  const seg = segs[s];
+                  const baseAng = Math.atan2(this.playerY - seg.y, this.playerX - seg.x);
+                  for (const spread of [-0.26, 0.26]) {
+                    const a = baseAng + spread;
+                    this.pushProjectile({
+                      id: this.nextId++,
+                      fromEnemy: true,
+                      isBossCore: true,
+                      x: seg.x,
+                      y: seg.y,
+                      prevX: seg.x,
+                      prevY: seg.y,
+                      vx: Math.cos(a) * 235,
+                      vy: Math.sin(a) * 235,
+                      angle: a,
+                      damage: Math.round(e.damage * 0.74),
+                      radius: 7,
+                      color: s % 4 === 0 ? '#fbbf24' : '#06b6d4',
+                      pierceLeft: 1,
+                      hitIds: new Set(),
+                      lifeSec: 2.8,
+                      knockback: 0,
+                      critChance: 0,
+                      shape: 'orb',
+                    });
+                  }
+                }
+                this.onSound?.('boss_atk');
+                e.aiTimer = 1.9;
+              } else if (slot === 1) {
+                // Skill 1：衔珠日耀穿刺（红廊蓄力高速穿场 + 沿途日珥火环）
+                e.aiState = 'charge';
+                e.aiTimer = 0.56;
+                e.aimAngle = aimA;
+                this.setBossAnim(e, 'windup', 0.56, aimA);
+              } else if (slot === 2) {
+                // Skill 2：抛洒「日月星珠」（场上少于 2 枚时刷出供抢夺博弈）
+                this.setBossAnim(e, 'cast', 0.46, aimA);
+                const curOrbs = this.enemies.filter((en) => en.bossNodeKind === 'sun_orb').length;
+                if (curOrbs < 2) {
+                  const sideA = aimA + (this.rng() < 0.5 ? 1.15 : -1.15);
+                  this.spawnBossNode(e, 'sun_orb', this.playerX + Math.cos(sideA) * 210, this.playerY + Math.sin(sideA) * 210);
+                }
+                for (let k = 0; k < 8; k++) {
+                  const a = (k / 8) * Math.PI * 2 + aimA;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 210,
+                    vy: Math.sin(a) * 210,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.75),
+                    radius: 7.2,
+                    color: k % 2 === 0 ? '#fbbf24' : '#38bdf8',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.7,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                  });
+                }
+                e.aiTimer = 2.0;
+              } else {
+                // Skill 3：龙首明珠三连日珥灼圈
+                this.setBossAnim(e, 'cast', 0.48, aimA);
+                for (let k = 0; k < 3; k++) {
+                  const a = aimA + (k - 1) * 0.6;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * (k === 1 ? 0 : 112),
+                    this.playerY + Math.sin(a) * (k === 1 ? 0 : 112),
+                    68,
+                    0.98 + k * 0.14,
+                    Math.round(e.damage * 0.92),
+                    k === 1 ? '#fbbf24' : '#06b6d4',
+                  );
+                }
+                e.aiTimer = 2.05;
+              }
+            } else if (e.aiState === 'charge') {
+              moveSpeed = 12;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'action';
+                e.aiTimer = 0.44;
+                this.setBossAnim(e, 'tail_whip', 0.44, e.aimAngle);
+                this.onSound?.('boss_atk');
+              }
+            } else if (e.aiState === 'action') {
+              const frenzyBoost = (e.bossFrenzyTimer ?? 0) > 0 ? 1.25 : 1;
+              e.vx = Math.cos(e.aimAngle) * e.speed * 3.8 * frenzyBoost;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 3.8 * frenzyBoost;
+              if (e.aiTimer <= 0) {
+                this.spawnHazard(e.x, e.y, 76, 0.75, Math.round(e.damage * 0.9), '#fbbf24');
+                this.emitRing(e.x, e.y, '#06b6d4', 110);
+                e.aiState = 'chase';
+                e.aiTimer = 1.95;
+              }
+            }
+          } else if (e.kind === 'boss_spider') {
+            // 盘丝织命姬（6 足 2-Bone IK 花旦机娘 + 绯丝封路 + 彩灯傀儡茧转火）：
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const aimA = Math.atan2(dy, dx);
+              if (slot === 0) {
+                // Skill 0：绯丝激光封锁线（2~3 道交叉丝线）
+                this.setBossAnim(e, 'cast', 0.48, aimA);
+                const count = e.bossPhase === 3 ? 3 : 2;
+                for (let k = 0; k < count; k++) {
+                  const a = aimA + (k - (count - 1) * 0.5) * 0.58;
+                  this.spawnBossLine(
+                    e.x,
+                    e.y,
+                    e.x + Math.cos(a) * 640,
+                    e.y + Math.sin(a) * 640,
+                    14,
+                    '#f43f5e',
+                    '#fbcfe8',
+                    'dimensional_cut',
+                    0.74,
+                    Math.round(e.damage * 0.88),
+                  );
+                }
+                this.onSound?.('boss_telegraph');
+                e.aiTimer = 1.95;
+              } else if (slot === 1) {
+                // Skill 1：抛洒 2 枚「彩灯傀儡茧」逼玩家走位清茧！
+                this.setBossAnim(e, 'cast', 0.46, aimA);
+                const curCocoons = this.enemies.filter((en) => en.bossNodeKind === 'lantern_cocoon').length;
+                if (curCocoons < 3) {
+                  for (const side of [-1, 1]) {
+                    const a = aimA + side * 0.85;
+                    this.spawnBossNode(e, 'lantern_cocoon', e.x + Math.cos(a) * 140, e.y + Math.sin(a) * 140);
+                  }
+                }
+                e.aiTimer = 2.05;
+              } else if (slot === 2) {
+                // Skill 2：千丝扇舞（9 向绯金丝针 + 轻盈侧跃换位）
+                this.setBossAnim(e, 'slash', 0.36, aimA);
+                for (let k = -4; k <= 4; k++) {
+                  const a = aimA + k * 0.16;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 260,
+                    vy: Math.sin(a) * 260,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 6.2,
+                    color: k % 2 === 0 ? '#f43f5e' : '#f472b6',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.5,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'bolt',
+                  });
+                }
+                const leapA = aimA + (this.rng() < 0.5 ? 1.5 : -1.5);
+                e.x = Math.max(84, Math.min(this.arenaW - 84, e.x + Math.cos(leapA) * 120));
+                e.y = Math.max(84, Math.min(this.arenaH - 84, e.y + Math.sin(leapA) * 120));
+                this.emitRing(e.x, e.y, '#f472b6', 84);
+                this.onSound?.('boss_atk');
+                e.aiTimer = 1.9;
+              } else {
+                // Skill 3：花旦纺车落印（菱形 4 阵延迟绯红爆圈）
+                this.setBossAnim(e, 'cast', 0.45, aimA);
+                for (let k = 0; k < 4; k++) {
+                  const a = (k / 4) * Math.PI * 2;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * 105,
+                    this.playerY + Math.sin(a) * 105,
+                    66,
+                    0.96,
+                    Math.round(e.damage * 0.9),
+                    '#f472b6',
+                  );
+                }
+                e.aiTimer = 2.05;
+              }
+            }
+          } else if (e.kind === 'boss_astrolabe') {
+            // 浑天星仪（三层经纬神环 + 日晷旋转激光 + 时停星弹阵 + 引力脉冲）：
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const aimA = Math.atan2(dy, dx);
+              if (slot === 0) {
+                // Skill 0：日晷双光针 360° 缓慢旋转扫射（P2/P3 升至 3 针）
+                this.setBossAnim(e, 'cast', 0.52, aimA);
+                const beams = (e.bossPhase ?? 1) >= 2 ? 3 : 2;
+                this.spawnRotatingLaser(e, beams, 440, 0.72, 3.8, 0.85, Math.round(e.damage * 0.86), '#38bdf8');
+                this.onSound?.('boss_telegraph');
+                e.aiTimer = 2.4;
+              } else if (slot === 1) {
+                // Skill 1：时停星弹阵（12 枚青金星弹飞出 0.42s 后集体时停悬空 0.85s，再二次加速爆发！）
+                this.setBossAnim(e, 'cannon', 0.42, aimA);
+                const count = (e.bossPhase ?? 1) >= 3 ? 14 : 10;
+                for (let k = 0; k < count; k++) {
+                  const a = (k / count) * Math.PI * 2 + aimA * 0.3;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 205,
+                    vy: Math.sin(a) * 205,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.78),
+                    radius: 7.4,
+                    color: '#38bdf8',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 3.5,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                    freezeDelaySec: 0.42,
+                    freezeHoldSec: 0.85,
+                    freezeBurstSpeed: 310,
+                  });
+                }
+                this.emitRing(e.x, e.y, '#fde047', 125);
+                this.onSound?.('boss_atk');
+                e.aiTimer = 2.25;
+              } else if (slot === 2) {
+                // Skill 2：星象引力脉动（先温和内吸 0.7s + 外圈延时星爆）
+                this.setBossAnim(e, 'cast', 0.72, aimA);
+                e.gravityPulseTimer = 0.72;
+                e.gravityPulseMode = 'pull';
+                this.spawnHazard(e.x, e.y, 128, 1.05, Math.round(e.damage * 0.92), '#38bdf8');
+                this.emitRing(e.x, e.y, '#38bdf8', 180);
+                e.aiTimer = 2.1;
+              } else {
+                // Skill 3：经纬正十字天枢炮
+                this.setBossAnim(e, 'cannon', 0.44, aimA);
+                for (const a of [aimA, aimA + Math.PI * 0.5]) {
+                  this.spawnBossLine(
+                    e.x - Math.cos(a) * 460,
+                    e.y - Math.sin(a) * 460,
+                    e.x + Math.cos(a) * 460,
+                    e.y + Math.sin(a) * 460,
+                    16,
+                    '#38bdf8',
+                    '#fde047',
+                    'orbital_grid',
+                    0.76,
+                    Math.round(e.damage * 0.92),
+                  );
+                }
+                this.onSound?.('boss_telegraph');
+                e.aiTimer = 2.15;
+              }
+            }
+            // 温和引力场生效
+            if (e.gravityPulseTimer && e.gravityPulseTimer > 0 && dist > 68 && dist < 360) {
+              const pullDir = e.gravityPulseMode === 'push' ? 1 : -1;
+              this.playerX = Math.max(24, Math.min(this.arenaW - 24, this.playerX + nx * pullDir * 72 * dt));
+              this.playerY = Math.max(24, Math.min(this.arenaH - 24, this.playerY + ny * pullDir * 72 * dt));
+            }
+          } else if (e.kind === 'boss_taotie') {
+            // 青铜饕餮（重装三连撞墙冲锋 + 撞墙过热眩晕破防 + 震岳重踏 + 巨颚吞星炮）：
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const aimA = Math.atan2(dy, dx);
+              if (slot === 0 || slot === 2) {
+                // Skill 0/2：红廊蓄力高速冲锋（P2/P3 连撞 2~3 次，撞壁或收尾过热眩晕破防！）
+                e.aiState = 'charge';
+                e.aiTimer = 0.56;
+                e.aimAngle = aimA;
+                e.bossDashChainLeft = slot === 2 ? ((e.bossPhase ?? 1) >= 2 ? 3 : 2) : 1;
+                this.setBossAnim(e, 'windup', 0.56, aimA);
+              } else if (slot === 1) {
+                // Skill 1：震岳重踏（脚下青铜地震环 + 4 落石预警圈）
+                this.setBossAnim(e, 'cast', 0.48, aimA);
+                this.pushShockwave({
+                  x: e.x,
+                  y: e.y,
+                  maxRadius: 210,
+                  color: '#10b981',
+                  accentColor: '#fbbf24',
+                  kind: 'plasma',
+                  life: 0.48,
+                  maxLife: 0.48,
+                  rotation: 0,
+                });
+                for (let k = 0; k < 4; k++) {
+                  const a = (k / 4) * Math.PI * 2 + aimA;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * 110,
+                    this.playerY + Math.sin(a) * 110,
+                    68,
+                    0.96,
+                    Math.round(e.damage * 0.92),
+                    '#fbbf24',
+                  );
+                }
+                this.triggerShake(0.24, 6.5);
+                e.aiTimer = 2.0;
+              } else {
+                // Skill 3：巨颚吞星重弹（5 道扇形翠金能量重炮）
+                this.setBossAnim(e, 'cannon', 0.4, aimA);
+                for (let k = -2; k <= 2; k++) {
+                  const a = aimA + k * 0.22;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 265,
+                    vy: Math.sin(a) * 265,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.84),
+                    radius: 8.5,
+                    color: k % 2 === 0 ? '#fbbf24' : '#10b981',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.5,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                  });
+                }
+                this.onSound?.('boss_atk');
+                e.aiTimer = 1.95;
+              }
+            } else if (e.aiState === 'charge') {
+              moveSpeed = 10;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'action';
+                e.aiTimer = 0.46;
+                this.setBossAnim(e, 'slash', 0.46, e.aimAngle);
+                this.onSound?.('boss_atk');
+              }
+            } else if (e.aiState === 'action') {
+              e.vx = Math.cos(e.aimAngle) * e.speed * 4.35;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 4.35;
+              const hitWall = e.x <= 46 || e.x >= this.arenaW - 46 || e.y <= 46 || e.y >= this.arenaH - 46;
+              if (e.aiTimer <= 0 || hitWall) {
+                this.pushShockwave({
+                  x: e.x,
+                  y: e.y,
+                  maxRadius: 170,
+                  color: '#10b981',
+                  accentColor: '#fbbf24',
+                  kind: 'plasma',
+                  life: 0.42,
+                  maxLife: 0.42,
+                  rotation: 0,
+                });
+                const left = (e.bossDashChainLeft ?? 1) - 1;
+                if (hitWall || left <= 0) {
+                  // 撞墙或结束三连冲：触发过热眩晕破防窗！
+                  e.aiState = 'chase';
+                  e.aiTimer = 2.1;
+                  if (hitWall || (e.bossSkillIdx ?? 0) % 5 === 3) {
+                    e.stunTimer = Math.max(e.stunTimer ?? 0, 1.85);
+                    e.overheatTimer = 2.4;
+                    e.bossBreakTimer = Math.max(e.bossBreakTimer ?? 0, 3.0);
+                    this.pushFloatingText({
+                      x: e.x,
+                      y: e.y - e.radius - 32,
+                      vy: -24,
+                      text: hitWall ? '💥 撞壁过热! 破防易伤!' : '💨 引擎过热! 趁机输出!',
+                      color: '#67e8f9',
+                      crit: true,
+                      life: 1.5,
+                      maxLife: 1.5,
+                    });
+                  }
+                } else {
+                  e.bossDashChainLeft = left;
+                  e.aiState = 'charge';
+                  e.aiTimer = 0.42;
+                  e.aimAngle = Math.atan2(dy, dx);
+                  this.setBossAnim(e, 'windup', 0.42, e.aimAngle);
+                }
+              }
+            }
+          } else if (e.kind === 'boss_twins') {
+            // 日月双灵（曦和烈阳近战 + 望舒远程伴生 + 轮换折射护盾）：
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const aimA = Math.atan2(dy, dx);
+              if (slot === 0) {
+                // Skill 0：曦和烈阳穿斩
+                e.aiState = 'charge';
+                e.aiTimer = 0.48;
+                e.aimAngle = aimA;
+                this.setBossAnim(e, 'windup', 0.48, aimA);
+              } else if (slot === 1) {
+                // Skill 1：轮换日月护盾（逼玩家在曦和与望舒之间切换目标！）
+                this.setBossAnim(e, 'cast', 0.44, aimA);
+                e.twinShieldSide = e.twinShieldSide === 'sun' ? 'moon' : 'sun';
+                this.pushFloatingText({
+                  x: e.x,
+                  y: e.y - e.radius - 30,
+                  vy: -22,
+                  text: e.twinShieldSide === 'sun' ? '🛡 曦和启盾 · 转打望舒!' : '🛡 望舒启盾 · 集火曦和!',
+                  color: e.twinShieldSide === 'sun' ? '#38bdf8' : '#fbbf24',
+                  crit: true,
+                  life: 1.55,
+                  maxLife: 1.55,
+                });
+                e.aiTimer = 1.95;
+              } else if (slot === 2) {
+                // Skill 2：双阳日轮十向弹幕
+                this.setBossAnim(e, 'cast', 0.45, aimA);
+                for (let k = 0; k < 10; k++) {
+                  const a = (k / 10) * Math.PI * 2 + aimA;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 240,
+                    vy: Math.sin(a) * 240,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 7.2,
+                    color: '#fbbf24',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.6,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                  });
+                }
+                this.onSound?.('boss_atk');
+                e.aiTimer = 1.95;
+              } else {
+                // Skill 3：交蚀落印（日金月青交错 4 爆圈）
+                this.setBossAnim(e, 'cast', 0.46, aimA);
+                for (let k = 0; k < 4; k++) {
+                  const a = (k / 4) * Math.PI * 2 + 0.4;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * 112,
+                    this.playerY + Math.sin(a) * 112,
+                    66,
+                    0.96,
+                    Math.round(e.damage * 0.88),
+                    k % 2 === 0 ? '#f59e0b' : '#38bdf8',
+                  );
+                }
+                e.aiTimer = 2.0;
+              }
+            } else if (e.aiState === 'charge') {
+              moveSpeed = 14;
+              if (e.aiTimer <= 0) {
+                e.aiState = 'action';
+                e.aiTimer = 0.36;
+                this.setBossAnim(e, 'slash', 0.36, e.aimAngle);
+                this.pushSlashBurst({
+                  x: e.x + Math.cos(e.aimAngle) * 20,
+                  y: e.y + Math.sin(e.aimAngle) * 20,
+                  angle: e.aimAngle,
+                  radius: 135,
+                  spread: 2.3,
+                  color: '#f59e0b',
+                  life: 0.3,
+                  maxLife: 0.3,
+                });
+              }
+            } else if (e.aiState === 'action') {
+              e.vx = Math.cos(e.aimAngle) * e.speed * 3.9;
+              e.vy = Math.sin(e.aimAngle) * e.speed * 3.9;
+              if (e.aiTimer <= 0) {
+                this.emitRing(e.x, e.y, '#fbbf24', 95);
+                e.aiState = 'chase';
+                e.aiTimer = 1.85;
+              }
+            }
+          } else if (e.kind === 'boss_xuanwu') {
+            // 玄武穹盾（缓慢转向正面六爻重盾抗伤 65%，绕背切橙金核心 +45% 破核暴击！）：
+            const desiredFace = Math.atan2(dy, dx);
+            const turnRate = (e.overheatTimer ?? 0) > 0 ? 0.35 : 1.32;
+            e.shieldFacingAngle = lerpAngle(e.shieldFacingAngle ?? desiredFace, desiredFace, Math.min(1, turnRate * dt));
+            if (e.aiState === 'chase' && e.aiTimer <= 0) {
+              const slot = (e.bossSkillIdx ?? 0) % 5;
+              e.bossSkillIdx = slot + 1;
+              if (slot === 4) {
+                this.triggerBossUltimate(e);
+                continue;
+              }
+              const faceA = e.shieldFacingAngle ?? desiredFace;
+              if (slot === 0) {
+                // Skill 0：正面双舷寒冰舰炮扇射
+                this.setBossAnim(e, 'cannon', 0.42, faceA);
+                for (let k = -3; k <= 3; k++) {
+                  const a = faceA + k * 0.17;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    chillsPlayer: k === 0,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 245,
+                    vy: Math.sin(a) * 245,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.8),
+                    radius: 7.4,
+                    color: '#38bdf8',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.7,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                  });
+                }
+                this.onSound?.('boss_atk');
+                e.aiTimer = 2.0;
+              } else if (slot === 1) {
+                // Skill 1：背后玄蛇狙击寒光柱（锁敌激光预警线）
+                this.setBossAnim(e, 'cast', 0.48, desiredFace);
+                this.spawnBossLine(
+                  e.x,
+                  e.y,
+                  e.x + Math.cos(desiredFace) * 620,
+                  e.y + Math.sin(desiredFace) * 620,
+                  16,
+                  '#0284c7',
+                  '#67e8f9',
+                  'orbital_grid',
+                  0.78,
+                  Math.round(e.damage * 0.94),
+                );
+                this.onSound?.('boss_telegraph');
+                e.aiTimer = 2.1;
+              } else if (slot === 2) {
+                // Skill 2：八卦寒霜矩阵环（6 枚冰阵环绕落点）
+                this.setBossAnim(e, 'cast', 0.5, faceA);
+                for (let k = 0; k < 4; k++) {
+                  const a = (k / 4) * Math.PI * 2 + faceA;
+                  this.spawnHazard(
+                    this.playerX + Math.cos(a) * 115,
+                    this.playerY + Math.sin(a) * 115,
+                    68,
+                    0.98,
+                    Math.round(e.damage * 0.9),
+                    '#38bdf8',
+                  );
+                }
+                e.aiTimer = 2.15;
+              } else {
+                // Skill 3：聚变主炮齐射后短暂 2.0s 散热开壳窗口（诱导玩家绕背爆发！）
+                this.setBossAnim(e, 'cannon', 0.44, faceA);
+                for (let k = 0; k < 10; k++) {
+                  const a = (k / 10) * Math.PI * 2 + faceA;
+                  this.pushProjectile({
+                    id: this.nextId++,
+                    fromEnemy: true,
+                    isBossCore: true,
+                    x: e.x,
+                    y: e.y,
+                    prevX: e.x,
+                    prevY: e.y,
+                    vx: Math.cos(a) * 215,
+                    vy: Math.sin(a) * 215,
+                    angle: a,
+                    damage: Math.round(e.damage * 0.76),
+                    radius: 7.2,
+                    color: k % 2 === 0 ? '#38bdf8' : '#fb923c',
+                    pierceLeft: 1,
+                    hitIds: new Set(),
+                    lifeSec: 2.6,
+                    knockback: 0,
+                    critChance: 0,
+                    shape: 'orb',
+                  });
+                }
+                e.overheatTimer = 2.0;
+                e.aiTimer = 2.25;
+              }
+            }
           } else {
             // 终焉试炼 · 终焉双刃机皇（四大皇权双刃战技轮替 + 3阶段双剑剪式劈斩）：
             // Skill 0 皇权十字大劈斩（0.48s 双巨剑后展蓄势 -> 0.36s 绯红+金双层十字巨型弧斩 + 六道绯金剑波）
@@ -7063,18 +9283,37 @@ export class GameEngine {
           const orbitDir = (Math.floor(this.elapsedSec * 0.35 + e.id) % 2 === 0 ? 1 : -1);
           const perpX = -ny * orbitDir;
           const perpY = nx * orbitDir;
-          const isRangedBoss = e.kind === 'boss_fox' || e.kind === 'boss_catgod';
-          const minBand = isRangedBoss ? 155 : e.radius + 32;
-          const idealBand = isRangedBoss ? 245 : e.radius + 68;
-          if (dist < minBand) {
-            e.vx = (-nx * 0.48 + perpX * 0.88) * moveSpeed;
-            e.vy = (-ny * 0.48 + perpY * 0.88) * moveSpeed;
-          } else if (dist < idealBand) {
-            e.vx = (nx * 0.16 + perpX * 0.94) * moveSpeed;
-            e.vy = (ny * 0.16 + perpY * 0.94) * moveSpeed;
+          const isRangedBoss =
+            e.kind === 'boss_fox' ||
+            e.kind === 'boss_catgod' ||
+            e.kind === 'boss_spider' ||
+            e.kind === 'boss_astrolabe' ||
+            e.kind === 'boss_xuanwu';
+          const frenzyMult = e.kind === 'boss_zhulong' && (e.bossFrenzyTimer ?? 0) > 0 ? 1.32 : 1;
+          // 烛龙若有日月星珠在场，主动游向星珠抢吞！
+          const zhulongOrb =
+            e.kind === 'boss_zhulong'
+              ? this.enemies.find((en) => en.bossNodeKind === 'sun_orb' && en.hp > 0)
+              : undefined;
+          if (zhulongOrb) {
+            const odx = zhulongOrb.x - e.x;
+            const ody = zhulongOrb.y - e.y;
+            const od = Math.hypot(odx, ody) || 1;
+            e.vx = (odx / od) * moveSpeed * 1.15 * frenzyMult;
+            e.vy = (ody / od) * moveSpeed * 1.15 * frenzyMult;
           } else {
-            e.vx = (nx * 0.92 + perpX * 0.25) * moveSpeed;
-            e.vy = (ny * 0.92 + perpY * 0.25) * moveSpeed;
+            const minBand = isRangedBoss ? 155 : e.radius + 32;
+            const idealBand = isRangedBoss ? 245 : e.radius + 68;
+            if (dist < minBand) {
+              e.vx = (-nx * 0.48 + perpX * 0.88) * moveSpeed * frenzyMult;
+              e.vy = (-ny * 0.48 + perpY * 0.88) * moveSpeed * frenzyMult;
+            } else if (dist < idealBand) {
+              e.vx = (nx * 0.16 + perpX * 0.94) * moveSpeed * frenzyMult;
+              e.vy = (ny * 0.16 + perpY * 0.94) * moveSpeed * frenzyMult;
+            } else {
+              e.vx = (nx * 0.92 + perpX * 0.25) * moveSpeed * frenzyMult;
+              e.vy = (ny * 0.92 + perpY * 0.25) * moveSpeed * frenzyMult;
+            }
           }
         } else {
           e.vx = nx * moveSpeed;
@@ -7083,8 +9322,11 @@ export class GameEngine {
       }
 
       // 叠加击退衰减
-      e.x = Math.max(24, Math.min(ARENA_W - 24, e.x + (e.vx + e.knockVx) * dt));
-      e.y = Math.max(24, Math.min(ARENA_H - 24, e.y + (e.vy + e.knockVy) * dt));
+      e.x = Math.max(24, Math.min(this.arenaW - 24, e.x + (e.vx + e.knockVx) * dt));
+      e.y = Math.max(24, Math.min(this.arenaH - 24, e.y + (e.vy + e.knockVy) * dt));
+      if (e.kind === 'boss_zhulong') {
+        this.updateBossSegments(e, dt);
+      }
       e.knockVx *= Math.pow(0.004, dt);
       e.knockVy *= Math.pow(0.004, dt);
 
@@ -7655,8 +9897,8 @@ export class GameEngine {
             rotation: e.aimAngle,
           });
           for (let step = 1; step <= 3; step++) {
-            const hx = Math.max(80, Math.min(ARENA_W - 80, e.x + Math.cos(e.aimAngle) * (step * 78)));
-            const hy = Math.max(80, Math.min(ARENA_H - 80, e.y + Math.sin(e.aimAngle) * (step * 78)));
+            const hx = Math.max(80, Math.min(this.arenaW - 80, e.x + Math.cos(e.aimAngle) * (step * 78)));
+            const hy = Math.max(80, Math.min(this.arenaH - 80, e.y + Math.sin(e.aimAngle) * (step * 78)));
             this.spawnHazard(hx, hy, 58, 0.72 + step * 0.14, Math.round(e.damage * 0.86), '#c084fc');
           }
           const angToP = Math.atan2(dy, dx);
@@ -7727,6 +9969,373 @@ export class GameEngine {
       return true;
     }
 
+    // ---------------- 6. star_jelly：蓬莱星母（蓝潮引力牵引星爆 / 紫汐斥力十向流光泡） ----------------
+    if (affix === 'star_jelly') {
+      if (e.gravityPulseTimer && e.gravityPulseTimer > 0 && dist > 56 && dist < 310) {
+        const pullDir = e.gravityPulseMode === 'push' ? 1 : -1;
+        this.playerX = Math.max(24, Math.min(this.arenaW - 24, this.playerX + nx * pullDir * 64 * dt));
+        this.playerY = Math.max(24, Math.min(this.arenaH - 24, this.playerY + ny * pullDir * 64 * dt));
+      }
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          this.setBossAnim(e, 'cast', 0.44, e.aimAngle);
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：紫汐斥力脉冲 + 10 向青紫流光泡
+            e.gravityPulseTimer = 0.35;
+            e.gravityPulseMode = 'push';
+            for (let k = 0; k < 10; k++) {
+              const a = (k / 10) * Math.PI * 2 + e.aimAngle;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 215,
+                vy: Math.sin(a) * 215,
+                angle: a,
+                damage: Math.round(e.damage * 0.72),
+                radius: 7.4,
+                color: k % 2 === 0 ? '#38bdf8' : '#c084fc',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.6,
+                knockback: 0,
+                critChance: 0,
+                shape: 'orb',
+              });
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 150,
+              color: '#c084fc',
+              accentColor: '#38bdf8',
+              kind: 'plasma',
+              life: 0.42,
+              maxLife: 0.42,
+              rotation: 0,
+            });
+          } else {
+            // Skill A：蓝潮温和内吸 + 中心延时星爆环
+            e.gravityPulseTimer = 0.78;
+            e.gravityPulseMode = 'pull';
+            this.spawnHazard(e.x, e.y, 118, 1.05, Math.round(e.damage * 0.92), '#38bdf8');
+            this.emitRing(e.x, e.y, '#38bdf8', 165);
+          }
+          e.aiState = 'chase';
+          e.eliteSkillTimer = 3.2;
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.7) - dt;
+      if (e.eliteSkillTimer <= 0 && dist < 440) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.48;
+        e.aimAngle = Math.atan2(dy, dx);
+        this.setBossAnim(e, 'windup', 0.48, e.aimAngle);
+        return true;
+      }
+      applyEliteOrbitMove(true);
+      return true;
+    }
+
+    // ---------------- 7. neon_musician：霓虹乐伎（金弦护佑连线 / 琵琶五向音波弧） ----------------
+    if (affix === 'neon_musician') {
+      // 实时维护存活的护佑连线列表
+      if (e.healerLinkTargetIds && e.healerLinkTargetIds.length > 0) {
+        e.healerLinkTargetIds = e.healerLinkTargetIds.filter((tid) =>
+          this.enemies.some((ally) => ally.id === tid && ally.hp > 0 && (ally.healerBuffTimer ?? 0) > 0),
+        );
+      }
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          this.setBossAnim(e, 'cast', 0.42, e.aimAngle);
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：霓虹琵琶五向穿透音波弧
+            for (let k = -2; k <= 2; k++) {
+              const a = e.aimAngle + k * 0.22;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 260,
+                vy: Math.sin(a) * 260,
+                angle: a,
+                damage: Math.round(e.damage * 0.74),
+                radius: 7.5,
+                color: k % 2 === 0 ? '#fbbf24' : '#34d399',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.5,
+                knockback: 0,
+                critChance: 0,
+                shape: 'wave',
+              });
+            }
+            this.emitRing(e.x, e.y, '#fbbf24', 115);
+          } else {
+            // Skill A：金弦护佑连线（向至多 3 名附近友军提供 3.2s 护盾减伤 + 持续回血！）
+            const allies = this.enemies
+              .filter((ally) => ally.id !== e.id && ally.hp > 0 && !ally.bossNodeKind && Math.hypot(ally.x - e.x, ally.y - e.y) <= 340)
+              .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
+              .slice(0, 3);
+            e.healerLinkTargetIds = allies.map((a) => a.id);
+            for (const ally of allies) {
+              ally.healerBuffTimer = 3.2;
+              this.emitRing(ally.x, ally.y, '#34d399', 48);
+            }
+            // 若无友军则给自己加 2.4s 音律护盾并发 6 枚护身音符弹
+            if (allies.length === 0) {
+              e.shieldTimer = Math.max(e.shieldTimer ?? 0, 2.4);
+              for (let k = 0; k < 6; k++) {
+                const a = (k / 6) * Math.PI * 2 + e.aimAngle;
+                this.pushProjectile({
+                  id: this.nextId++,
+                  fromEnemy: true,
+                  x: e.x,
+                  y: e.y,
+                  prevX: e.x,
+                  prevY: e.y,
+                  vx: Math.cos(a) * 215,
+                  vy: Math.sin(a) * 215,
+                  angle: a,
+                  damage: Math.round(e.damage * 0.68),
+                  radius: 6.8,
+                  color: '#34d399',
+                  pierceLeft: 1,
+                  hitIds: new Set(),
+                  lifeSec: 2.3,
+                  knockback: 0,
+                  critChance: 0,
+                  shape: 'orb',
+                });
+              }
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 140,
+              color: '#fbbf24',
+              accentColor: '#34d399',
+              kind: 'plasma',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: 0,
+            });
+          }
+          e.aiState = 'chase';
+          e.eliteSkillTimer = 3.35;
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.65) - dt;
+      if (e.eliteSkillTimer <= 0 && dist < 460) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.44;
+        e.aimAngle = Math.atan2(dy, dx);
+        this.setBossAnim(e, 'windup', 0.44, e.aimAngle);
+        return true;
+      }
+      applyEliteOrbitMove(true);
+      return true;
+    }
+
+    // ---------------- 8. mohist_box：墨家千机匣（翻翼召唤脉冲机关鸟 / 八方鲁班箭阵） ----------------
+    if (affix === 'mohist_box') {
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = Math.atan2(dy, dx);
+        if (e.aiTimer <= 0) {
+          this.setBossAnim(e, 'cast', 0.48, e.aimAngle);
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：八方鲁班箭阵
+            for (let k = 0; k < 8; k++) {
+              const a = (k / 8) * Math.PI * 2 + e.aimAngle;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 265,
+                vy: Math.sin(a) * 265,
+                angle: a,
+                damage: Math.round(e.damage * 0.74),
+                radius: 6.5,
+                color: k % 2 === 0 ? '#f59e0b' : '#34d399',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.5,
+                knockback: 0,
+                critChance: 0,
+                shape: 'bolt',
+              });
+            }
+            this.emitRing(e.x, e.y, '#f59e0b', 115);
+          } else {
+            // Skill A：四翼翻开召唤 3 只脉冲机关鸟（全部击破立刻引发魔方过载破防！）
+            const existingBirds = this.enemies.filter((en) => en.bossNodeKind === 'mech_bird' && en.bossNodeOwnerId === e.id).length;
+            if (existingBirds < 3) {
+              for (let k = 0; k < 3; k++) {
+                const a = (k / 3) * Math.PI * 2 + e.aimAngle;
+                const bx = Math.max(40, Math.min(this.arenaW - 40, e.x + Math.cos(a) * 58));
+                const by = Math.max(40, Math.min(this.arenaH - 40, e.y + Math.sin(a) * 58));
+                const bird = this.spawnEnemyAt('bat', bx, by, false);
+                bird.bossNodeKind = 'mech_bird';
+                bird.bossNodeOwnerId = e.id;
+                bird.isSummonedMinion = true;
+                bird.maxHp = Math.max(45, Math.round(e.maxHp * 0.05));
+                bird.hp = bird.maxHp;
+                bird.speed = 185;
+                bird.damage = Math.round(e.damage * 0.65);
+                bird.radius = 14;
+                bird.bossNodeMaxTimer = 5.5;
+                bird.bossNodeTimer = 5.5;
+              }
+            }
+            this.pushShockwave({
+              x: e.x,
+              y: e.y,
+              maxRadius: 135,
+              color: '#f59e0b',
+              accentColor: '#34d399',
+              kind: 'plasma',
+              life: 0.4,
+              maxLife: 0.4,
+              rotation: 0,
+            });
+          }
+          e.aiState = 'chase';
+          e.eliteSkillTimer = 3.4;
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.6) - dt;
+      if (e.eliteSkillTimer <= 0 && dist < 450) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.52;
+        e.aimAngle = Math.atan2(dy, dx);
+        this.setBossAnim(e, 'windup', 0.52, e.aimAngle);
+        return true;
+      }
+      applyEliteOrbitMove(true);
+      return true;
+    }
+
+    // ---------------- 9. qin_vanguard：秦铠重卫（正面玄金方盾推进抗伤 / 长戟突刺落空露背核） ----------------
+    if (affix === 'qin_vanguard') {
+      const desiredFace = Math.atan2(dy, dx);
+      if (e.aiState !== 'action') {
+        e.shieldFacingAngle = lerpAngle(e.shieldFacingAngle ?? desiredFace, desiredFace, Math.min(1, 2.2 * dt));
+      }
+      if (e.aiState === 'charge') {
+        e.vx = 0;
+        e.vy = 0;
+        e.aiTimer -= dt;
+        e.aimAngle = desiredFace;
+        e.shieldFacingAngle = desiredFace;
+        if (e.aiTimer <= 0) {
+          if (e.eliteChargeSkill === 'secondary') {
+            // Skill B：破阵长戟高速突刺，收招背部能源匣过热暴露破绽 1.8s！
+            e.aiState = 'action';
+            e.aiTimer = 0.36;
+            this.setBossAnim(e, 'slash', 0.36, e.aimAngle);
+            this.pushSlashBurst({
+              x: e.x + Math.cos(e.aimAngle) * 20,
+              y: e.y + Math.sin(e.aimAngle) * 20,
+              angle: e.aimAngle,
+              radius: 120,
+              spread: 1.5,
+              color: '#f59e0b',
+              life: 0.28,
+              maxLife: 0.28,
+            });
+          } else {
+            // Skill A：举盾震地波 + 三向方阵戟芒
+            this.setBossAnim(e, 'cast', 0.38, e.aimAngle);
+            for (let k = -1; k <= 1; k++) {
+              const a = e.aimAngle + k * 0.26;
+              this.pushProjectile({
+                id: this.nextId++,
+                fromEnemy: true,
+                x: e.x,
+                y: e.y,
+                prevX: e.x,
+                prevY: e.y,
+                vx: Math.cos(a) * 270,
+                vy: Math.sin(a) * 270,
+                angle: a,
+                damage: Math.round(e.damage * 0.8),
+                radius: 7.2,
+                color: '#f59e0b',
+                pierceLeft: 1,
+                hitIds: new Set(),
+                lifeSec: 2.2,
+                knockback: 0,
+                critChance: 0,
+                shape: 'wave',
+              });
+            }
+            this.emitRing(e.x, e.y, '#38bdf8', 110);
+            e.aiState = 'chase';
+            e.eliteSkillTimer = 3.0;
+          }
+        }
+        return true;
+      }
+      if (e.aiState === 'action') {
+        e.aiTimer -= dt;
+        e.vx = Math.cos(e.aimAngle) * e.speed * 3.85;
+        e.vy = Math.sin(e.aimAngle) * e.speed * 3.85;
+        if (e.aiTimer <= 0) {
+          e.overheatTimer = 1.8;
+          e.bossBreakTimer = Math.max(e.bossBreakTimer ?? 0, 1.8);
+          this.emitRing(e.x, e.y, '#fb923c', 88);
+          e.aiState = 'chase';
+          e.eliteSkillTimer = 3.2;
+        }
+        return true;
+      }
+      e.eliteSkillTimer = (e.eliteSkillTimer ?? 1.7) - dt;
+      if (e.eliteSkillTimer <= 0 && dist < 410) {
+        const slot = (e.bossSkillIdx ?? 0) % 2;
+        e.bossSkillIdx = slot + 1;
+        e.aiState = 'charge';
+        e.eliteChargeSkill = slot === 0 ? 'primary' : 'secondary';
+        e.aiTimer = 0.48;
+        e.aimAngle = desiredFace;
+        this.setBossAnim(e, 'windup', 0.48, desiredFace);
+        return true;
+      }
+      applyEliteOrbitMove(false);
+      return true;
+    }
+
     return false;
   }
 
@@ -7741,11 +10350,45 @@ export class GameEngine {
     allowThunderProc = true,
     element?: ElementType,
   ): void {
+    // 日月双灵伴生体「望舒」受击共享血池转发至「曦和」本体（单 Boss 血条零改动！）
+    if (enemy.bossNodeKind === 'moon_twin') {
+      const sunOwner = this.enemies.find((en) => en.id === enemy.bossNodeOwnerId && en.hp > 0);
+      if (sunOwner) {
+        enemy.flashTimer = 0.08;
+        enemy.hitSquash = 0.25;
+        const shielded = sunOwner.twinShieldSide === 'moon';
+        const forwarded = shielded ? Math.max(1, Math.round(damage * 0.2)) : damage;
+        if (shielded) {
+          this.emitRing(enemy.x, enemy.y, '#38bdf8', 46);
+        }
+        this.damageEnemy(sunOwner, forwarded, crit, fromX, fromY, 0, source, allowThunderProc, element);
+      }
+      return;
+    }
+
     // 减伤与易伤：纸伞开伞 65% 减伤 / 重甲精英护盾 50% 减伤 / 零号猫神护盾塔 40% 减伤 / Boss 转场 85% 减伤 / 磁锁破甲 +25%
     let mult = 1;
     if (enemy.kind === 'parasol' && enemy.aiState === 'action') mult *= 0.35;
     if (enemy.shieldTimer && enemy.shieldTimer > 0) mult *= 0.5;
+    if (enemy.healerBuffTimer && enemy.healerBuffTimer > 0) mult *= 0.65;
     if (enemy.kind === 'boss_catgod' && this.hasActiveBossPylon()) mult *= 0.6;
+    if (enemy.kind === 'boss_twins' && enemy.twinShieldSide === 'sun') mult *= 0.2;
+    // 玄武穹盾 / 秦铠重卫「正面重盾抗伤 + 绕背切核破甲暴击」方向判定！
+    if (enemy.kind === 'boss_xuanwu' || enemy.eliteAffix === 'qin_vanguard') {
+      if ((enemy.overheatTimer ?? 0) > 0) {
+        mult *= 1.45;
+      } else if (enemy.shieldFacingAngle !== undefined) {
+        const hitAngle = Math.atan2(fromY - enemy.y, fromX - enemy.x);
+        const diff = Math.abs(
+          Math.atan2(Math.sin(hitAngle - enemy.shieldFacingAngle), Math.cos(hitAngle - enemy.shieldFacingAngle)),
+        );
+        if (diff <= 1.15) {
+          mult *= enemy.kind === 'boss_xuanwu' ? 0.35 : 0.5;
+        } else if (diff >= 1.98) {
+          mult *= 1.45;
+        }
+      }
+    }
     if (enemy.phaseTransitionTimer && enemy.phaseTransitionTimer > 0) mult *= 0.15;
     if (enemy.shatterTimer && enemy.shatterTimer > 0) mult *= 1.25;
     if (enemy.bossBreakTimer && enemy.bossBreakTimer > 0) mult *= 1.22;
@@ -7792,7 +10435,7 @@ export class GameEngine {
           nextHp = gate2;
           finalDamage = Math.max(0, enemy.hp - nextHp);
         }
-      } else if (enemy.bossPhase === 2) {
+      } else if (enemy.bossPhase === 2 && !enemy.isMidBoss) {
         const gate3 = Math.floor(enemy.maxHp * 0.35);
         if (nextHp < gate3) {
           nextHp = gate3;
@@ -7801,6 +10444,13 @@ export class GameEngine {
       }
     }
     enemy.hp = nextHp;
+    // 黄金盗宝怪每次受击震落亮闪闪散币（0.32s ICD 防无限刷币）
+    if (enemy.kind === 'loot_goblin' && enemy.hp > 0 && (enemy.goblinHitDropCd ?? 0) <= 0) {
+      enemy.goblinHitDropCd = 0.32;
+      const dropAng = this.rng() * Math.PI * 2;
+      this.pushGoldPickup(enemy.x + Math.cos(dropAng) * 18, enemy.y + Math.sin(dropAng) * 18, 2);
+      this.spawnBurstParticles(enemy.x, enemy.y, '#fde047', 4);
+    }
     if (this.onCombatTelemetry) {
       const srcWeapon = typeof source === 'number' ? this.weapons.find((it) => it.uid === source) : undefined;
       const effDmg = Math.max(0, hpBefore - Math.max(0, nextHp));
@@ -8271,6 +10921,115 @@ export class GameEngine {
     this.emitRing(e.x, e.y, def.accent, e.isBoss ? 120 : e.isElite ? 85 : 34);
     if (e.bossPylon) {
       this.pylonsDestroyedThisWave += 1;
+    } else if (e.bossNodeKind === 'sun_orb') {
+      // 玩家抢先击碎日月星珠：引发「永夜反噬」麻痹烛龙 2.2s + 破防易伤 3.5s！
+      const owner = this.enemies.find((en) => en.id === e.bossNodeOwnerId && en.hp > 0);
+      if (owner) {
+        owner.stunTimer = Math.max(owner.stunTimer ?? 0, 2.2);
+        owner.bossBreakTimer = Math.max(owner.bossBreakTimer ?? 0, 3.5);
+        this.pushShockwave({
+          x: owner.x,
+          y: owner.y,
+          maxRadius: 185,
+          color: '#38bdf8',
+          accentColor: '#fde047',
+          kind: 'emp_blast',
+          life: 0.45,
+          maxLife: 0.45,
+          rotation: 0,
+        });
+        this.pushFloatingText({
+          x: owner.x,
+          y: owner.y - owner.radius - 36,
+          vy: -28,
+          text: '🌙 永夜反噬! 烛龙麻痹破防!',
+          color: '#67e8f9',
+          crit: true,
+          life: 1.7,
+          maxLife: 1.7,
+        });
+      }
+      this.onSound?.('kill');
+    } else if (e.bossNodeKind === 'lantern_cocoon') {
+      this.pushHealPickup(e.x, e.y, Math.max(10, Math.round(this.stats.maxHp * 0.06)));
+      this.pushFloatingText({
+        x: e.x,
+        y: e.y - 24,
+        vy: -24,
+        text: '✨ 破茧防孵化!',
+        color: '#34d399',
+        crit: false,
+        life: 1.15,
+        maxLife: 1.15,
+      });
+      this.onSound?.('kill');
+    } else if (e.bossNodeKind === 'mech_bird') {
+      const remainingBirds = this.enemies.filter(
+        (en) => en.bossNodeKind === 'mech_bird' && en.bossNodeOwnerId === e.bossNodeOwnerId && en.hp > 0 && en.id !== e.id,
+      ).length;
+      if (remainingBirds === 0) {
+        const box = this.enemies.find((en) => en.id === e.bossNodeOwnerId && en.hp > 0);
+        if (box) {
+          box.bossBreakTimer = Math.max(box.bossBreakTimer ?? 0, 2.4);
+          this.emitRing(box.x, box.y, '#34d399', 110);
+          this.pushFloatingText({
+            x: box.x,
+            y: box.y - box.radius - 26,
+            vy: -24,
+            text: '⚡ 清禽破机! 千机匣破防!',
+            color: '#34d399',
+            crit: true,
+            life: 1.4,
+            maxLife: 1.4,
+          });
+        }
+      }
+      this.onSound?.('kill');
+    } else if (e.kind === 'loot_goblin') {
+      // 黄金盗宝怪击破：满屏金币喷泉 + 1 座随机赛博补给箱！
+      for (let c = 0; c < 10; c++) {
+        const a = (c / 10) * Math.PI * 2 + this.rng() * 0.3;
+        const r = 24 + this.rng() * 44;
+        this.pushGoldPickup(e.x + Math.cos(a) * r, e.y + Math.sin(a) * r, 3);
+      }
+      const crateRewards: ArenaCrateReward[] = ['heal', 'overdrive', 'magnet'];
+      const pickedReward = crateRewards[Math.floor(this.rng() * crateRewards.length)];
+      this.supplyCrates.push({
+        id: this.nextId++,
+        x: Math.max(70, Math.min(this.arenaW - 70, e.x)),
+        y: Math.max(70, Math.min(this.arenaH - 70, e.y)),
+        hp: 30,
+        maxHp: 30,
+        radius: 22,
+        reward: pickedReward,
+        lifeSec: 28,
+        maxLifeSec: 28,
+        pulsePhase: 0,
+        flashTimer: 0,
+      });
+      this.pushShockwave({
+        x: e.x,
+        y: e.y,
+        maxRadius: 185,
+        color: '#fbbf24',
+        accentColor: '#ffffff',
+        kind: 'plasma',
+        life: 0.48,
+        maxLife: 0.48,
+        rotation: 0,
+      });
+      this.pushFloatingText({
+        x: e.x,
+        y: e.y - 34,
+        vy: -28,
+        text: '💰 盗宝怪击破! 金币喷泉+补给箱!',
+        color: '#fde047',
+        crit: true,
+        life: 1.9,
+        maxLife: 1.9,
+      });
+      this.triggerShake(0.26, 7);
+      this.onSound?.('elite_kill');
     } else if (e.isBoss) {
       this.bossesKilledThisRun += 1;
       if (this.hpLostThisWave === 0 && !this.noDamageBossKindsThisRun.includes(e.kind)) {
@@ -8292,15 +11051,80 @@ export class GameEngine {
         this.pylonBreakerAchieved = true;
       }
       this.spawnBossDeathEffect(e);
-      this.bossDeathLingerTimer = 1.65;
-      this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 2.0);
-      this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
-      this.rotatingLasers = [];
-      this.hazards = [];
-      this.bossLines = [];
-      this.hitstopTimer = Math.max(this.hitstopTimer, 0.08);
-      this.triggerShake(0.55, 11);
-      this.onSound?.('boss_death');
+      if (this.bossUltTokenOwnerId === e.id) {
+        this.bossUltTokenOwnerId = null;
+      }
+      this.enemies = this.enemies.filter((other) => other.bossNodeOwnerId !== e.id);
+      const survivingBosses = this.enemies.filter((other) => other.isBoss && other.id !== e.id && other.hp > 0);
+      if (survivingBosses.length > 0) {
+        // V1.47 双王首杀反馈 & 残存者赋能（Survivor Boost）：
+        // 清空阵亡 Boss 残留弹幕与预警线、即时回血 15% 正反馈奖励，并让残存首领吸能狂暴开启纯粹 1v1 决战！
+        this.bossUltGlobalCooldown = Math.max(this.bossUltGlobalCooldown, 2.4);
+        this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 0.95);
+        this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
+        this.hazards = [];
+        this.bossLines = [];
+        this.astrolabeZones = [];
+        const healAmt = Math.max(12, Math.round(this.stats.maxHp * 0.15));
+        this.playerHp = Math.min(this.stats.maxHp, this.playerHp + healAmt);
+        this.pushFloatingText({
+          x: this.playerX,
+          y: this.playerY - 34,
+          vy: -26,
+          text: `💚 击破首王! +${healAmt} 生命`,
+          color: '#34d399',
+          crit: true,
+          life: 1.5,
+          maxLife: 1.5,
+        });
+        for (const s of survivingBosses) {
+          if (!s.survivorBoosted) {
+            s.survivorBoosted = true;
+            s.hp = Math.min(s.maxHp, s.hp + Math.round(s.maxHp * 0.1));
+            s.speed = Math.round(s.speed * 1.12);
+            s.damage = Math.round(s.damage * 1.12);
+            if ((s.bossPhase ?? 1) < 2) {
+              s.bossPhase = 2;
+            }
+            s.aiTimer = Math.min(s.aiTimer, 1.4);
+            this.pushShockwave({
+              x: s.x,
+              y: s.y,
+              maxRadius: 230,
+              color: '#f43f5e',
+              accentColor: '#fde047',
+              kind: 'flame_vortex',
+              life: 0.56,
+              maxLife: 0.56,
+              rotation: 0,
+            });
+            this.pushFloatingText({
+              x: s.x,
+              y: s.y - s.radius - 42,
+              vy: -24,
+              text: '🔥 残存暴走 · 1v1 决战!',
+              color: '#fb7185',
+              crit: true,
+              life: 2.2,
+              maxLife: 2.2,
+            });
+          }
+        }
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.08);
+        this.triggerShake(0.42, 9.5);
+        this.onSound?.('boss_death');
+      } else {
+        this.bossDeathLingerTimer = 1.65;
+        this.playerInvincibleTimer = Math.max(this.playerInvincibleTimer, 2.0);
+        this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
+        this.rotatingLasers = [];
+        this.hazards = [];
+        this.bossLines = [];
+        this.astrolabeZones = [];
+        this.hitstopTimer = Math.max(this.hitstopTimer, 0.08);
+        this.triggerShake(0.55, 11);
+        this.onSound?.('boss_death');
+      }
     } else if (e.isElite) {
       this.elitesKilledThisRun += 1;
       const em = e.eliteAffix ? ELITE_AFFIX_META[e.eliteAffix] : null;
@@ -8830,7 +11654,7 @@ export class GameEngine {
 
     // V1.29 过波保底金币：无尽 31+ 层新增过波最低毛收入保底（0.5×当波基价20物价，只按本波合格毛收入差额补足，防买不起东西）
     if (this.endlessMode) {
-      const bossBounty = spec.bossKind ? 45 + this.endlessBossKills * 24 : 0;
+      const bossBounty = spec.bossKind ? 45 + this.endlessBossKills * 24 + (spec.bossKind2 ? 35 : 0) : 0;
       const baseWaveReward =
         Math.round((7 + Math.min(12, this.waveIndex)) * 0.75) +
         Math.round(this.stats.waveBonusGold * 0.7) +
@@ -8874,8 +11698,20 @@ export class GameEngine {
     // 无尽模式击败 Boss：绝不清零装备、绝不误判通关！直接弹出「首领讨伐 · 无尽升阶强化」金色祝福，选完无缝进入黑市继续冲层！
     if (this.endlessMode && spec.bossKind) {
       this.endlessBossKills += 1;
-      this.lastClearedBossName = ENEMIES[spec.bossKind].name;
+      this.lastClearedBossName =
+        spec.bossKind2 && spec.duoTitle
+          ? `${spec.duoTitle} (${ENEMIES[spec.bossKind].name} × ${ENEMIES[spec.bossKind2].name})`
+          : ENEMIES[spec.bossKind].name;
       this.openBlessingSelection('boss', 'shop');
+      return;
+    }
+
+    // V1.46 主线中段首领讨伐：奖励丰厚赏金并必出 1 次金色祝福三选一，随后无缝进店继续推进！
+    if (!this.endlessMode && spec.isMidBoss) {
+      const midBounty = 30;
+      this.gold += midBounty;
+      this.goldEarnedThisRun += midBounty;
+      this.openBlessingSelection('elite', 'shop');
       return;
     }
 
@@ -8894,17 +11730,19 @@ export class GameEngine {
   private updateArenaEvents(dt: number): void {
     const spec = this.getCurrentWaveSpec();
 
+    const isBossWaveEvt = Boolean(spec.bossKind || (spec.bossPool && spec.bossPool.length > 0));
+
     if (!this.sandboxMode) {
       // 1. 霓虹补给晶箱刷新（每波 1 个，每日「贪婪盛宴」2 个）
       const targetCrates = this.hasDailyMutator('greed_feast') ? 2 : 1;
-      const firstTriggerElapsed = spec.bossKind ? 14 : Math.max(7, spec.durationSec * 0.34);
+      const firstTriggerElapsed = isBossWaveEvt ? 14 : Math.max(7, spec.durationSec * 0.34);
       const nextTriggerElapsed = this.cratesSpawnedThisWave === 0 ? firstTriggerElapsed : firstTriggerElapsed + 12;
       if (this.cratesSpawnedThisWave < targetCrates && this.waveElapsedSec >= nextTriggerElapsed) {
         this.cratesSpawnedThisWave += 1;
         const angle = this.rng() * Math.PI * 2;
         const dist = 240 + this.rng() * 160;
-        const cx = Math.max(120, Math.min(ARENA_W - 120, this.playerX + Math.cos(angle) * dist));
-        const cy = Math.max(120, Math.min(ARENA_H - 120, this.playerY + Math.sin(angle) * dist));
+        const cx = Math.max(120, Math.min(this.arenaW - 120, this.playerX + Math.cos(angle) * dist));
+        const cy = Math.max(120, Math.min(this.arenaH - 120, this.playerY + Math.sin(angle) * dist));
         const rewardRoll = this.rng();
         const reward: ArenaCrateReward =
           rewardRoll < 0.44 ? 'magnet' : rewardRoll < 0.76 ? 'heal' : 'overdrive';
@@ -8988,14 +11826,14 @@ export class GameEngine {
       !this.altarRolledThisWave &&
       this.waveIndex >= 2 &&
       (spec.hasElite || spec.isHorde) &&
-      !spec.bossKind &&
+      !isBossWaveEvt &&
       this.waveElapsedSec >= 6
     ) {
       this.altarRolledThisWave = true;
       if (this.rng() < 0.32) {
         const ang = this.rng() * Math.PI * 2;
-        const ax = Math.max(160, Math.min(ARENA_W - 160, ARENA_W / 2 + Math.cos(ang) * 320));
-        const ay = Math.max(160, Math.min(ARENA_H - 160, ARENA_H / 2 + Math.sin(ang) * 230));
+        const ax = Math.max(160, Math.min(this.arenaW - 160, this.arenaW / 2 + Math.cos(ang) * 320));
+        const ay = Math.max(160, Math.min(this.arenaH - 160, this.arenaH / 2 + Math.sin(ang) * 230));
         this.riskAltar = {
           x: ax,
           y: ay,
@@ -9225,8 +12063,8 @@ export class GameEngine {
 
   /** 开发实验室专用：在主角前方一键召唤指定场地道具或祭坛，实时试看图标与四维反馈 */
   public devSpawnArenaProp(kind: ArenaCrateReward | 'altar' | 'pickup_heal'): void {
-    const px = Math.max(120, Math.min(ARENA_W - 120, this.playerX + 128));
-    const py = Math.max(120, Math.min(ARENA_H - 120, this.playerY - 12));
+    const px = Math.max(120, Math.min(this.arenaW - 120, this.playerX + 128));
+    const py = Math.max(120, Math.min(this.arenaH - 120, this.playerY - 12));
     if (kind === 'altar') {
       this.riskAltar = {
         x: px,
@@ -9382,14 +12220,15 @@ export class GameEngine {
     }
   }
 
+  /** V1.48 统一按敌人表面边缘距离（dist - radius）索敌，彻底消除打大体型 Boss/精英时的“贴脸不挥刀”盲区 */
   public findNearestEnemy(x: number, y: number, maxRange: number): EnemyEntity | null {
     let best: EnemyEntity | null = null;
     let bestDist = maxRange;
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
-      const d = Math.hypot(e.x - x, e.y - y);
-      if (d < bestDist) {
-        bestDist = d;
+      const edgeDist = Math.max(0, Math.hypot(e.x - x, e.y - y) - e.radius);
+      if (edgeDist < bestDist) {
+        bestDist = edgeDist;
         best = e;
       }
     }
@@ -9397,7 +12236,42 @@ export class GameEngine {
   }
 
   /**
-   * V1.24 聚能激光柱专属智能锁敌：射程内优先锁定首领（Boss），其次锁定精英怪（Elite），否则锁定最近妖灵
+   * V1.48 远程武器智能索敌（表面边缘距离 + 战术节点优先）：
+   * - 若有贴脸高危怪（边缘距 <= 95px），立即锁最近威胁保命；
+   * - 否则对护盾塔 / 日月星珠 / 灯笼茧 / 机关鸟 / 黄金盗宝怪 / 霓虹乐伎赋予 0.55× 距离加权，防止杂兵吸走全屏火力！
+   */
+  public findSmartRangedTarget(x: number, y: number, maxRange: number): EnemyEntity | null {
+    let urgentThreat: EnemyEntity | null = null;
+    let urgentDist = 95;
+    let best: EnemyEntity | null = null;
+    let bestScore = Infinity;
+
+    for (const e of this.enemies) {
+      if (e.hp <= 0) continue;
+      const edgeDist = Math.max(0, Math.hypot(e.x - x, e.y - y) - e.radius);
+      if (edgeDist >= maxRange) continue;
+      if (edgeDist < urgentDist && e.kind !== 'loot_goblin') {
+        urgentDist = edgeDist;
+        urgentThreat = e;
+      }
+      const isTacticalObjective =
+        Boolean(e.bossPylon) ||
+        e.bossNodeKind === 'sun_orb' ||
+        e.bossNodeKind === 'lantern_cocoon' ||
+        e.bossNodeKind === 'mech_bird' ||
+        e.kind === 'loot_goblin' ||
+        e.eliteAffix === 'neon_musician';
+      const score = isTacticalObjective ? edgeDist * 0.55 : edgeDist;
+      if (score < bestScore) {
+        bestScore = score;
+        best = e;
+      }
+    }
+    return urgentThreat ?? best;
+  }
+
+  /**
+   * V1.24 / V1.48 聚能激光柱专属智能锁敌：边缘距射程内优先锁定首领（Boss），其次精英战将，否则最近妖灵
    */
   public findPriorityTarget(x: number, y: number, maxRange: number): EnemyEntity | null {
     let bestBoss: EnemyEntity | null = null;
@@ -9409,7 +12283,7 @@ export class GameEngine {
 
     for (const e of this.enemies) {
       if (e.hp <= 0) continue;
-      const d = Math.hypot(e.x - x, e.y - y);
+      const d = Math.max(0, Math.hypot(e.x - x, e.y - y) - e.radius);
       if (d >= maxRange) continue;
       if (e.isBoss) {
         if (d < bestBossDist) {
@@ -9967,8 +12841,8 @@ export class GameEngine {
       this.rotatingLasers = [];
       this.hazards = [];
       this.ultZones = [];
-      this.playerX = ARENA_W / 2;
-      this.playerY = ARENA_H / 2;
+      this.playerX = this.arenaW / 2;
+      this.playerY = this.arenaH / 2;
       this.playerVx = 0;
       this.playerVy = 0;
       this.scarf.reset(this.playerX, this.playerY - 4, this.playerFacingX);

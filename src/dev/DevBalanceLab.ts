@@ -38,6 +38,7 @@ import {
   runEndlessSweepSim,
   runHeadlessWaveSim,
   sanitizeSimBuild,
+  scaleSimBuildToWave,
   SIM_BUILD_PRESETS,
   SimBuildConfig,
   SimControlMode,
@@ -744,6 +745,8 @@ export function createDevBalanceLab(opts: {
   onDockToggle?: (collapsed: boolean) => void;
 }): BalanceLabController {
   let config: SimBuildConfig = cloneBuildConfig(SIM_BUILD_PRESETS.mid_w15);
+  /** V1.47 跳波自动同步发育开关：开启后切换波次/模式时，武器阶数、超限、模组、圣遗物与金币随目标波次自动成长或降级 */
+  let autoScaleOnWave = true;
   let active = false;
   let dockCollapsed = false;
   let dockViewMode: 'all' | 'player' | 'enemy' = 'all';
@@ -1019,7 +1022,8 @@ export function createDevBalanceLab(opts: {
       renderTelemetryDock(true);
     });
     resultEl.querySelector('#bal-res-next')?.addEventListener('click', () => {
-      config.waveNumber += 1;
+      const nextWave = config.waveNumber + 1;
+      config = autoScaleOnWave ? scaleSimBuildToWave(config, nextWave, config.endless) : { ...config, waveNumber: nextWave };
       if (sidebarHost) renderSidebar(sidebarHost);
       launchLiveWave();
     });
@@ -2075,6 +2079,10 @@ export function createDevBalanceLab(opts: {
         <div class="bal-chip-row" style="margin-top:5px;">
           ${quickWaves.map((w) => `<button class="bal-chip ${config.waveNumber === w ? 'active' : ''}" data-qwave="${w}">W${w}</button>`).join('')}
         </div>
+        <div class="bal-chip-row" style="margin-top:5px;">
+          <button class="bal-chip ${autoScaleOnWave ? 'green' : ''}" id="bal-autoscale-toggle" title="开启后：改波次或切模式时，自动按真实成长曲线缩放武器阶数/超限/模组/圣遗物与金币；关闭后：保持固定配装跨层测上限">${autoScaleOnWave ? '⚡ 跳波同步发育：开' : '🔒 固定配装跳层'}</button>
+          <button class="bal-chip" id="bal-scale-now" title="立即按当前第 W${config.waveNumber} 波自动匹配一套合法发育装备与属性">🔄 按W${config.waveNumber}重配</button>
+        </div>
         <div class="bal-row" style="flex-wrap:wrap;">
           ${(
             [
@@ -2210,18 +2218,29 @@ export function createDevBalanceLab(opts: {
 
     panelEl.querySelector('#bal-launch-btn')?.addEventListener('click', () => launchLiveWave());
 
+    const applyWaveSelection = (nextWave: number, nextEndless: boolean = config.endless): void => {
+      const maxChapterWave = CHAPTERS[config.chapterId].waves.length;
+      const clamped = nextEndless ? Math.max(1, Math.floor(nextWave)) : Math.max(1, Math.min(maxChapterWave, Math.floor(nextWave)));
+      if (autoScaleOnWave) {
+        config = scaleSimBuildToWave(config, clamped, nextEndless);
+      } else {
+        config.endless = nextEndless;
+        config.waveNumber = clamped;
+      }
+      renderSidebar(panelEl);
+      launchLiveWave();
+    };
+
     panelEl.querySelectorAll<HTMLButtonElement>('[data-mode]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const m = btn.dataset.mode;
         if (m === 'endless') {
-          config.endless = true;
+          applyWaveSelection(config.waveNumber, true);
         } else {
-          config.endless = false;
           config.chapterId = (m as ChapterId) || 'bamboo';
-          config.waveNumber = Math.min(config.waveNumber, CHAPTERS[config.chapterId].waves.length);
+          const clamped = Math.min(config.waveNumber, CHAPTERS[config.chapterId].waves.length);
+          applyWaveSelection(clamped, false);
         }
-        renderSidebar(panelEl);
-        launchLiveWave();
       });
     });
 
@@ -2235,25 +2254,29 @@ export function createDevBalanceLab(opts: {
 
     const waveRange = panelEl.querySelector<HTMLInputElement>('#bal-wave-range');
     waveRange?.addEventListener('change', () => {
-      config.waveNumber = Math.max(1, Math.floor(Number(waveRange.value) || 1));
-      renderSidebar(panelEl);
-      launchLiveWave();
+      applyWaveSelection(Number(waveRange.value) || 1);
     });
 
     const waveNumInput = panelEl.querySelector<HTMLInputElement>('#bal-wave-num');
     waveNumInput?.addEventListener('change', () => {
-      const raw = Math.max(1, Math.floor(Number(waveNumInput.value) || 1));
-      config.waveNumber = config.endless ? raw : Math.min(CHAPTERS[config.chapterId].waves.length, raw);
-      renderSidebar(panelEl);
-      launchLiveWave();
+      applyWaveSelection(Number(waveNumInput.value) || 1);
     });
 
     panelEl.querySelectorAll<HTMLButtonElement>('[data-qwave]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        config.waveNumber = Math.max(1, Number(btn.dataset.qwave) || 1);
-        renderSidebar(panelEl);
-        launchLiveWave();
+        applyWaveSelection(Number(btn.dataset.qwave) || 1);
       });
+    });
+
+    panelEl.querySelector('#bal-autoscale-toggle')?.addEventListener('click', () => {
+      autoScaleOnWave = !autoScaleOnWave;
+      renderSidebar(panelEl);
+    });
+
+    panelEl.querySelector('#bal-scale-now')?.addEventListener('click', () => {
+      config = scaleSimBuildToWave(config, config.waveNumber, config.endless);
+      renderSidebar(panelEl);
+      launchLiveWave();
     });
 
     panelEl.querySelectorAll<HTMLButtonElement>('[data-ctrl]').forEach((btn) => {

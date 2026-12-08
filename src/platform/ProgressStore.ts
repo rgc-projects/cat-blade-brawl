@@ -73,6 +73,7 @@ export interface DailyChallengeSaveState {
   bestWaveToday: number;
   clearedToday: boolean;
   participationClaimedToday: boolean;
+  midRewardClaimedToday: boolean;
   clearRewardClaimedToday: boolean;
   totalClears: number;
   bestScoreEver: number;
@@ -536,6 +537,7 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
       bestWaveToday: 0,
       clearedToday: false,
       participationClaimedToday: false,
+      midRewardClaimedToday: false,
       clearRewardClaimedToday: false,
       totalClears: 0,
       bestScoreEver: 0,
@@ -588,6 +590,7 @@ export class ProgressStore {
         bestWaveToday: 0,
         clearedToday: false,
         participationClaimedToday: false,
+        midRewardClaimedToday: false,
         clearRewardClaimedToday: false,
         totalClears: Math.max(0, prev?.totalClears ?? 0),
         bestScoreEver: Math.max(0, prev?.bestScoreEver ?? 0),
@@ -799,6 +802,7 @@ export class ProgressStore {
               bestWaveToday: Math.max(0, Math.floor(Number(rawDc.bestWaveToday) || 0)),
               clearedToday: Boolean(rawDc.clearedToday),
               participationClaimedToday: Boolean(rawDc.participationClaimedToday),
+              midRewardClaimedToday: Boolean(rawDc.midRewardClaimedToday),
               clearRewardClaimedToday: Boolean(rawDc.clearRewardClaimedToday),
               totalClears: Math.max(0, Math.floor(Number(rawDc.totalClears) || 0)),
               bestScoreEver: Math.max(0, Math.floor(Number(rawDc.bestScoreEver) || 0)),
@@ -810,6 +814,7 @@ export class ProgressStore {
               bestWaveToday: 0,
               clearedToday: false,
               participationClaimedToday: false,
+              midRewardClaimedToday: false,
               clearRewardClaimedToday: false,
               totalClears: Math.max(0, Math.floor(Number(rawDc?.totalClears) || 0)),
               bestScoreEver: Math.max(0, Math.floor(Number(rawDc?.bestScoreEver) || 0)),
@@ -2265,7 +2270,7 @@ export class ProgressStore {
         ? 1 + CRISIS_LEVELS[crisisLevel].stardustBonusPct
         : 1;
     let totalDustTarget = Math.round(baseDustTarget * crisisBonusMult);
-    // V1.35 每日异变特训首日打卡奖励（参与 +80、首通 +240，每日一次防刷通胀）
+    // V1.48 每日异变特训三档阶段进度奖励（参与 +80、破第6波中段首领 +100、通关第12波首领 +240，合计 +420 每日一次防通胀）
     let dailyBonusDust = 0;
     if (runMeta?.isDailyChallenge) {
       const dc = this.data.dailyChallenge;
@@ -2277,6 +2282,10 @@ export class ProgressStore {
       if (!dc.participationClaimedToday) {
         dc.participationClaimedToday = true;
         dailyBonusDust += 80;
+      }
+      if (!dc.midRewardClaimedToday && (wave >= 7 || cleared)) {
+        dc.midRewardClaimedToday = true;
+        dailyBonusDust += 100;
       }
       if (cleared) {
         if (!dc.clearedToday) dc.totalClears += 1;

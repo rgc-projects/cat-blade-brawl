@@ -7,7 +7,16 @@ export type WeaponTier = 1 | 2 | 3 | 4;
 export type WeaponAnimState = 'idle' | 'anticipation' | 'strike' | 'recovery';
 export type WeaponTag = 'blade' | 'gun' | 'thunder' | 'arcane' | 'swift';
 export type ElementType = 'fire' | 'ice' | 'thunder';
-export type EliteAffix = 'berserk' | 'frost_nova' | 'inferno' | 'storm_caller' | 'vanguard';
+export type EliteAffix =
+  | 'berserk'
+  | 'frost_nova'
+  | 'inferno'
+  | 'storm_caller'
+  | 'vanguard'
+  | 'star_jelly'
+  | 'neon_musician'
+  | 'mohist_box'
+  | 'qin_vanguard';
 export type ProjectileShape =
   | 'orb'
   | 'bolt'
@@ -26,6 +35,8 @@ export interface EliteAffixMeta {
   color: string;
   accentColor: string;
   desc: string;
+  /** 仅在 DevVfxLab 实验室选秀区展示，未转正前不进入正式主线/无尽抽池 */
+  labOnly?: boolean;
 }
 
 export interface SynergyTierInfo {
@@ -296,10 +307,17 @@ export type EnemyKind =
   | 'splitter'
   | 'assassin'
   | 'frost_archer'
+  | 'loot_goblin'
   | 'boss'
   | 'boss_samurai'
   | 'boss_fox'
-  | 'boss_catgod';
+  | 'boss_catgod'
+  | 'boss_zhulong'
+  | 'boss_spider'
+  | 'boss_astrolabe'
+  | 'boss_taotie'
+  | 'boss_twins'
+  | 'boss_xuanwu';
 
 export type ChapterId = 'bamboo' | 'shrine' | 'void';
 
@@ -363,6 +381,8 @@ export interface EnemyDef {
   color: string;
   accent: string;
   isBoss?: boolean;
+  /** 仅在 DevVfxLab 实验室选秀区展示，未转正前不进入正式图鉴与常规刷怪池 */
+  labOnly?: boolean;
 }
 
 export interface EnemyEntity {
@@ -448,6 +468,60 @@ export interface EnemyEntity {
   bossUltTimer?: number;
   bossUltMax?: number;
   bossUltBeat?: number;
+  /** 烛龙星虺 9 节实时物理链体节坐标（头节跟随本体，其余 8 节定长柔性跟随） */
+  bossSegments?: Array<{ x: number; y: number }>;
+  /** 首领可破坏战术子节点（日月星珠 / 彩灯傀儡茧 / 望舒月灵伴生体 / 脉冲机关鸟） */
+  bossNodeKind?: 'sun_orb' | 'lantern_cocoon' | 'moon_twin' | 'mech_bird';
+  bossNodeOwnerId?: number;
+  bossNodeTimer?: number;
+  bossNodeMaxTimer?: number;
+  /** 日月双灵轮换护盾状态（sun=曦和开盾 / moon=望舒开盾 / none=双体均可输出）与连线增幅标记 */
+  twinShieldSide?: 'sun' | 'moon' | 'none';
+  twinSynergyActive?: boolean;
+  /** 玄武穹盾 / 秦铠重卫正面朝向角（支持正面重盾减伤 + 绕背爆核暴击！） */
+  shieldFacingAngle?: number;
+  /** 饕餮三连撞墙过热眩晕 / 玄武散热破核窗口标记 */
+  overheatTimer?: number;
+  /** 黄金盗宝怪逃跑倒计时与挨打爆币冷却 */
+  goblinEscapeTimer?: number;
+  goblinEscapeMax?: number;
+  goblinHitDropCd?: number;
+  /** 霓虹乐伎护盾连线目标 ID 与友军受护盾/回血增益倒计时 */
+  healerLinkTargetIds?: number[];
+  healerBuffTimer?: number;
+  /** 引力脉冲（蓬莱星母 / 浑天星仪）可视化与力场状态 */
+  gravityPulseTimer?: number;
+  gravityPulseMode?: 'pull' | 'push';
+  /** 烛龙吞珠白昼狂暴倒计时 */
+  bossFrenzyTimer?: number;
+  /** 主线章节中段首领标记（2 阶段紧凑血量，击破必掉金色祝福并推进波次） */
+  isMidBoss?: boolean;
+  /** V1.47 双王协战标记（0.62× 血量、AI 大招令牌错峰释放、单王倒下后触发残存狂暴） */
+  isDuoBoss?: boolean;
+  /** 双王站位序号（0=主王左侧，1=副王右侧） */
+  duoBossSlot?: 0 | 1;
+  /** 残存者赋能狂暴状态（搭档倒下后开启纯粹 1v1 决战） */
+  survivorBoosted?: boolean;
+}
+
+export interface AstrolabeZoneEntity {
+  id: number;
+  x: number;
+  y: number;
+  radius: number;
+  /** 翡翠生门扇区中心角（弧度） */
+  safeAngle: number;
+  /** 翡翠生门半角宽度（默认 PI/8 = 22.5°，总宽 45°） */
+  safeHalfAngle: number;
+  sectorCount: number;
+  rotation: number;
+  warmupSec: number;
+  maxWarmupSec: number;
+  detonateLife: number;
+  maxDetonateLife: number;
+  detonated: boolean;
+  damage: number;
+  sourceBossId: number;
 }
 
 export interface BossTelegraphLine {
@@ -528,6 +602,10 @@ export interface ProjectileEntity {
   homing?: boolean;
   /** 雷霆枪芒剩余可召唤天降落雷的次数（防多穿透同帧无限爆雷） */
   maxSkyStrikesLeft?: number;
+  /** 浑天星仪「时停星弹阵」延迟冻结与二次加速爆发参数 */
+  freezeDelaySec?: number;
+  freezeHoldSec?: number;
+  freezeBurstSpeed?: number;
 }
 
 export interface BeamEffectEntity {

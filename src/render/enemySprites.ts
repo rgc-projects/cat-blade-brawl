@@ -126,6 +126,48 @@ export const HD_ENEMY_SPRITE_SPECS: Record<EnemyKind, HdEnemySpriteSpec> = {
     offsetY: -0.06,
     motion: 'boss_hover',
   },
+  loot_goblin: {
+    url: './enemies/slime.png',
+    sizeScale: 2.6,
+    offsetY: -0.06,
+    motion: 'stride',
+  },
+  boss_zhulong: {
+    url: './enemies/boss_fox.png',
+    sizeScale: 3.1,
+    offsetY: -0.08,
+    motion: 'boss_hover',
+  },
+  boss_spider: {
+    url: './enemies/boss_fox.png',
+    sizeScale: 3.1,
+    offsetY: -0.08,
+    motion: 'boss_stride',
+  },
+  boss_astrolabe: {
+    url: './enemies/boss_catgod.png',
+    sizeScale: 3.1,
+    offsetY: -0.06,
+    motion: 'boss_hover',
+  },
+  boss_taotie: {
+    url: './enemies/boss_samurai.png',
+    sizeScale: 3.1,
+    offsetY: -0.06,
+    motion: 'boss_stride',
+  },
+  boss_twins: {
+    url: './enemies/boss_fox.png',
+    sizeScale: 3.05,
+    offsetY: -0.08,
+    motion: 'boss_hover',
+  },
+  boss_xuanwu: {
+    url: './enemies/boss_catgod.png',
+    sizeScale: 3.15,
+    offsetY: -0.06,
+    motion: 'boss_hover',
+  },
 };
 
 interface LoadedEnemySpriteEntry {

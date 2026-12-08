@@ -763,7 +763,216 @@ export const SIM_BUILD_PRESETS: Record<string, SimBuildConfig> = {
     },
     seed: 202650,
   },
+  endgame_duo_w100: {
+    name: '双王毕业 · 无尽 W100',
+    heroId: 'shadow_king',
+    chapterId: 'void',
+    endless: true,
+    waveNumber: 100,
+    scenario: 'wave',
+    controlMode: 'auto_kite',
+    godMode: false,
+    talentPreset: 'max',
+    masteryLevel: 5,
+    heldGold: 6800,
+    weapons: [
+      { defId: 'laser_prism', tier: 4, overclock: 12 },
+      { defId: 'arc_coil', tier: 4, overclock: 12 },
+      { defId: 'katana', tier: 4, overclock: 12 },
+      { defId: 'scythe', tier: 4, overclock: 12 },
+      { defId: 'shotgun', tier: 4, overclock: 12 },
+      { defId: 'thunder_bomb', tier: 4, overclock: 12 },
+    ],
+    items: { whetstone: 14, catnip: 11, lucky_bell: 7, heart: 18, plate: 13, fang: 5, boots: 4 },
+    blessings: {
+      blessing_burn: 1,
+      blessing_titan: 5,
+      blessing_overdrive: 5,
+      blessing_vamp: 3,
+      blessing_aegis: 5,
+      blessing_echo: 3,
+      endless_phase_shield: 3,
+      endless_gold_bastion: 2,
+      endless_blood_core: 2,
+      endless_armor_pierce: 3,
+      endless_blood_oath: 3,
+    },
+    seed: 202700,
+  },
+  endgame_apex_w150: {
+    name: '百五极境 · 无尽 W150',
+    heroId: 'shadow_king',
+    chapterId: 'void',
+    endless: true,
+    waveNumber: 150,
+    scenario: 'wave',
+    controlMode: 'auto_kite',
+    godMode: false,
+    talentPreset: 'max',
+    masteryLevel: 5,
+    heldGold: 10200,
+    weapons: [
+      { defId: 'laser_prism', tier: 4, overclock: 17 },
+      { defId: 'arc_coil', tier: 4, overclock: 17 },
+      { defId: 'katana', tier: 4, overclock: 17 },
+      { defId: 'scythe', tier: 4, overclock: 17 },
+      { defId: 'shotgun', tier: 4, overclock: 17 },
+      { defId: 'thunder_bomb', tier: 4, overclock: 17 },
+    ],
+    items: { whetstone: 18, catnip: 14, lucky_bell: 9, heart: 24, plate: 17, fang: 6, boots: 5 },
+    blessings: {
+      blessing_burn: 1,
+      blessing_titan: 7,
+      blessing_overdrive: 7,
+      blessing_vamp: 4,
+      blessing_aegis: 7,
+      blessing_echo: 4,
+      endless_phase_shield: 3,
+      endless_gold_bastion: 2,
+      endless_blood_core: 2,
+      endless_armor_pierce: 3,
+      endless_blood_oath: 3,
+    },
+    seed: 202750,
+  },
 };
+
+const DEFAULT_FALLBACK_WEAPONS = ['laser_prism', 'arc_coil', 'katana', 'scythe', 'shotgun', 'thunder_bomb'];
+
+/**
+ * V1.47 按目标波次自动缩放玩家合法发育进度（武器数量/阶数/超限、持有金币、军械库模组、祝福与无尽圣遗物）
+ * - 保留玩家当前选择的英雄、武器流派种类、操作模式与种子；
+ * - 往上切波自动按无尽经济模型成长（如 W50 +10 → W100 +30 → W150 +52），往回切波自动同步降级；
+ * - 全程经过 `sanitizeSimBuild` 清洗，100% 满足正式游戏合法构筑约束。
+ */
+export function scaleSimBuildToWave(
+  cfg: SimBuildConfig,
+  targetWave: number,
+  targetEndless: boolean = cfg.endless,
+): SimBuildConfig {
+  const next = cloneBuildConfig(cfg);
+  next.endless = targetEndless;
+  const maxChapterWave = CHAPTERS[next.chapterId]?.waves.length ?? 15;
+  const w = targetEndless
+    ? Math.max(1, Math.floor(targetWave))
+    : Math.max(1, Math.min(maxChapterWave, Math.floor(targetWave)));
+  next.waveNumber = w;
+
+  // 1. 武器槽位、阶数与超限等级（保留现有武器种类顺序，不足时按默认核心池补齐）
+  const targetSlots = w <= 2 ? 2 : w <= 4 ? 3 : w <= 6 ? 4 : w <= 9 ? 5 : 6;
+  const existingIds = next.weapons.map((wp) => wp.defId).filter((id) => id in WEAPONS);
+  const heroStarterIds = (HEROES[next.heroId]?.starterWeapons ?? []).map((sw) => sw.defId);
+  const poolIds = [...existingIds, ...heroStarterIds, ...DEFAULT_FALLBACK_WEAPONS];
+  const finalIds: string[] = [];
+  for (const id of poolIds) {
+    if (finalIds.length >= targetSlots) break;
+    if (id in WEAPONS) finalIds.push(id);
+  }
+  while (finalIds.length < targetSlots) finalIds.push('katana');
+
+  let baseTier: WeaponTier = 1;
+  let highTierCount = 0;
+  let targetOc = 0;
+  if (w <= 3) {
+    baseTier = 1;
+  } else if (w <= 7) {
+    baseTier = 2;
+  } else if (w <= 11) {
+    baseTier = 2;
+    highTierCount = Math.min(targetSlots, w - 7); // 逐步升 T3
+  } else if (w <= 14) {
+    baseTier = 3;
+    highTierCount = Math.max(0, w - 12); // W13~W14 出现 1~2 把 T4
+  } else if (w === 15) {
+    baseTier = 3;
+    highTierCount = 3; // 3×T4 + 3×T3
+  } else {
+    baseTier = 4;
+    if (targetEndless) {
+      // 对齐真实无尽商店通胀经济曲线：W30 ≈ +4，W50 ≈ +6，W100 ≈ +12，W150 ≈ +17，W200 ≈ +22（杜绝虚高超限秒杀深渊）
+      if (w <= 30) {
+        targetOc = Math.max(1, Math.round((w - 15) * 0.25));
+      } else if (w <= 50) {
+        targetOc = 4 + Math.round((w - 30) * 0.12);
+      } else if (w <= 100) {
+        targetOc = 6 + Math.round((w - 50) * 0.12);
+      } else {
+        targetOc = 12 + Math.round((w - 100) * 0.1);
+      }
+    }
+  }
+
+  next.weapons = finalIds.map((defId, idx) => {
+    const tier = (idx < highTierCount && baseTier < 4 ? baseTier + 1 : baseTier) as WeaponTier;
+    return {
+      defId,
+      tier,
+      overclock: targetEndless && tier >= 4 ? targetOc : 0,
+    };
+  });
+
+  // 2. 持有金币（贴合真实通胀后结余，供黄金壁垒满额生效但不过度虚膨）
+  if (w <= 15) {
+    next.heldGold = Math.round((w - 1) * 24);
+  } else if (w <= 50) {
+    next.heldGold = Math.round(340 + (w - 15) * 94);
+  } else {
+    next.heldGold = Math.round(3600 + (w - 50) * 66);
+  }
+
+  // 3. 军械库核心模组随波次平滑成长（受真实物价通胀约束，W50+ 采购速度自然放缓）
+  const items: Record<string, number> = {};
+  if (w >= 2) {
+    const k =
+      w <= 15
+        ? (w - 1) / 14 // 0..1
+        : w <= 50
+          ? 1 + ((w - 15) / 35) * 2.0 // 1..3.0
+          : 3.0 + ((w - 50) / 50) * 1.4; // W100 ≈ 4.4, W150 ≈ 5.8, W200 ≈ 7.2
+    const setItem = (id: string, val: number) => {
+      const n = Math.max(0, Math.round(val));
+      if (n > 0) items[id] = n;
+    };
+    setItem('whetstone', k * 3.1);
+    setItem('catnip', k * 2.4);
+    setItem('heart', k * 4.1);
+    setItem('plate', k * 2.9);
+    setItem('lucky_bell', k * 1.6);
+    if (w >= 10) setItem('fang', Math.min(7, k * 1.1));
+    if (w >= 20) setItem('boots', Math.min(5, (k - 0.7) * 1.0));
+  }
+  next.items = items;
+
+  // 4. 金色祝福与无尽圣遗物（严格遵循唯一祝福=1、普通章节禁用圣遗物、无尽按 Boss 层数解锁圣遗物上限）
+  const blessings: Record<string, number> = {};
+  if (w >= 4) {
+    const regStacks =
+      w <= 15
+        ? Math.max(1, Math.floor(w / 5))
+        : w <= 50
+          ? 1 + Math.floor((w - 10) / 15)
+          : 3 + Math.floor((w - 50) / 25);
+    blessings.blessing_titan = regStacks;
+    if (w >= 6) blessings.blessing_overdrive = regStacks;
+    if (w >= 12) blessings.blessing_vamp = Math.max(1, Math.floor(regStacks * 0.6));
+    if (w >= 20) {
+      blessings.blessing_burn = 1;
+      blessings.blessing_aegis = regStacks;
+      blessings.blessing_echo = Math.max(1, Math.floor(regStacks * 0.65));
+    }
+  }
+  if (targetEndless && w >= 10) {
+    const bossClears = Math.floor((w - 1) / 5); // 已击败无尽首领数
+    if (bossClears >= 2) blessings.endless_phase_shield = Math.min(3, Math.floor(bossClears / 2));
+    if (bossClears >= 4) blessings.endless_armor_pierce = Math.min(3, Math.floor((bossClears - 1) / 2));
+    if (bossClears >= 5) blessings.endless_blood_core = Math.min(2, Math.floor((bossClears - 3) / 3));
+    if (bossClears >= 6) blessings.endless_gold_bastion = Math.min(2, Math.floor((bossClears - 4) / 3));
+    if (bossClears >= 7) blessings.endless_blood_oath = Math.min(3, Math.floor((bossClears - 5) / 2));
+  }
+  next.blessings = blessings;
+
+  return sanitizeSimBuild(next);
+}
 
 interface MutableSourceStat {
   key: string;
@@ -1478,8 +1687,10 @@ export function runHeadlessWaveSim(cfg: SimBuildConfig, maxSec = 160): WaveSimRe
   applySimBuildToEngine(engine, cfg);
   const startGold = engine.gold;
   const spec = getWaveSpecForRun(cfg.chapterId, engine.waveIndex, cfg.endless);
-  const bossName = spec.bossKind ? ENEMIES[spec.bossKind]?.name ?? spec.bossKind : null;
-  const waveType = spec.bossKind ? 'Boss' : spec.isHorde ? '狂潮' : spec.hasElite ? '精英' : '常规';
+  const spawnedBoss = engine.enemies.find((e) => e.isBoss);
+  const resolvedBossKind = spawnedBoss?.kind ?? spec.bossKind ?? spec.bossPool?.[0];
+  const bossName = resolvedBossKind ? ENEMIES[resolvedBossKind]?.name ?? resolvedBossKind : null;
+  const waveType = resolvedBossKind ? (spec.isMidBoss ? '中段Boss' : 'Boss') : spec.isHorde ? '狂潮' : spec.hasElite ? '精英' : '常规';
 
   ledger.reset(engine.stats.maxHp);
   engine.onCombatTelemetry = (ev) => ledger.record(ev);

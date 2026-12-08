@@ -31,7 +31,7 @@ export const ELITE_AFFIX_META: Record<EliteAffix, EliteAffixMeta> = {
   inferno: {
     id: 'inferno',
     label: '烈焰',
-    championName: '炎狱战巫',
+    championName: '炽焰战巫',
     color: '#fb923c',
     accentColor: '#fde047',
     desc: '双招轮替：业火三连炎柱 + 炽炎火轮横扫弹幕',
@@ -52,6 +52,38 @@ export const ELITE_AFFIX_META: Record<EliteAffix, EliteAffixMeta> = {
     accentColor: '#fde047',
     desc: '双招轮替：紫晶护盾战意脉冲 + 重锤碎地三连震击',
   },
+  star_jelly: {
+    id: 'star_jelly',
+    label: '潮汐',
+    championName: '蓬莱星母',
+    color: '#38bdf8',
+    accentColor: '#c084fc',
+    desc: '双招轮替：蓝潮引力牵引星爆 + 紫汐斥力十向流光泡',
+  },
+  neon_musician: {
+    id: 'neon_musician',
+    label: '音律',
+    championName: '霓虹乐伎',
+    color: '#fbbf24',
+    accentColor: '#34d399',
+    desc: '双招轮替：金弦护佑连线（友军回血减伤）+ 琵琶五向音波弧',
+  },
+  mohist_box: {
+    id: 'mohist_box',
+    label: '机关',
+    championName: '墨家千机匣',
+    color: '#f59e0b',
+    accentColor: '#34d399',
+    desc: '双招轮替：翻翼召唤脉冲机关鸟（清鸟/打断过载破防）+ 八方鲁班箭阵',
+  },
+  qin_vanguard: {
+    id: 'qin_vanguard',
+    label: '破阵',
+    championName: '秦铠重卫',
+    color: '#d97706',
+    accentColor: '#38bdf8',
+    desc: '双招轮替：正面玄金方盾抗伤 50% + 激光长戟破阵突刺（落空露背核）',
+  },
 };
 
 export const ELITE_AFFIX_LIST: EliteAffix[] = [
@@ -60,7 +92,14 @@ export const ELITE_AFFIX_LIST: EliteAffix[] = [
   'inferno',
   'storm_caller',
   'vanguard',
+  'star_jelly',
+  'neon_musician',
+  'mohist_box',
+  'qin_vanguard',
 ];
+
+/** V1.46 新晋 4 大神话/机关独立骨骼战将列表（已正式并入 ELITE_AFFIX_LIST） */
+export const LAB_ELITE_AFFIX_LIST: EliteAffix[] = ['star_jelly', 'neon_musician', 'mohist_box', 'qin_vanguard'];
 
 export const ELEMENT_META: Record<
   ElementType,
@@ -208,7 +247,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#f43f5e',
     baseDamage: 24,
     cooldownSec: 0.88,
-    range: 108,
+    range: 136,
     knockback: 220,
     critChance: 0.15,
     price: 18,
@@ -228,7 +267,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#38bdf8',
     baseDamage: 30,
     cooldownSec: 0.98,
-    range: 145,
+    range: 178,
     knockback: 260,
     critChance: 0.18,
     price: 20,
@@ -247,7 +286,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fef08a',
     baseDamage: 14,
     cooldownSec: 0.44,
-    range: 84,
+    range: 112,
     knockback: 120,
     critChance: 0.28,
     price: 16,
@@ -267,7 +306,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fda4af',
     baseDamage: 36,
     cooldownSec: 1.24,
-    range: 132,
+    range: 160,
     knockback: 250,
     critChance: 0.22,
     price: 24,
@@ -287,7 +326,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fde047',
     baseDamage: 22,
     cooldownSec: 0.92,
-    range: 285,
+    range: 355,
     knockback: 75,
     critChance: 0.16,
     price: 22,
@@ -307,7 +346,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#e0f2fe',
     baseDamage: 18,
     cooldownSec: 0.74,
-    range: 340,
+    range: 435,
     knockback: 140,
     critChance: 0.16,
     price: 18,
@@ -331,7 +370,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fde047',
     baseDamage: 14,
     cooldownSec: 1.24,
-    range: 255,
+    range: 325,
     knockback: 230,
     critChance: 0.12,
     price: 22,
@@ -355,7 +394,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fef08a',
     baseDamage: 9,
     cooldownSec: 0.27,
-    range: 310,
+    range: 385,
     knockback: 75,
     critChance: 0.14,
     price: 19,
@@ -379,7 +418,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#fb923c',
     baseDamage: 30,
     cooldownSec: 1.38,
-    range: 310,
+    range: 380,
     knockback: 290,
     critChance: 0.14,
     price: 24,
@@ -404,7 +443,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#f0abfc',
     baseDamage: 22,
     cooldownSec: 0.88,
-    range: 360,
+    range: 450,
     knockback: 160,
     critChance: 0.14,
     price: 20,
@@ -428,7 +467,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#67e8f9',
     baseDamage: 19,
     cooldownSec: 0.8,
-    range: 350,
+    range: 440,
     knockback: 120,
     critChance: 0.2,
     price: 21,
@@ -452,7 +491,7 @@ export const WEAPONS: Record<string, WeaponDef> = {
     accentColor: '#c084fc',
     baseDamage: 11,
     cooldownSec: 0.85,
-    range: 420,
+    range: 510,
     knockback: 150,
     critChance: 0.2,
     price: 25,
@@ -470,10 +509,14 @@ export const WEAPONS: Record<string, WeaponDef> = {
 
 export const WEAPON_LIST = Object.values(WEAPONS);
 
-export function getWeaponSellPrice(defId: string, tier: WeaponTier): number {
+export function getWeaponSellPrice(defId: string, tier: WeaponTier, overclockLevel = 0): number {
   const def = WEAPONS[defId];
   if (!def) return 8;
-  return Math.max(6, Math.round(def.price * TIER_META[tier].priceMult * 0.6));
+  const baseSell = def.price * TIER_META[tier].priceMult * 0.6;
+  const ocLv = tier >= 4 ? Math.max(0, Math.floor(overclockLevel)) : 0;
+  const effOc = ocLv <= 10 ? ocLv : 10 + (ocLv - 10) * 0.5;
+  const ocBonus = ocLv > 0 ? def.price * 2.15 * 0.25 * effOc : 0;
+  return Math.max(6, Math.round(baseSell + ocBonus));
 }
 
 /**
@@ -741,7 +784,7 @@ export const ITEMS: ItemDef[] = [
     maxStacks: 3,
     passiveTag: 'bunker_gyro',
     passiveSummary: '静止 ≥0.8s 时：每层攻速 +18%、护甲 +4',
-    description: '护甲 +2；静止站立 ≥0.8 秒进入架设态，攻速 +18% 且护甲 +4（上限 3 层）',
+    description: '护甲 +2；静止站立 ≥0.8 秒进入架设态，攻速 +18% 且护甲 +4（可叠 3 层）',
     effects: { armor: 2 },
   },
   {
@@ -752,8 +795,8 @@ export const ITEMS: ItemDef[] = [
     rarity: 'epic',
     maxStacks: 3,
     passiveTag: 'thorns_capacitor',
-    passiveSummary: '受击/破盾释放高压雷环并感电（ICD 1.8s）',
-    description: '生命上限 +25；受击或破盾时爆发高压雷环造成护甲倍率伤害并感电（上限 3 层）',
+    passiveSummary: '受击/破盾释放高压雷环并感电（冷却 1.8 秒）',
+    description: '生命上限 +25；受击或破盾时爆发高压雷环造成护甲倍率伤害并感电（可叠 3 层）',
     effects: { maxHp: 25 },
   },
   {
@@ -764,8 +807,8 @@ export const ITEMS: ItemDef[] = [
     rarity: 'epic',
     maxStacks: 2,
     passiveTag: 'gold_overdrive',
-    passiveSummary: '每持有 100 金币全武器伤害 +5%（单层上限 +40%）',
-    description: '金币收益 +10%；每持有 100 金币提升 +5% 全武器伤害，单层上限 +40%（上限 2 层）',
+    passiveSummary: '每持有 100 金币全武器伤害 +5%（单层至多 +40%）',
+    description: '金币收益 +10%；每持有 100 金币提升 +5% 全武器伤害，单层至多 +40%（可叠 2 层）',
     effects: { goldBonusPct: 0.1 },
   },
   {
@@ -777,7 +820,7 @@ export const ITEMS: ItemDef[] = [
     maxStacks: 2,
     passiveTag: 'nova_battery',
     passiveSummary: '每波首次生命低于 35% 获得 1 层护盾并击退冲击波',
-    description: '生命上限 +20；每波首次跌破 35% 生命自动获得临时护盾并击退周围敌人（上限 2 层）',
+    description: '生命上限 +20；每波首次跌破 35% 生命自动获得临时护盾并击退周围敌人（可叠 2 层）',
     effects: { maxHp: 20 },
   },
   {
@@ -788,8 +831,8 @@ export const ITEMS: ItemDef[] = [
     rarity: 'epic',
     maxStacks: 3,
     passiveTag: 'chain_detonator',
-    passiveSummary: '击杀带元素异常敌人触发连锁爆裂（ICD 0.25s）',
-    description: '全武器伤害 +8%；击杀带火/冰/雷异常敌人时引发连锁元素爆裂（上限 3 层）',
+    passiveSummary: '击败带元素异常敌人触发连锁爆裂（间隔 0.25 秒）',
+    description: '全武器伤害 +8%；击败带火/冰/雷异常敌人时引发连锁元素爆裂（可叠 3 层）',
     effects: { damagePct: 0.08 },
   },
   {
@@ -801,7 +844,7 @@ export const ITEMS: ItemDef[] = [
     maxStacks: 3,
     passiveTag: 'auto_drone_pod',
     passiveSummary: '每 2.2s 自动发射追踪激光弹（每层 +1 枚）',
-    description: '攻速 +6%；每 2.2 秒自动发射追踪激光弹支援打击，可触发暴击（上限 3 层）',
+    description: '攻速 +6%；每 2.2 秒自动发射追踪激光弹支援打击，可触发暴击（可叠 3 层）',
     effects: { attackSpeedPct: 0.06 },
   },
   {
@@ -813,7 +856,7 @@ export const ITEMS: ItemDef[] = [
     maxStacks: 2,
     passiveTag: 'ult_echo_core',
     passiveSummary: '释放大招后 4s 内每层攻速 +25%、暴击 +15%',
-    description: '主动技冷却 -10%；释放大招后 4 秒内攻速 +25%、暴击率 +15%（上限 2 层）',
+    description: '主动技冷却 -10%；释放大招后 4 秒内攻速 +25%、暴击率 +15%（可叠 2 层）',
     effects: { skillCdPct: 0.1 },
   },
   {
@@ -825,7 +868,7 @@ export const ITEMS: ItemDef[] = [
     maxStacks: 2,
     passiveTag: 'momentum_boots',
     passiveSummary: '每移动 360px 下次攻击必爆并触发 +30% 冲击波',
-    description: '移速 +8%；持续移动蓄能，满能后下一次攻击必定暴击并爆发冲击波（上限 2 层）',
+    description: '移速 +8%；持续移动蓄能，满能后下一次攻击必定暴击并爆发冲击波（可叠 2 层）',
     effects: { moveSpeedPct: 0.08 },
   },
   {
@@ -836,8 +879,8 @@ export const ITEMS: ItemDef[] = [
     rarity: 'epic',
     maxStacks: 2,
     passiveTag: 'wave_interest',
-    passiveSummary: '过波入店按持有金币发放 10% 利息（每层上限 +30 金）',
-    description: '每波通关进店时按当前金币发放 10% 复利利息，每层单波上限 +30 金（上限 2 层）',
+    passiveSummary: '过波入店按持有金币发放 10% 利息（每层至多 +30 金）',
+    description: '每波通关进店时按当前金币发放 10% 复利利息，每层单波至多 +30 金（可叠 2 层）',
     effects: {},
   },
   {
@@ -848,8 +891,8 @@ export const ITEMS: ItemDef[] = [
     rarity: 'epic',
     maxStacks: 2,
     passiveTag: 'guardian_aegis',
-    passiveSummary: '每波开场自带 1 层临时相位护盾（上限 2 层）',
-    description: '护甲 +2；每波开战自动生成 1 层临时相位护盾抵挡致命撞击（上限 2 层）',
+    passiveSummary: '每波开场自带 1 层临时相位护盾（可叠 2 层）',
+    description: '护甲 +2；每波开战自动生成 1 层临时相位护盾抵挡重击伤害（可叠 2 层）',
     effects: { armor: 2 },
   },
 ];
@@ -936,7 +979,7 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   },
   lantern: {
     kind: 'lantern',
-    name: '幽火自爆灯',
+    name: '幽火燃灯',
     baseHp: 38,
     speed: 138,
     damage: 24,
@@ -989,14 +1032,25 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     color: '#38bdf8',
     accent: '#e0f2fe',
   },
+  loot_goblin: {
+    kind: 'loot_goblin',
+    name: '黄金盗宝怪',
+    baseHp: 520,
+    speed: 182,
+    damage: 0,
+    radius: 20,
+    goldDrop: 24,
+    color: '#f59e0b',
+    accent: '#fef08a',
+  },
   boss: {
     kind: 'boss',
     name: '终焉双刃机皇',
-    baseHp: 9500,
-    speed: 98,
-    damage: 34,
-    radius: 40,
-    goldDrop: 65,
+    baseHp: 14800,
+    speed: 102,
+    damage: 38,
+    radius: 42,
+    goldDrop: 105,
     color: '#9f1239',
     accent: '#fbbf24',
     isBoss: true,
@@ -1037,7 +1091,89 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
     accent: '#67e8f9',
     isBoss: true,
   },
+  boss_zhulong: {
+    kind: 'boss_zhulong',
+    name: '烛龙星虺',
+    baseHp: 11200,
+    speed: 126,
+    damage: 36,
+    radius: 36,
+    goldDrop: 95,
+    color: '#0e7490',
+    accent: '#fbbf24',
+    isBoss: true,
+  },
+  boss_spider: {
+    kind: 'boss_spider',
+    name: '盘丝织命姬',
+    baseHp: 10400,
+    speed: 112,
+    damage: 35,
+    radius: 38,
+    goldDrop: 90,
+    color: '#be123c',
+    accent: '#f472b6',
+    isBoss: true,
+  },
+  boss_astrolabe: {
+    kind: 'boss_astrolabe',
+    name: '浑天星仪',
+    baseHp: 12400,
+    speed: 96,
+    damage: 38,
+    radius: 44,
+    goldDrop: 105,
+    color: '#1d4ed8',
+    accent: '#fde047',
+    isBoss: true,
+  },
+  boss_taotie: {
+    kind: 'boss_taotie',
+    name: '青铜饕餮',
+    baseHp: 11800,
+    speed: 106,
+    damage: 38,
+    radius: 44,
+    goldDrop: 95,
+    color: '#0f766e',
+    accent: '#fbbf24',
+    isBoss: true,
+  },
+  boss_twins: {
+    kind: 'boss_twins',
+    name: '日月双灵',
+    baseHp: 12200,
+    speed: 114,
+    damage: 35,
+    radius: 36,
+    goldDrop: 105,
+    color: '#f59e0b',
+    accent: '#38bdf8',
+    isBoss: true,
+  },
+  boss_xuanwu: {
+    kind: 'boss_xuanwu',
+    name: '玄武穹盾',
+    baseHp: 13200,
+    speed: 82,
+    damage: 39,
+    radius: 46,
+    goldDrop: 110,
+    color: '#0284c7',
+    accent: '#fb923c',
+    isBoss: true,
+  },
 };
+
+export const LAB_BOSS_KINDS: EnemyKind[] = [
+  'boss_taotie',
+  'boss_zhulong',
+  'boss_spider',
+  'boss_astrolabe',
+  'boss_twins',
+  'boss_xuanwu',
+];
+export const LAB_SPECIAL_KINDS: EnemyKind[] = ['loot_goblin'];
 
 export interface EnemyCodexMeta {
   role: string;
@@ -1081,7 +1217,7 @@ export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexMeta> = {
     threat: 3,
     habitats: ['全章节', '无尽突围'],
     lore: '驾驭紫晶星环的赛博术士，会在外围不断发射法球封锁走位空间。',
-    tactic: '优先切入或用远程穿透武器点杀，避免场面上堆积过多紫色弹幕。',
+    tactic: '优先切入或用远程穿透武器点破，避免场面上堆积过多紫色弹幕。',
   },
   golem: {
     role: '重甲巨傀',
@@ -1098,10 +1234,10 @@ export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexMeta> = {
     tactic: '开伞期享受 65% 高额减伤，建议趁其收伞推进或触发「磁锁」定身集中击破。',
   },
   lantern: {
-    role: '自爆威胁',
+    role: '爆裂威胁',
     threat: 3,
     habitats: ['第 2 章 · 霓虹神殿', '第 3 章 · 赛博虚空', '无尽突围'],
-    lore: '内核充斥不稳定幽冥磷火的浮空灯笼，逼近目标或濒死时会剧烈自爆。',
+    lore: '内核充斥不稳定星焰磷火的浮空灯笼，逼近目标或消散时会剧烈爆裂。',
     tactic: '切忌贴脸硬拼！用远程或长柄武器提前在安全距离外引爆清除。',
   },
   turret: {
@@ -1133,10 +1269,10 @@ export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexMeta> = {
     tactic: '冰霜箭附带减速效果，被减速极易遭怪群合围，建议优先集火清除。',
   },
   boss: {
-    role: '经典首领',
+    role: '无尽 20 层霸主',
     threat: 5,
-    habitats: ['终焉试炼'],
-    lore: '头戴五尖星金冠、背负双交叉星能巨刃的重装机皇，以双刃剪式冲斩与星陨裁决镇压战局。',
+    habitats: ['无尽突围 · 第 20 层起'],
+    lore: '头戴五尖星金冠、背负双交叉星能巨刃的重装机皇，以双刃剪式冲斩与星陨裁决镇压无尽星穹。',
     tactic: '看到绯红冲斩走廊立刻侧移避开后续 X 形四向剑波；星陨十字阵留有正十字逃生通道！',
   },
   boss_samurai: {
@@ -1159,6 +1295,55 @@ export const ENEMY_CODEX_META: Record<EnemyKind, EnemyCodexMeta> = {
     habitats: ['第 3 章 · 赛博虚空', '无尽突围'],
     lore: '深空矩阵的初代造物「零号机械猫神」，以分离式双浮游重炮与天基护盾阵列主宰虚空。',
     tactic: '两侧护盾塔存续时本体大幅减伤，务必优先拆塔；留意双浮游炮交叉弹道与双轨收束天基激光预警！',
+  },
+  loot_goblin: {
+    role: '惊喜盗宝事件',
+    threat: 1,
+    habitats: ['全章节 (W4+)', '无尽突围'],
+    lore: '背负巨型星金钱袋、踩着霓虹滑靴四处流窜的赛博盗宝怪，绝不恋战，遇袭便一路狂奔洒金。',
+    tactic: '它不会伤害英雄，但 12 秒后会钻入传送阵逃走！紧贴追击可震落散币，限时击破必爆金币喷泉与赛博补给箱！',
+  },
+  boss_zhulong: {
+    role: '第 1 章中段首领',
+    threat: 5,
+    habitats: ['第 1 章 · 夜竹幽林 (W6)', '无尽突围'],
+    lore: '衔明昼星珠而行的九节机关天龙「烛龙星虺」，睁目成昼、闭目永夜，游弋间全节齐射青金星弹。',
+    tactic: '优先抢先贴近打碎场中「日月星珠」！被烛龙吞噬会回血狂暴，被你抢先击碎则反向引发永夜反噬将其麻痹破防！',
+  },
+  boss_spider: {
+    role: '第 2 章中段首领',
+    threat: 5,
+    habitats: ['第 2 章 · 霓虹神殿 (W8)', '无尽突围'],
+    lore: '霓虹凤冠花旦与六足机械刀锋融合的机关神偶「盘丝织命姬」，轻舞纺车拉起绯红晶丝天网。',
+    tactic: '看到落地的「彩灯傀儡茧」务必及时走近清除防其孵化爆裂；八荒绯丝大招留有清晰菱形安全格！',
+  },
+  boss_astrolabe: {
+    role: '第 3 章中段首领',
+    threat: 5,
+    habitats: ['第 3 章 · 赛博虚空 (W8)', '无尽突围'],
+    lore: '由三层鎏金浑天经纬环与司时星核构成的古代星穹神枢，执掌日晷光针与十二宫时间裁决。',
+    tactic: '顺着日晷旋转光针大弧度绕圈，留意悬停后二次加速的时停星弹；大招开启时立刻冲入唯一的翡翠生门扇区即可无伤破防！',
+  },
+  boss_taotie: {
+    role: '第 1 章中段首领',
+    threat: 5,
+    habitats: ['第 1 章 · 夜竹幽林 (W6)', '无尽突围'],
+    lore: '融合三星堆青铜纵目重器与星际破城喷口的机关巨兽「青铜饕餮」，以三连裂岳冲锋碾压战局。',
+    tactic: '横向切步躲开红廊蓄力冲撞！三连撞或撞击场边后会触发引擎过热眩晕与易伤破防，是最佳爆发窗口！',
+  },
+  boss_twins: {
+    role: '第 2 章中段首领',
+    threat: 5,
+    habitats: ['第 2 章 · 霓虹神殿 (W8)', '无尽突围'],
+    lore: '共享同一星核生命的御日机神「曦和」与御月机神「望舒」，以日月蚀能连线协同作战。',
+    tactic: '拉扯将双神拆散避免触发日食增幅；当其中一位开启折射护盾时，立刻切向另一位无盾体集中输出！',
+  },
+  boss_xuanwu: {
+    role: '第 3 章中段首领',
+    threat: 5,
+    habitats: ['第 3 章 · 赛博虚空 (W8)', '无尽突围'],
+    lore: '以八角玄冰八卦重盾护体、背后栖居机械玄蛇与聚变核心的悬浮圣龟要塞「玄武穹盾」。',
+    tactic: '正面八卦重盾减伤 65%！趁它缓慢转向或炮阵过热散热时绕到背后，切进橙金散热核心可打出 +45% 破核暴击！',
   },
 };
 

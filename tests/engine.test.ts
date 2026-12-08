@@ -1,17 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { ENEMIES, ITEMS, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
+import { ELITE_AFFIX_LIST, ENEMIES, ITEMS, LAB_BOSS_KINDS, LAB_ELITE_AFFIX_LIST, SYNERGY_LIST, WEAPON_LIST } from '@core/catalog';
 import {
   BLESSINGS,
   CHAPTER_LIST,
   CHAPTERS,
   CRISIS_LEVELS,
+  DUO_BOSS_PAIRS,
   ENDLESS_APEX_BLESSINGS,
   getEndlessScaling,
   getWaveEliteCount,
   getWavePreviewInfo,
   getWaveSpecForRun,
 } from '@core/chapters';
-import { calculateDailyChallengeScore, getDailyChallengeSpec } from '@core/dailyChallenge';
+import {
+  calculateDailyChallengeScore,
+  DAILY_BOSS_POOL,
+  getDailyChallengeGrade,
+  getDailyChallengeSpec,
+} from '@core/dailyChallenge';
 import { ARENA_H, ARENA_W, clipRayToArena, GameEngine, MAX_SHADOW_SINGULARITIES } from '@core/GameEngine';
 import { HERO_LIST, HERO_SKINS } from '@core/heroes';
 import { PhysicsChain, solveTwoBoneIK } from '@core/ik';
@@ -626,8 +632,8 @@ describe('V1.0 RC Completeness: Compliance, FTUE, Volumes & Background Safety', 
     expect(Math.abs(landscape.viewW / landscape.viewH - 844 / 390)).toBeLessThan(0.01);
 
     const pBounds = computeCameraBounds(portrait.viewW, portrait.viewH, 'portrait');
-    expect(ARENA_W).toBe(1800);
-    expect(ARENA_H).toBe(1380);
+    expect(ARENA_W).toBe(2200);
+    expect(ARENA_H).toBe(1720);
     expect(pBounds.minY).toBeLessThanOrEqual(-180);
     expect(pBounds.maxY).toBeGreaterThanOrEqual(ARENA_H - portrait.viewH + 250);
     expect(pBounds.focusOffsetY).toBeGreaterThan(0);
@@ -1897,7 +1903,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(hordeSlime!.maxHp).toBeLessThan(normalSlimeHp);
 
     // 3. 双精英波（错峰 & 同台）：词缀强制互斥、CH.01/双雷域禁第二只旋转激光、血量 0.78× 平衡
-    let fixedRng = 0.72; // 对应 ELITE_AFFIX_LIST[3] = storm_caller
+    let fixedRng = 0.38; // 对应 9 词缀 ELITE_AFFIX_LIST[3] = storm_caller
     const dualEng = new GameEngine(() => fixedRng);
     dualEng.startNewRun('star_cat', undefined, {}, { chapterId: 'shrine', endless: false });
     dualEng.startWave(12); // CH.02 W13 双精英同台（eliteStagger: false）
@@ -3049,7 +3055,7 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
   it('renders all 12 regular mobs via zero-shadowBlur procedural mobRig across states & LOD and triggers attackSwing recoil', () => {
     const regularKinds = Object.values(ENEMIES)
-      .filter((d) => !d.isBoss)
+      .filter((d) => !d.isBoss && !d.labOnly && d.kind !== 'loot_goblin')
       .map((d) => d.kind);
     expect(regularKinds).toHaveLength(12);
 
@@ -3432,13 +3438,13 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(getEndlessScaling(29, 5, 'boss').hpMult).toBeCloseTo(getEndlessScaling(29, 5, 'normal').hpMult, 4);
     expect(getEndlessScaling(49, 9, 'boss').hpMult / getEndlessScaling(49, 9, 'normal').hpMult).toBeCloseTo(0.85, 3);
 
-    // 相位盾：消耗 2 层后过波只恢复 +1 层，不再白嫖满层
+    // V1.48 相位盾：每波开场直接回满全部相位护盾层数（3 层圣遗物每波直接回满 3 层）
     balEng.grantBlessingForSim('endless_phase_shield');
     balEng.grantBlessingForSim('endless_phase_shield');
     balEng.grantBlessingForSim('endless_phase_shield');
     balEng.playerShieldCharges = 1;
     balEng.startWave(5);
-    expect(balEng.playerShieldCharges).toBe(2);
+    expect(balEng.playerShieldCharges).toBe(3);
 
     // 5. 连续成长模拟确定性复现（同种子 W1->W5 结果一致）
     const r1 = runContinuousProgressionSim({ heroId: 'shadow_king', endless: true, talentPreset: 'max', masteryLevel: 5, seed: 17, targetWave: 5 });
@@ -3543,9 +3549,10 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     const preview3 = prevEng.getNextBlessingPreview('blessing_aegis')!;
     expect(preview3.isDiminished).toBe(true);
     expect(preview3.nextStack).toBe(3);
-    expect(preview3.scale).toBeCloseTo(0.72, 4);
-    expect(preview3.effectiveEffects.maxHp).toBe(29);
+    expect(preview3.scale).toBeCloseTo(0.8, 4);
+    expect(preview3.effectiveEffects.maxHp).toBe(32);
     expect(preview3.effectiveEffects.armor).toBe(2);
+    expect(prevEng.getBlessingDiminishScale(BLESSINGS.find((b) => b.id === 'blessing_aegis')!, 10)).toBeCloseTo(0.5, 4);
 
     const hpBefore3 = prevEng.stats.maxHp;
     const armorBefore3 = prevEng.stats.armor;
@@ -3963,9 +3970,9 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
 
     const c5Eng = new GameEngine(() => 0.35);
     c5Eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false, crisisLevel: 5 });
-    c5Eng.startWave(11); // 关底 Boss 波：Lv.5 必刷 1 名支援精英护卫
-    expect(c5Eng.enemies.some((e) => e.isBoss)).toBe(true);
-    expect(c5Eng.enemies.some((e) => e.isElite && !e.isBoss)).toBe(true);
+    c5Eng.startWave(11); // V1.47 关底 Boss 波：Lv.5 升级为生态双王协战（竹林影武者 × 青铜饕餮）
+    expect(c5Eng.getActiveBosses()).toHaveLength(2);
+    expect(c5Eng.getActiveBosses().map((b) => b.kind)).toEqual(['boss_samurai', 'boss_taotie']);
     expect(CRISIS_LEVELS[5].stardustBonusPct).toBe(1.0);
 
     const mem = new Map<string, string>();
@@ -3994,11 +4001,14 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(store.getHeroMaxCrisisCleared('star_cat')).toBe(1);
     expect(lv1Res.stardustEarned).toBeGreaterThan(lv0Res.stardustEarned);
 
-    // 3. 零后端每日异变特训：同日期 100% 确定性一致 + 词条生效 + 首日打卡奖防重复领取
+    // 3. 零后端每日异变特训：同日期 100% 确定性一致 + 10首领混编(W6中段/W12关底) + 词条生效 + 三档进度奖励防重复领取
     const specA = getDailyChallengeSpec('2026-12-06');
     const specB = getDailyChallengeSpec('2026-12-06');
     expect(specA).toEqual(specB);
     expect(specA.totalWaves).toBe(12);
+    expect(DAILY_BOSS_POOL).toContain(specA.midBossKind);
+    expect(DAILY_BOSS_POOL).toContain(specA.finalBossKind);
+    expect(specA.midBossKind).not.toBe(specA.finalBossKind);
 
     const dailyEng = new GameEngine(() => 0.5);
     dailyEng.startNewRun('star_cat', undefined, {}, {
@@ -4009,6 +4019,25 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     });
     expect(dailyEng.weapons).toHaveLength(4); // full_rack_start 开局 4 把 T2
     expect(dailyEng.weapons.every((w) => w.tier === 2)).toBe(true);
+    dailyEng.startWave(5); // 第 6 波每日随机中段首领
+    expect(dailyEng.getCurrentWaveSpec().bossKind).toBe(specA.midBossKind);
+    expect(dailyEng.getCurrentWaveSpec().isMidBoss).toBe(true);
+    dailyEng.startWave(11); // 第 12 波每日随机关底首领
+    expect(dailyEng.getCurrentWaveSpec().bossKind).toBe(specA.finalBossKind);
+
+    // 新词条 mono_armory（开局 3 把同款二阶自动合成 T3+T2）与 swarm_rush（非首领波缩短时长 & +450 分）
+    const monoEng = new GameEngine(() => 0.5);
+    monoEng.startNewRun('star_cat', undefined, {}, {
+      dailyChallenge: {
+        ...specA,
+        mutatorIds: ['mono_armory', 'swarm_rush'],
+        monoWeaponId: 'katana',
+      },
+    });
+    expect(monoEng.weapons.map((w) => `${w.defId}:T${w.tier}`).sort()).toEqual(['katana:T2', 'katana:T3']);
+    monoEng.startWave(0);
+    expect(monoEng.getCurrentWaveSpec().durationSec).toBeLessThan(22);
+
     dailyEng.phase = 'shop';
     expect(dailyEng.canGoldRerollShop()).toBe(false); // fate_shelf 禁止手动刷新
     // 每日异变特训断点导出与恢复必须 100% 保留 dailyDateKey 与 12 波上限
@@ -4020,7 +4049,13 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(restoredDailyEng.getTotalWavesInChapter()).toBe(12);
 
     const dScore = calculateDailyChallengeScore(12, 500, 0.85, 320, true, false);
+    const dScoreRush = calculateDailyChallengeScore(12, 500, 0.85, 320, true, false, false, true);
     expect(dScore).toBeGreaterThan(4000);
+    expect(dScoreRush).toBe(dScore + 450);
+    expect(getDailyChallengeGrade(5200, true).grade).toBe('S');
+    expect(getDailyChallengeGrade(4100, true).grade).toBe('A');
+    expect(getDailyChallengeGrade(2200, false).grade).toBe('B');
+    expect(getDailyChallengeGrade(800, false).grade).toBe('C');
     const dRes1 = store.recordRunResult(300, 12, true, 90, {
       chapterId: specA.chapterId,
       heroId: specA.heroId,
@@ -4033,7 +4068,8 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
       isDailyChallenge: true,
       dailyScore: dScore + 100,
     });
-    expect(dRes1.stardustEarned - dRes2.stardustEarned).toBe(320); // 首日 +80 参与 +240 首通仅发一次
+    expect(dRes1.stardustEarned - dRes2.stardustEarned).toBe(420); // 首日 +80 参与 +100 破W6中段 +240 首通仅发一次
+    expect(store.getDailyChallengeState().midRewardClaimedToday).toBe(true);
     expect(store.getDailyChallengeState().clearedToday).toBe(true);
 
     // 4. 生涯档案与新手 7 日星途目标校验
@@ -4549,5 +4585,446 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(eng.lastArenaBanner?.kind).toBe('altar');
     expect(sounds).toContain('altar_tick');
     expect(sounds).toContain('altar_pact');
+  });
+
+  it('promotes all V1.46 bosses, 9 champion elites & loot goblin into prod and verifies all core mechanics', () => {
+    // 1. V1.46 正式转正：现网精英词缀 9 种、10 位首领与黄金盗宝怪全部解除 labOnly 正式服役
+    expect(ELITE_AFFIX_LIST).toHaveLength(9);
+    expect(LAB_BOSS_KINDS).toEqual([
+      'boss_taotie',
+      'boss_zhulong',
+      'boss_spider',
+      'boss_astrolabe',
+      'boss_twins',
+      'boss_xuanwu',
+    ]);
+    expect(LAB_ELITE_AFFIX_LIST).toEqual(['star_jelly', 'neon_musician', 'mohist_box', 'qin_vanguard']);
+    for (const aff of LAB_ELITE_AFFIX_LIST) {
+      expect(ELITE_AFFIX_LIST).toContain(aff);
+    }
+    expect(ENEMIES.loot_goblin.labOnly).toBeFalsy();
+    for (const k of LAB_BOSS_KINDS) {
+      expect(ENEMIES[k].isBoss).toBe(true);
+      expect(ENEMIES[k].labOnly).toBeFalsy();
+    }
+
+    const eng = new GameEngine();
+    eng.sandboxMode = true;
+    eng.startNewRun('star_cat', undefined, undefined, { chapterId: 'bamboo', endless: false });
+    eng.weapons = [];
+    eng.enemies = [];
+
+    // 2. 烛龙星虺：初始化 9 节物理链 + 触发 4 拍大招 + P2 刷日月星珠 + 抢碎星珠触发永夜麻痹破防
+    const zhulong = eng.spawnEnemyAt('boss_zhulong', eng.playerX + 240, eng.playerY, false);
+    expect(zhulong.bossSegments).toHaveLength(9);
+    eng.forceBossPhase(zhulong, 2);
+    eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(zhulong.bossPhase).toBe(2);
+    const sunOrb = eng.enemies.find((e) => e.bossNodeKind === 'sun_orb');
+    expect(sunOrb).toBeDefined();
+    sunOrb!.hp = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(zhulong.stunTimer ?? 0).toBeGreaterThan(1.5);
+    expect(zhulong.bossBreakTimer ?? 0).toBeGreaterThan(2.5);
+
+    // 3. 盘丝织命姬：触发 4 拍大招拉出绯金天网 + 彩灯傀儡茧
+    eng.enemies = [];
+    eng.bossLines = [];
+    const spider = eng.spawnEnemyAt('boss_spider', eng.playerX + 240, eng.playerY, false);
+    eng.triggerBossUltimate(spider);
+    for (let i = 0; i < 40; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(eng.enemies.some((e) => e.bossNodeKind === 'lantern_cocoon')).toBe(true);
+
+    // 4. 浑天星仪：12 宫浑天裁决翡翠生门无伤躲避并反向破防首领
+    eng.enemies = [];
+    eng.astrolabeZones = [];
+    const astro = eng.spawnEnemyAt('boss_astrolabe', eng.playerX + 220, eng.playerY, false);
+    eng.triggerBossUltimate(astro);
+    for (let i = 0; i < 20; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(eng.astrolabeZones.length).toBeGreaterThanOrEqual(1);
+    const zone = eng.astrolabeZones[0];
+    // 把主角移动到翡翠生门扇区内部，验证引爆后 0 掉血 + 首领破防！
+    eng.playerX = zone.x + Math.cos(zone.safeAngle) * 160;
+    eng.playerY = zone.y + Math.sin(zone.safeAngle) * 160;
+    const hpBeforeUlt = eng.playerHp;
+    for (let i = 0; i < 40; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(eng.playerHp).toBe(hpBeforeUlt);
+    expect(astro.bossBreakTimer ?? 0).toBeGreaterThan(0.5);
+
+    // 5. 黄金盗宝怪：0 接触伤 + 击杀爆金币喷泉与随机补给箱
+    eng.enemies = [];
+    eng.supplyCrates = [];
+    eng.pickups = [];
+    const goblin = eng.spawnEnemyAt('loot_goblin', eng.playerX + 10, eng.playerY, false);
+    expect(goblin.goblinEscapeTimer).toBe(12);
+    const hpBeforeGoblin = eng.playerHp;
+    eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.playerHp).toBe(hpBeforeGoblin);
+    goblin.x = eng.playerX + 180;
+    goblin.y = eng.playerY;
+    goblin.hp = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(eng.supplyCrates.length).toBeGreaterThanOrEqual(1);
+    expect(eng.pickups.reduce((s, p) => s + p.value, 0)).toBeGreaterThanOrEqual(24);
+
+    // 6. 霓虹乐伎：金弦护佑连线赋予友军回血与 35% 减伤
+    eng.enemies = [];
+    const musician = eng.spawnEnemyAt('samurai', eng.playerX + 200, eng.playerY, true, {
+      allowedAffixes: ['neon_musician'],
+    });
+    const ally = eng.spawnEnemyAt('samurai', eng.playerX + 240, eng.playerY + 40, false);
+    musician.eliteSkillTimer = 0;
+    for (let i = 0; i < 20; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(musician.healerLinkTargetIds).toContain(ally.id);
+    expect(ally.healerBuffTimer ?? 0).toBeGreaterThan(0);
+
+    // 7. 青铜饕餮：三连狂撞大招收尾触发引擎过热破防易伤
+    eng.enemies = [];
+    const taotie = eng.spawnEnemyAt('boss_taotie', eng.playerX + 200, eng.playerY, false);
+    eng.triggerBossUltimate(taotie);
+    for (let i = 0; i < 60; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    expect(taotie.overheatTimer ?? 0).toBeGreaterThan(0);
+    expect(taotie.bossBreakTimer ?? 0).toBeGreaterThan(0);
+
+    // 8. 日月双灵：召唤时同步伴生望舒，打击望舒直接扣减曦和共享血池且 P2 曦和启盾转火望舒
+    eng.enemies = [];
+    const twins = eng.spawnEnemyAt('boss_twins', eng.playerX + 220, eng.playerY, false);
+    const moon = eng.enemies.find((e) => e.bossNodeKind === 'moon_twin' && e.bossNodeOwnerId === twins.id);
+    expect(moon).toBeDefined();
+    eng.forceBossPhase(twins, 2);
+    eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(twins.twinShieldSide).toBe('sun');
+    const hpBeforeMoonHit = twins.hp;
+    (eng as unknown as { damageEnemy: (...args: unknown[]) => void }).damageEnemy(
+      moon,
+      120,
+      false,
+      moon!.x - 40,
+      moon!.y,
+      0,
+      'skill',
+      false,
+    );
+    expect(twins.hp).toBeLessThan(hpBeforeMoonHit);
+
+    // 9. 玄武穹盾：正面八卦重盾减伤 65%，绕背切橙金核打出 +45% 破核伤害
+    eng.enemies = [];
+    const xuanwu = eng.spawnEnemyAt('boss_xuanwu', eng.playerX + 240, eng.playerY, false);
+    xuanwu.shieldFacingAngle = 0; // 朝向右 (+x)
+    xuanwu.overheatTimer = 0;
+    const hpStart = xuanwu.hp;
+    // 正面命中（从右侧 +x 打入）
+    (eng as unknown as { damageEnemy: (...args: unknown[]) => void }).damageEnemy(
+      xuanwu,
+      200,
+      false,
+      xuanwu.x + 80,
+      xuanwu.y,
+      0,
+      'skill',
+      false,
+    );
+    const frontDmg = hpStart - xuanwu.hp;
+    const hpAfterFront = xuanwu.hp;
+    // 绕背命中（从左侧 -x 打入）
+    (eng as unknown as { damageEnemy: (...args: unknown[]) => void }).damageEnemy(
+      xuanwu,
+      200,
+      false,
+      xuanwu.x - 80,
+      xuanwu.y,
+      0,
+      'skill',
+      false,
+    );
+    const rearDmg = hpAfterFront - xuanwu.hp;
+    expect(rearDmg).toBeGreaterThan(frontDmg * 3);
+
+    // 10. 墨家千机匣：召唤 3 只脉冲机关鸟，清完触发魔方破防！
+    eng.enemies = [];
+    const box = eng.spawnEnemyAt('samurai', eng.playerX + 200, eng.playerY, true, {
+      allowedAffixes: ['mohist_box'],
+    });
+    box.eliteSkillTimer = 0;
+    for (let i = 0; i < 20; i++) {
+      eng.step(0.05, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    }
+    const birds = eng.enemies.filter((e) => e.bossNodeKind === 'mech_bird' && e.bossNodeOwnerId === box.id);
+    expect(birds.length).toBeGreaterThanOrEqual(1);
+    for (const b of birds) b.hp = 0;
+    eng.step(0.02, { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false });
+    expect(box.bossBreakTimer ?? 0).toBeGreaterThan(1.5);
+  });
+
+  it('wires V1.46 main-chapter Mid-Bosses (2-phase + Gold Blessing), 50-layer 10-Boss Endless rotation, neon_musician cap & surprise Loot Goblin', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 主线 3 章中段首领（CH.01 W6 / CH.02 W8 / CH.03 W8）：生态随机抽签、2 阶段封顶、击败发金色祝福不误判通关
+    const midChecks: Array<{ ch: 'bamboo' | 'shrine' | 'void'; waveIdx: number; pool: string[] }> = [
+      { ch: 'bamboo', waveIdx: 5, pool: ['boss_taotie', 'boss_zhulong'] },
+      { ch: 'shrine', waveIdx: 7, pool: ['boss_spider', 'boss_twins'] },
+      { ch: 'void', waveIdx: 7, pool: ['boss_astrolabe', 'boss_xuanwu'] },
+    ];
+    for (const mc of midChecks) {
+      const eng = new GameEngine(() => 0.1);
+      eng.startNewRun('star_cat', undefined, {}, { chapterId: mc.ch, endless: false });
+      eng.startWave(mc.waveIdx);
+      const spec = eng.getCurrentWaveSpec();
+      expect(spec.isMidBoss).toBe(true);
+      const preview = getWavePreviewInfo(spec);
+      expect(preview.badgeText).toContain('中段首领');
+
+      const midBoss = eng.getActiveBoss();
+      expect(midBoss).toBeTruthy();
+      expect(mc.pool).toContain(midBoss!.kind);
+      expect(midBoss!.isMidBoss).toBe(true);
+
+      // 降到 20% 血量时，中段首领应停留在 P2 觉醒（不触发 P3 狂暴）
+      midBoss!.hp = Math.max(1, Math.floor(midBoss!.maxHp * 0.2));
+      eng.step(0.05, idle);
+      expect(midBoss!.bossPhase).toBe(2);
+      eng.step(0.05, idle);
+      expect(midBoss!.bossPhase).toBe(2);
+
+      // 击杀中段首领后等超新星击败演出（bossDeathLingerTimer）结束结算：必出金色祝福并衔接进店，绝不提前 victory！
+      const goldBefore = eng.gold;
+      for (const e of eng.enemies) e.hp = 0;
+      for (let s = 0; s < 50 && eng.phase === 'combat'; s++) eng.step(0.05, idle);
+      expect(eng.phase).toBe('blessing');
+      expect(eng.gold).toBeGreaterThanOrEqual(goldBefore + 30);
+    }
+
+    // 2. 无尽模式 W5~W50 十王 50 层轮换：保留前 3 王老锚点，W20 终焉双刃机皇，W25~W50 轮值 6 位神话首领
+    const expectedEndless = [
+      'boss_samurai',
+      'boss_fox',
+      'boss_catgod',
+      'boss',
+      'boss_taotie',
+      'boss_zhulong',
+      'boss_spider',
+      'boss_twins',
+      'boss_astrolabe',
+      'boss_xuanwu',
+    ];
+    for (let idx = 0; idx < expectedEndless.length; idx++) {
+      const waveIdx = (idx + 1) * 5 - 1; // W5..W50 (0-based 4..49)
+      const spec = getWaveSpecForRun('bamboo', waveIdx, true);
+      expect(spec.bossKind).toBe(expectedEndless[idx]);
+    }
+    expect(ENEMIES.boss.baseHp).toBeGreaterThan(ENEMIES.boss_catgod.baseHp);
+
+    // 3. 双精英波霓虹乐伎最多 1 只（防双奶互相抬血卡死），且 getActiveEliteChampion() 可正确捕获顶栏战将
+    const healerEng = new GameEngine(() => 0.72); // Math.floor(0.72 * 9) = 6 → neon_musician
+    healerEng.startNewRun('star_cat', undefined, {}, { chapterId: 'shrine', endless: false });
+    healerEng.startWave(12); // CH.02 W13 双精英同台
+    healerEng.stats.maxHp = 99999;
+    healerEng.playerHp = 99999;
+    healerEng.weapons = [];
+    healerEng.waveTimeLeft = healerEng.getCurrentWaveSpec().durationSec * 0.8;
+    for (let i = 0; i < 85; i++) healerEng.step(0.05, idle);
+    const spawnedElites = healerEng.enemies.filter((e) => e.isElite);
+    expect(spawnedElites.length).toBeGreaterThanOrEqual(2);
+    expect(spawnedElites.filter((e) => e.eliteAffix === 'neon_musician')).toHaveLength(1);
+    expect(healerEng.getActiveEliteChampion()).toBeTruthy();
+
+    // 4. 黄金盗宝怪惊喜波次事件：主线 W9 保底触发（非 Boss 波、单局上限 1 次）
+    const gobEng = new GameEngine(() => 0.5);
+    gobEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    gobEng.startWave(8); // CH.01 W9（非 Boss 波）
+    gobEng.stats.maxHp = 99999;
+    gobEng.playerHp = 99999;
+    gobEng.weapons = [];
+    gobEng.waveElapsedSec = 10;
+    gobEng.step(0.05, idle);
+    expect(gobEng.enemies.some((e) => e.kind === 'loot_goblin')).toBe(true);
+  });
+
+  it('implements V1.47 Multi-Boss / Duo-Boss system: Attack Token stagger, Survivor Boost 1v1, Endless W50/W55+, Crisis D5 & Daily duo_boss', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+
+    // 1. 5 组非对称精选黄金 CP & 无尽 W50 毕业首战 + W55+ 二周目双王轮换
+    expect(DUO_BOSS_PAIRS).toHaveLength(5);
+    const w50 = getWaveSpecForRun('bamboo', 49, true); // 第 50 层
+    expect(w50.bossKind).toBe('boss_xuanwu');
+    expect(w50.bossKind2).toBe('boss_zhulong');
+    expect(w50.duoTitle).toBe('龟蛇龙阵');
+    expect(w50.maxAlive).toBeLessThanOrEqual(12);
+    expect(getWavePreviewInfo(w50).badgeText).toContain('双王');
+
+    for (let i = 0; i < DUO_BOSS_PAIRS.length; i++) {
+      const waveIdx = 54 + i * 5; // W55, W60, W65, W70, W75
+      const spec = getWaveSpecForRun('bamboo', waveIdx, true);
+      expect(spec.bossKind).toBe(DUO_BOSS_PAIRS[i].primary);
+      expect(spec.bossKind2).toBe(DUO_BOSS_PAIRS[i].secondary);
+      expect(spec.duoTitle).toBe(DUO_BOSS_PAIRS[i].title);
+    }
+
+    // 2. 主线危机 D5 关底双王协战（净空场地、双王 0.62× 血量）+ Attack Token 全局大招互斥与 4.5s 错峰冷却
+    const eng = new GameEngine(() => 0.25);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'shrine', endless: false, crisisLevel: 5 });
+    eng.startWave(14); // CH.02 D5 W15: 九尾炎灵狐 × 盘丝织命姬
+    const duo = eng.getActiveBosses();
+    expect(duo).toHaveLength(2);
+    expect(duo[0].kind).toBe('boss_fox');
+    expect(duo[1].kind).toBe('boss_spider');
+    expect(duo[0].isDuoBoss).toBe(true);
+    expect(duo[1].isDuoBoss).toBe(true);
+    // 净空场地：开局零小怪干扰
+    expect(eng.enemies.filter((e) => !e.isBoss && !e.bossNodeKind)).toHaveLength(0);
+
+    // 令牌独占测试：主王成功持令牌开启 4 拍大招，副王同帧尝试开大必须被拒绝！
+    const ok1 = eng.triggerBossUltimate(duo[0]);
+    expect(ok1).toBe(true);
+    expect(eng.bossUltTokenOwnerId).toBe(duo[0].id);
+    const ok2 = eng.triggerBossUltimate(duo[1]);
+    expect(ok2).toBe(false);
+    expect(eng.bossUltTokenOwnerId).toBe(duo[0].id);
+
+    // 主王大招结束后自动释放令牌并施加 4.5s 全局喘息冷却，期间副王仍不可抢开大
+    duo[0].bossUltTimer = 0;
+    eng.step(0.05, idle);
+    expect(eng.bossUltTokenOwnerId).toBeNull();
+    expect(eng.bossUltGlobalCooldown).toBeGreaterThan(4.0);
+    expect(eng.triggerBossUltimate(duo[1])).toBe(false);
+
+    // 冷却归零后副王可顺利接棒持令牌开大
+    eng.bossUltGlobalCooldown = 0;
+    expect(eng.triggerBossUltimate(duo[1])).toBe(true);
+    expect(eng.bossUltTokenOwnerId).toBe(duo[1].id);
+
+    // 3. 残存者赋能（Survivor Boost）：斩杀主王不结束波次，回血 +15%，并让副王进入残存暴走 1v1 决战
+    eng.stats.maxHp = 200;
+    eng.playerHp = 100;
+    const speedBefore = duo[1].speed;
+    duo[0].hp = 0;
+    eng.step(0.05, idle);
+    expect(eng.phase).toBe('combat');
+    expect(eng.bossDeathLingerTimer).toBe(0);
+    expect(eng.playerHp).toBeGreaterThan(100);
+    expect(duo[1].survivorBoosted).toBe(true);
+    expect(duo[1].speed).toBeGreaterThan(speedBefore);
+    expect(duo[1].bossPhase).toBeGreaterThanOrEqual(2);
+
+    // 斩杀残存副王后进入超新星演出并正常通关 victory
+    duo[1].hp = 0;
+    for (let s = 0; s < 50 && eng.phase === 'combat'; s++) eng.step(0.05, idle);
+    expect(eng.phase).toBe('victory');
+
+    // 4. 每日特训「双王降临」异变积分加成校验
+    const baseDaily = calculateDailyChallengeScore(12, 300, 1, 240, true, false, false);
+    const duoDaily = calculateDailyChallengeScore(12, 300, 1, 240, true, false, true);
+    expect(duoDaily).toBe(baseDaily + 550);
+
+    // 5. 默认黄金甜点竞技场 2200×1720 与运行时热切缩放 setArenaSize() 实体平移/夹紧校验
+    expect(ARENA_W).toBe(2200);
+    expect(ARENA_H).toBe(1720);
+    const arenaEng = new GameEngine(() => 0.4);
+    arenaEng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    expect(arenaEng.arenaW).toBe(2200);
+    expect(arenaEng.arenaH).toBe(1720);
+    arenaEng.setArenaSize(2800, 2200);
+    expect(arenaEng.arenaW).toBe(2800);
+    expect(arenaEng.arenaH).toBe(2200);
+    expect(arenaEng.playerX).toBe(1400);
+    expect(arenaEng.playerY).toBe(1100);
+    arenaEng.setArenaSize(1800, 1380);
+    expect(arenaEng.arenaW).toBe(1800);
+    expect(arenaEng.arenaH).toBe(1380);
+    expect(arenaEng.playerX).toBe(900);
+    expect(arenaEng.playerY).toBe(690);
+  });
+
+  it('auto-scales Balance Lab builds legally up and down across waves (W1 -> W50 -> W100 -> W150 -> CH.01 W12)', async () => {
+    const { scaleSimBuildToWave, SIM_BUILD_PRESETS, validateSimBuild } = await import('../src/dev/BalanceSimulator');
+    // 1. 新增 W100 / W150 双王预设 100% 合法
+    expect(validateSimBuild(SIM_BUILD_PRESETS.endgame_duo_w100).isLegal).toBe(true);
+    expect(validateSimBuild(SIM_BUILD_PRESETS.endgame_apex_w150).isLegal).toBe(true);
+
+    // 2. 从 W50 切到 W100、W150 时武器超限、金币、模组、圣遗物自动成长且始终合法
+    const base50 = SIM_BUILD_PRESETS.endgame_hp_scale_w50;
+    const w100 = scaleSimBuildToWave(base50, 100, true);
+    const w150 = scaleSimBuildToWave(w100, 150, true);
+    expect(validateSimBuild(w100).isLegal).toBe(true);
+    expect(validateSimBuild(w150).isLegal).toBe(true);
+    expect(w100.weapons[0].overclock).toBeGreaterThan(base50.weapons[0].overclock);
+    expect(w150.weapons[0].overclock).toBeGreaterThan(w100.weapons[0].overclock);
+    expect(w100.heldGold).toBeGreaterThan(base50.heldGold);
+    expect(w150.items.whetstone).toBeGreaterThan(w100.items.whetstone);
+    // 保留玩家当前选择的英雄与核心武器种类
+    expect(w100.heroId).toBe(base50.heroId);
+    expect(w100.weapons[0].defId).toBe(base50.weapons[0].defId);
+
+    // 3. 往回切到 W1 或普通章节 CH.01 W12 时自动降级并清除超限/无尽圣遗物，保持 100% 合法
+    const w1 = scaleSimBuildToWave(w150, 1, true);
+    expect(validateSimBuild(w1).isLegal).toBe(true);
+    expect(w1.weapons.length).toBeLessThanOrEqual(3);
+    expect(w1.weapons[0].tier).toBe(1);
+    expect(w1.weapons[0].overclock).toBe(0);
+
+    const ch1w12 = scaleSimBuildToWave(w150, 12, false);
+    expect(validateSimBuild(ch1w12).isLegal).toBe(true);
+    expect(ch1w12.endless).toBe(false);
+    expect(ch1w12.weapons.every((wp) => wp.overclock === 0)).toBe(true);
+  });
+
+  it('uses V1.48 edge-aware targeting, upgraded 12-weapon ranges & tactical-objective priority with self-defense override', () => {
+    // 1. 全 12 把武器均已按 2200×1720 大图视野升级射程
+    const byId = new Map(WEAPON_LIST.map((w) => [w.id, w]));
+    expect(byId.get('dagger')!.range).toBeGreaterThanOrEqual(112);
+    expect(byId.get('katana')!.range).toBeGreaterThanOrEqual(136);
+    expect(byId.get('shotgun')!.range).toBeGreaterThanOrEqual(325);
+    expect(byId.get('crossbow')!.range).toBeGreaterThanOrEqual(435);
+    expect(byId.get('laser_prism')!.range).toBeGreaterThanOrEqual(510);
+
+    const eng = new GameEngine(() => 0.5);
+    eng.sandboxMode = true;
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'bamboo', endless: false });
+    eng.enemies = [];
+
+    // 2. 表面边缘距离索敌：大体型 Boss（半径 48）中心距 142px > 双刃射程 112px，但边缘距仅 94px <= 112px，必须能顺利锁定并触发！
+    const bigBoss = eng.spawnEnemyAt('boss_xuanwu', eng.playerX + 142, eng.playerY, false);
+    expect(bigBoss.radius).toBeGreaterThanOrEqual(42);
+    expect(eng.findNearestEnemy(eng.playerX, eng.playerY, 112)?.id).toBe(bigBoss.id);
+
+    // 3. 远程战术节点智能加权：黄金盗宝怪（240px）与普通史莱姆（180px）同在射程内时，优先锁定盗宝怪；
+    //    但若史莱姆贴脸（边缘距 <= 95px）则立刻切回近身自保！
+    eng.enemies = [];
+    const slimeMid = eng.spawnEnemyAt('slime', eng.playerX + 180, eng.playerY, false);
+    const goblin = eng.spawnEnemyAt('loot_goblin', eng.playerX + 240, eng.playerY, false);
+    expect(eng.findSmartRangedTarget(eng.playerX, eng.playerY, 435)?.id).toBe(goblin.id);
+
+    slimeMid.x = eng.playerX + 75;
+    expect(eng.findSmartRangedTarget(eng.playerX, eng.playerY, 435)?.id).toBe(slimeMid.id);
+  });
+
+  it('calculates inflation-aware overclock weapon sell values in Endless with zero buy/sell arbitrage', () => {
+    const eng = new GameEngine(() => 0.5);
+    eng.startNewRun('star_cat', undefined, {}, { chapterId: 'void', endless: true });
+    eng.waveIndex = 91; // W92 无尽深渊
+    const t3Buy = eng.getInflatedShopPrice(Math.round(28 * 3.2)); // 聚能激光柱 T3 买入价 (~3343)
+    const t3Sell = eng.getWeaponSellValue({ defId: 'laser_prism', tier: 3, overclockLevel: 0 });
+    const t4Oc0Sell = eng.getWeaponSellValue({ defId: 'laser_prism', tier: 4, overclockLevel: 0 });
+    const t4Oc8Sell = eng.getWeaponSellValue({ defId: 'laser_prism', tier: 4, overclockLevel: 8 });
+    const t4Oc9Sell = eng.getWeaponSellValue({ defId: 'laser_prism', tier: 4, overclockLevel: 9 });
+    const oc9Buy = eng.getInflatedShopPrice(Math.round(28 * 2.15 * (1 + 8 * 0.04)));
+
+    // 1. 高层神阶+8 回收残值大幅提升（不再是区区 +96 金），且随超限递增
+    expect(t4Oc8Sell).toBeGreaterThan(2000);
+    expect(t4Oc8Sell).toBeGreaterThan(t4Oc0Sell);
+    expect(t4Oc9Sell).toBeGreaterThan(t4Oc8Sell);
+    // 2. 严格防套利：同波买入 T3 立刻卖出必亏、同波买入 +1 超限立刻卖出增量严格低于超限买入价
+    expect(t3Sell).toBeLessThan(t3Buy * 0.5);
+    expect(t4Oc9Sell - t4Oc8Sell).toBeLessThan(oc9Buy * 0.5);
   });
 });

@@ -238,7 +238,7 @@ export const MILESTONE_CATEGORY_ORDER: MilestoneCategory[] = [
 export const MILESTONE_CATEGORY_META: Record<MilestoneCategory, { label: string; shortLabel: string; icon: string }> = {
   heroes: { label: '英雄制霸', shortLabel: '英雄', icon: '🎭' },
   arsenal: { label: '军械专精', shortLabel: '军械', icon: '🗡️' },
-  combat: { label: '征战杀敌', shortLabel: '杀敌', icon: '⚔️' },
+  combat: { label: '征战破敌', shortLabel: '破敌', icon: '⚔️' },
   challenge: { label: '技巧攻坚', shortLabel: '攻坚', icon: '👑' },
   builds: { label: '流派奇技', shortLabel: '流派', icon: '🧪' },
   endless: { label: '无尽收藏', shortLabel: '无尽', icon: '∞' },
@@ -428,7 +428,7 @@ const WEAPON_HEIRLOOM_SPECS: Array<{ id: string; name: string; title: string }> 
   { id: 'smg', name: '赛博微冲', title: '霓虹弹幕' },
   { id: 'thunder_lance', name: '雷霆长枪', title: '雷枪贯虹' },
   { id: 'laser_prism', name: '聚能激光柱', title: '天基聚光' },
-  { id: 'grenade', name: '雷鸣手雷', title: '爆破鬼才' },
+  { id: 'grenade', name: '雷鸣手雷', title: '爆破奇才' },
   { id: 'frost_shuriken', name: '冰晶飞刃', title: '冰轮旋舞' },
 ];
 
@@ -482,7 +482,7 @@ export const MILESTONES: MilestoneDef[] = [
   // ---- 3. ⚔️ 征战杀敌（14 项：4 条核心战绩链） ----
   { id: 'ms_kills_300', category: 'combat', tier: 'bronze', title: '初露锋芒', desc: '累计击败 300 只妖灵', metric: 'total_kills', target: 300, rewardStardust: 70, chainId: 'chain_kills', chainStep: 1, chainTotal: 6 },
   { id: 'ms_kills_1500', category: 'combat', tier: 'silver', title: '千妖斩', desc: '累计击败 1,500 只妖灵', metric: 'total_kills', target: 1500, rewardStardust: 140, chainId: 'chain_kills', chainStep: 2, chainTotal: 6 },
-  { id: 'ms_kills_5000', category: 'combat', tier: 'gold', title: '万兽屠戮者', desc: '累计击败 5,000 只妖灵', metric: 'total_kills', target: 5000, rewardStardust: 260, chainId: 'chain_kills', chainStep: 3, chainTotal: 6 },
+  { id: 'ms_kills_5000', category: 'combat', tier: 'gold', title: '万兽平定者', desc: '累计击败 5,000 只妖灵', metric: 'total_kills', target: 5000, rewardStardust: 260, chainId: 'chain_kills', chainStep: 3, chainTotal: 6 },
   { id: 'ms_kills_20000', category: 'combat', tier: 'legend', title: '万妖破灭', desc: '累计击败 20,000 只妖灵', metric: 'total_kills', target: 20000, rewardStardust: 420, chainId: 'chain_kills', chainStep: 4, chainTotal: 6 },
   { id: 'ms_kills_50000', category: 'combat', tier: 'legend', title: '妖潮收割者', desc: '累计击败 50,000 只妖灵', metric: 'total_kills', target: 50000, rewardStardust: 520, chainId: 'chain_kills', chainStep: 5, chainTotal: 6 },
   { id: 'ms_kills_120000', category: 'combat', tier: 'mythic', title: '星穹灭世录', desc: '累计击败 120,000 只妖灵', metric: 'total_kills', target: 120000, rewardStardust: 720, chainId: 'chain_kills', chainStep: 6, chainTotal: 6 },
@@ -545,7 +545,7 @@ export const MILESTONES: MilestoneDef[] = [
     target: 1,
     rewardStardust: 480,
     secret: true,
-    secretHint: '线索：在三倍诅咒的刀尖上，直面并斩落深渊首领。',
+    secretHint: '线索：在三倍契约的高压下，直面并击败深渊首领。',
   },
   {
     id: 'ms_secret_no_starcore_50',

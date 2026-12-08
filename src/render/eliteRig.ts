@@ -297,6 +297,14 @@ export function drawLiveEliteRig(
       drawEliteHoverRing(ctx, r * 0.84, r * 1.22, 'rgba(253, 224, 71, 0.88)', 'rgba(56, 189, 248, 0.78)', t, 6);
     } else if (affix === 'vanguard') {
       drawEliteHoverRing(ctx, r * 0.86, r * 1.24, 'rgba(192, 132, 252, 0.9)', 'rgba(253, 224, 71, 0.78)', t, 8);
+    } else if (affix === 'star_jelly') {
+      drawEliteHoverRing(ctx, r * 0.86, r * 1.24, 'rgba(56, 189, 248, 0.88)', 'rgba(192, 132, 252, 0.82)', t, 6);
+    } else if (affix === 'neon_musician') {
+      drawEliteHoverRing(ctx, r * 0.86, r * 1.24, 'rgba(251, 191, 36, 0.9)', 'rgba(52, 211, 153, 0.82)', t, 6);
+    } else if (affix === 'mohist_box') {
+      drawEliteHoverRing(ctx, r * 0.86, r * 1.24, 'rgba(245, 158, 11, 0.9)', 'rgba(52, 211, 153, 0.82)', t, 8);
+    } else if (affix === 'qin_vanguard') {
+      drawEliteHoverRing(ctx, r * 0.88, r * 1.26, 'rgba(217, 119, 6, 0.9)', 'rgba(56, 189, 248, 0.82)', t, 6);
     }
   }
 
@@ -319,6 +327,18 @@ export function drawLiveEliteRig(
       break;
     case 'vanguard':
       drawVanguardJuggernautChampion(ctx, e, r, t, anim, isHit, isSil, isChill);
+      break;
+    case 'star_jelly':
+      drawStarJellyChampion(ctx, e, r, t, anim, isHit, isSil, isChill);
+      break;
+    case 'neon_musician':
+      drawNeonMusicianChampion(ctx, r, t, anim, isHit, isSil, isChill);
+      break;
+    case 'mohist_box':
+      drawMohistBoxChampion(ctx, r, t, anim, isHit, isSil, isChill);
+      break;
+    case 'qin_vanguard':
+      drawQinVanguardChampion(ctx, e, r, t, anim, isHit, isSil, isChill);
       break;
   }
 
@@ -1121,4 +1141,558 @@ function drawVanguardJuggernautChampion(
     ctx.fill();
   }
   ctx.restore();
+}
+
+// ============================================================================
+// 6. star_jelly — 蓬莱星母（深海荧光仙灯水母 + 蓬莱玉冠 + 5 条柔美电光触须）
+// ============================================================================
+function drawStarJellyChampion(
+  ctx: CanvasRenderingContext2D,
+  e: EnemyEntity,
+  r: number,
+  t: number,
+  anim: EliteAnimPose,
+  isHit: boolean,
+  isSil: boolean,
+  isChill: boolean,
+): void {
+  const S = r / 28;
+  const ink = isHit ? '#ffffff' : isSil ? '#334155' : '#0f172a';
+  const fill = (c: string) => (isHit ? '#ffffff' : isSil ? '#334155' : isChill ? '#7dd3fc' : c);
+  const stroke = (c: string) => (isHit ? '#ffffff' : isSil ? '#475569' : c);
+  const breath = Math.sin(t * 4.2 + e.id) * 0.08 + (anim.state === 'cast' ? 0.14 : 0);
+
+  if (!isHit && !isSil && e.gravityPulseTimer && e.gravityPulseTimer > 0) {
+    const isPull = e.gravityPulseMode !== 'push';
+    const phase = (t * 2.4) % 1;
+    const rad = isPull ? (1 - phase) * 95 * S + 24 * S : phase * 95 * S + 24 * S;
+    ctx.save();
+    ctx.strokeStyle = isPull ? '#38bdf8' : '#c084fc';
+    ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.72;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, rad, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 1. 5 条柔美律动青紫荧光触须
+  for (let i = -2; i <= 2; i++) {
+    const bx = i * 6.5 * S;
+    const len = (24 + (2 - Math.abs(i)) * 4.5) * S;
+    const w1 = Math.sin(t * 5.2 + i * 1.1) * 7 * S;
+    const w2 = Math.cos(t * 4.6 + i * 0.9) * 8 * S;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 5.4 * S;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(bx, 4 * S);
+    ctx.bezierCurveTo(bx + w1, 12 * S, bx - w2, 18 * S, bx + w1 * 0.8, 4 * S + len);
+    ctx.stroke();
+
+    ctx.strokeStyle = stroke(i % 2 === 0 ? '#38bdf8' : '#c084fc');
+    ctx.lineWidth = 2.8 * S;
+    ctx.beginPath();
+    ctx.moveTo(bx, 4 * S);
+    ctx.bezierCurveTo(bx + w1, 12 * S, bx - w2, 18 * S, bx + w1 * 0.8, 4 * S + len);
+    ctx.stroke();
+
+    if (!isHit && !isSil) {
+      ctx.fillStyle = i % 2 === 0 ? '#e0f2fe' : '#f5d0fe';
+      ctx.beginPath();
+      ctx.arc(bx + w1 * 0.8, 4 * S + len, 2.8 * S, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // 2. 发光仙灯水母伞盖
+  ctx.save();
+  ctx.scale(1 + breath, 1 - breath * 0.65);
+  ctx.fillStyle = fill('#0284c7');
+  ctx.beginPath();
+  ctx.moveTo(-21 * S, 5 * S);
+  ctx.bezierCurveTo(-23 * S, -17 * S, -11 * S, -24 * S, 0, -24 * S);
+  ctx.bezierCurveTo(11 * S, -24 * S, 23 * S, -17 * S, 21 * S, 5 * S);
+  ctx.quadraticCurveTo(10 * S, 10 * S, 0, 6 * S);
+  ctx.quadraticCurveTo(-10 * S, 10 * S, -21 * S, 5 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+
+  if (!isHit && !isSil) {
+    ctx.fillStyle = '#a855f7';
+    ctx.beginPath();
+    ctx.ellipse(0, -10 * S, 13 * S, 9 * S, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e0f2fe';
+    ctx.beginPath();
+    ctx.arc(-6 * S, -14 * S, 3.2 * S, 0, Math.PI * 2);
+    ctx.arc(6 * S, -14 * S, 2.5 * S, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 蓬莱星冠顶饰
+  ctx.fillStyle = fill('#fde047');
+  ctx.beginPath();
+  ctx.moveTo(0, -33 * S);
+  ctx.lineTo(5 * S, -24 * S);
+  ctx.lineTo(0, -21 * S);
+  ctx.lineTo(-5 * S, -24 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  if (!isHit && !isSil) {
+    drawEliteVisor(ctx, -10 * S, -7 * S, 20 * S, 6.8 * S, '#38bdf8', '#e0f2fe', '#c084fc');
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// 7. neon_musician — 霓虹乐伎（敦煌飞天机娘 + 飘逸电子混天绫 + 全息霓虹琵琶）
+// ============================================================================
+function drawNeonMusicianChampion(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  t: number,
+  anim: EliteAnimPose,
+  isHit: boolean,
+  isSil: boolean,
+  isChill: boolean,
+): void {
+  const S = r / 28;
+  const ink = isHit ? '#ffffff' : isSil ? '#334155' : '#0f172a';
+  const fill = (c: string) => (isHit ? '#ffffff' : isSil ? '#334155' : isChill ? '#7dd3fc' : c);
+  const stroke = (c: string) => (isHit ? '#ffffff' : isSil ? '#475569' : c);
+  const castBoost = anim.state === 'cast' ? 1 : 0;
+
+  // 1. 飘逸双拱「敦煌电子混天绫」
+  const ribWave = Math.sin(t * 4.8) * 5 * S;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 8.4 * S;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-26 * S, 12 * S + ribWave);
+  ctx.bezierCurveTo(-28 * S, -22 * S, 28 * S, -22 * S, 26 * S, 12 * S - ribWave);
+  ctx.stroke();
+
+  ctx.strokeStyle = stroke('#34d399');
+  ctx.lineWidth = 4.6 * S;
+  ctx.beginPath();
+  ctx.moveTo(-26 * S, 12 * S + ribWave);
+  ctx.bezierCurveTo(-28 * S, -22 * S, 28 * S, -22 * S, 26 * S, 12 * S - ribWave);
+  ctx.stroke();
+
+  // 2. 飞天霓虹金羽裙甲躯干
+  ctx.fillStyle = fill('#0f766e');
+  ctx.beginPath();
+  ctx.moveTo(-10 * S, -3 * S);
+  ctx.lineTo(10 * S, -3 * S);
+  ctx.lineTo(14 * S, 17 * S);
+  ctx.lineTo(0, 22 * S);
+  ctx.lineTo(-14 * S, 17 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  ctx.fillStyle = fill('#fbbf24');
+  ctx.beginPath();
+  ctx.moveTo(-8 * S, -2 * S);
+  ctx.lineTo(0, 7 * S);
+  ctx.lineTo(8 * S, -2 * S);
+  ctx.closePath();
+  ctx.fill();
+
+  // 3. 敦煌莲冠头部 + 金翠护目镜
+  ctx.fillStyle = fill('#fef3c7');
+  ctx.beginPath();
+  ctx.arc(0, -12 * S, 10.5 * S, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  ctx.fillStyle = fill('#f59e0b');
+  ctx.beginPath();
+  ctx.moveTo(-10 * S, -19 * S);
+  ctx.lineTo(0, -29 * S);
+  ctx.lineTo(10 * S, -19 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.9;
+  ctx.stroke();
+
+  if (!isHit && !isSil) {
+    drawEliteVisor(ctx, -8.5 * S, -15 * S, 17 * S, 6.2 * S, '#fbbf24', '#fef08a', '#34d399');
+  }
+
+  // 4. 斜抱「全息霓虹琵琶」
+  ctx.save();
+  ctx.translate(7 * S, 4 * S - castBoost * 3 * S);
+  ctx.rotate(-0.48 + Math.sin(t * 6.5) * 0.08);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 5.4 * S;
+  ctx.beginPath();
+  ctx.moveTo(0, -20 * S);
+  ctx.lineTo(0, 4 * S);
+  ctx.stroke();
+  ctx.strokeStyle = stroke('#fde047');
+  ctx.lineWidth = 2.4 * S;
+  ctx.beginPath();
+  ctx.moveTo(0, -20 * S);
+  ctx.lineTo(0, 4 * S);
+  ctx.stroke();
+  ctx.fillStyle = fill('#f59e0b');
+  ctx.beginPath();
+  ctx.ellipse(0, 8 * S, 8.5 * S, 11.5 * S, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+  if (!isHit && !isSil) {
+    ctx.strokeStyle = '#6ee7b7';
+    ctx.lineWidth = 1.3;
+    for (const sx of [-2.4 * S, 0, 2.4 * S]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -14 * S);
+      ctx.lineTo(sx, 15 * S);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// 8. 特殊事件怪 · 黄金盗宝怪（经典超大鼓囊发光金袋 + 尖耳赛博盗贼兜帽 + 极速倒腾小短腿！）
+// ============================================================================
+export function drawLootGoblinRig(
+  ctx: CanvasRenderingContext2D,
+  e: EnemyEntity,
+  r: number,
+  bodyCol: string,
+  t: number,
+): void {
+  const S = r / 20;
+  const isHit = bodyCol === '#ffffff';
+  const isSil = bodyCol === '#334155';
+  const isChill = bodyCol === '#7dd3fc';
+  const ink = isHit ? '#ffffff' : isSil ? '#334155' : '#0f172a';
+  const fill = (c: string) => (isHit ? '#ffffff' : isSil ? '#334155' : isChill ? '#7dd3fc' : c);
+  const runBounce = Math.abs(Math.sin(e.walkPhase * 1.4)) * 4.5 * S;
+  const sackRock = Math.sin(e.walkPhase * 1.4) * 0.16;
+
+  ctx.save();
+  ctx.translate(0, -runBounce);
+
+  if (!isHit && !isSil) {
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.82)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(0, 15 * S + runBounce, 18 * S, 7 * S, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  for (const side of [-1, 1]) {
+    const legPhase = e.walkPhase * 1.6 + (side > 0 ? 0 : Math.PI);
+    const lx = side * 4.5 * S + Math.cos(legPhase) * 6.5 * S;
+    const ly = 12 * S + Math.max(0, Math.sin(legPhase)) * -5 * S;
+    ctx.fillStyle = fill('#334155');
+    ctx.beginPath();
+    ctx.ellipse(lx, ly, 4.8 * S, 3.2 * S, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+  }
+
+  // 背上扛着的「比身子还大的鼓囊发光鎏金大钱袋」
+  ctx.save();
+  ctx.translate(-9 * S, -4 * S);
+  ctx.rotate(-0.22 + sackRock);
+  ctx.fillStyle = fill('#d97706');
+  ctx.beginPath();
+  ctx.ellipse(0, 2 * S, 15 * S, 14.5 * S, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  if (!isHit && !isSil) {
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.ellipse(-2 * S, -1 * S, 10.5 * S, 9.5 * S, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef08a';
+    ctx.beginPath();
+    ctx.arc(-4 * S, -13 * S, 4.2 * S, 0, Math.PI * 2);
+    ctx.arc(2 * S, -14.5 * S, 4.6 * S, 0, Math.PI * 2);
+    ctx.arc(7 * S, -11.5 * S, 3.6 * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.fillStyle = '#38bdf8';
+    ctx.beginPath();
+    ctx.moveTo(1 * S, -21 * S);
+    ctx.lineTo(5 * S, -16.5 * S);
+    ctx.lineTo(1 * S, -12.5 * S);
+    ctx.lineTo(-3 * S, -16.5 * S);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+  }
+  ctx.fillStyle = fill('#f43f5e');
+  ctx.beginPath();
+  ctx.roundRect(-8 * S, -11.5 * S, 16 * S, 4.2 * S, 2 * S);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.restore();
+
+  // 前倾奔跑的小贼躯干 + 尖耳赛博兜帽 + 狡黠护目镜
+  ctx.fillStyle = fill('#1e293b');
+  ctx.beginPath();
+  ctx.roundRect(-2 * S, -2 * S, 14 * S, 13 * S, 5 * S);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = fill('#10b981');
+    ctx.beginPath();
+    ctx.moveTo(5 * S, -10 * S);
+    ctx.lineTo((side > 0 ? 18 : -4) * S, -16 * S);
+    ctx.lineTo(8 * S, -5 * S);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = fill('#b91c1c');
+  ctx.beginPath();
+  ctx.arc(6 * S, -9 * S, 9.5 * S, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+
+  if (!isHit && !isSil) {
+    drawEliteVisor(ctx, 2 * S, -12 * S, 12.5 * S, 5.2 * S, '#fbbf24', '#fef08a', '#38bdf8');
+  }
+
+  if (!isHit && !isSil && e.goblinEscapeTimer !== undefined && e.goblinEscapeMax) {
+    const pct = clamp01(e.goblinEscapeTimer / e.goblinEscapeMax);
+    const barW = 34 * S;
+    const barY = -28 * S;
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.82)';
+    ctx.beginPath();
+    ctx.roundRect(-barW * 0.5, barY, barW, 5, 2.5);
+    ctx.fill();
+    ctx.fillStyle = pct < 0.3 ? '#f43f5e' : '#fde047';
+    ctx.beginPath();
+    ctx.roundRect(-barW * 0.5 + 1, barY + 1, Math.max(2, (barW - 2) * pct), 3, 1.5);
+    ctx.fill();
+  }
+
+  if (!isHit && !isSil) {
+    const sp = (t * 3.2) % 1;
+    ctx.fillStyle = '#fef08a';
+    ctx.globalAlpha = Math.sin(sp * Math.PI);
+    ctx.beginPath();
+    ctx.arc(-18 * S, -14 * S - sp * 10 * S, 2.5 * S, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ============================================================================
+// 9. mohist_box — 墨家千机匣（悬浮墨家鲁班魔方 + 四面翻折机翼 + 翡翠齿轮核心）
+// ============================================================================
+function drawMohistBoxChampion(
+  ctx: CanvasRenderingContext2D,
+  r: number,
+  t: number,
+  anim: EliteAnimPose,
+  isHit: boolean,
+  isSil: boolean,
+  isChill: boolean,
+): void {
+  const S = r / 28;
+  const ink = isHit ? '#ffffff' : isSil ? '#334155' : '#0f172a';
+  const fill = (c: string) => (isHit ? '#ffffff' : isSil ? '#334155' : isChill ? '#7dd3fc' : c);
+  const openAmt = anim.state === 'cast' || anim.state === 'windup' ? 1 : 0.15 + Math.sin(t * 3.2) * 0.08;
+
+  // 1. 四面翻折鲁班机关翼板（施法召唤机关鸟时向外大张！）
+  for (let k = 0; k < 4; k++) {
+    const a = (k / 4) * Math.PI * 2 + Math.PI * 0.25 + t * 0.35;
+    const dist = (15 + openAmt * 11) * S;
+    ctx.save();
+    ctx.rotate(a);
+    ctx.translate(dist, 0);
+    ctx.fillStyle = fill('#78350f');
+    ctx.beginPath();
+    ctx.roundRect(-5 * S, -11 * S, 10 * S, 22 * S, 3 * S);
+    ctx.fill();
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    if (!isHit && !isSil) {
+      ctx.fillStyle = '#fbbf24';
+      ctx.fillRect(-2 * S, -7 * S, 4 * S, 14 * S);
+    }
+    ctx.restore();
+  }
+
+  // 2. 墨家黑金魔方主匣
+  ctx.fillStyle = fill('#1e293b');
+  ctx.beginPath();
+  ctx.roundRect(-17 * S, -17 * S, 34 * S, 34 * S, 6 * S);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.8;
+  ctx.stroke();
+
+  // 鎏金榫卯镶边
+  ctx.strokeStyle = isHit ? '#ffffff' : '#f59e0b';
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(-12 * S, -12 * S, 24 * S, 24 * S);
+
+  // 3. 中央旋转翡翠机关齿轮核 + 赛博光眸
+  if (!isHit && !isSil) {
+    ctx.save();
+    ctx.rotate(t * (2.2 + openAmt * 3.5));
+    ctx.fillStyle = '#34d399';
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2;
+      ctx.fillRect(Math.cos(a) * 6 * S - 2.5 * S, Math.sin(a) * 6 * S - 2.5 * S, 5 * S, 5 * S);
+    }
+    ctx.beginPath();
+    ctx.arc(0, 0, 7 * S, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    drawEliteVisor(ctx, -9 * S, -3.5 * S, 18 * S, 7 * S, '#10b981', '#fef08a', '#f59e0b');
+  }
+}
+
+// ============================================================================
+// 10. qin_vanguard — 秦铠重卫（玄金秦铠 + 正面巨型玄金方盾 + 激光长戟 + 背部过热能源匣）
+// ============================================================================
+function drawQinVanguardChampion(
+  ctx: CanvasRenderingContext2D,
+  e: EnemyEntity,
+  r: number,
+  _t: number,
+  anim: EliteAnimPose,
+  isHit: boolean,
+  isSil: boolean,
+  isChill: boolean,
+): void {
+  const S = r / 28;
+  const ink = isHit ? '#ffffff' : isSil ? '#334155' : '#0f172a';
+  const fill = (c: string) => (isHit ? '#ffffff' : isSil ? '#334155' : isChill ? '#7dd3fc' : c);
+  const stroke = (c: string) => (isHit ? '#ffffff' : isSil ? '#475569' : c);
+  const isOverheat = (e.overheatTimer ?? 0) > 0;
+
+  // 1. 背部高亮橙金能源匣（过热露背核时剧烈亮起，诱导绕背切核！）
+  ctx.fillStyle = fill(isOverheat ? '#fde047' : '#ea580c');
+  ctx.beginPath();
+  ctx.roundRect(-21 * S, -8 * S, 10 * S, 16 * S, 3 * S);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.0;
+  ctx.stroke();
+
+  // 2. 玄黑鎏金秦代鱼鳞重甲躯干
+  ctx.fillStyle = fill('#334155');
+  ctx.beginPath();
+  ctx.roundRect(-13 * S, -7 * S, 26 * S, 24 * S, 6 * S);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.fillStyle = fill('#d97706');
+  ctx.fillRect(-11 * S, 1 * S, 22 * S, 4 * S);
+  ctx.fillRect(-11 * S, 9 * S, 22 * S, 4 * S);
+
+  // 3. 秦汉朱缨战盔 + 霓虹护目镜
+  ctx.fillStyle = fill('#1e293b');
+  ctx.beginPath();
+  ctx.arc(0, -14 * S, 11 * S, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 2.4;
+  ctx.stroke();
+  // 红金盔缨
+  ctx.fillStyle = fill('#dc2626');
+  ctx.beginPath();
+  ctx.moveTo(-4 * S, -24 * S);
+  ctx.quadraticCurveTo(-16 * S, -34 * S, -22 * S, -20 * S);
+  ctx.lineTo(-10 * S, -21 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  if (!isHit && !isSil) {
+    drawEliteVisor(ctx, -6 * S, -17 * S, 15 * S, 6 * S, '#f59e0b', '#fef08a', '#38bdf8');
+  }
+
+  // 4. 右手持「青金激光长戟」（突刺时前伸！）
+  const thrust = anim.state === 'slash' ? 12 * S : 0;
+  ctx.save();
+  ctx.translate(4 * S + thrust, 6 * S);
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 5 * S;
+  ctx.beginPath();
+  ctx.moveTo(-18 * S, 0);
+  ctx.lineTo(28 * S, 0);
+  ctx.stroke();
+  ctx.strokeStyle = stroke('#fbbf24');
+  ctx.lineWidth = 2.2 * S;
+  ctx.beginPath();
+  ctx.moveTo(-18 * S, 0);
+  ctx.lineTo(28 * S, 0);
+  ctx.stroke();
+  ctx.fillStyle = fill('#38bdf8');
+  ctx.beginPath();
+  ctx.moveTo(22 * S, -9 * S);
+  ctx.lineTo(36 * S, 0);
+  ctx.lineTo(22 * S, 6 * S);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.restore();
+
+  // 5. 正面「巨型玄金方盾」（抗伤 50%！过热时微收）
+  if (!isOverheat) {
+    ctx.save();
+    ctx.translate(18 * S, 2 * S);
+    ctx.fillStyle = fill('#92400e');
+    ctx.beginPath();
+    ctx.roundRect(-5 * S, -16 * S, 11 * S, 32 * S, 3 * S);
+    ctx.fill();
+    ctx.strokeStyle = stroke('#38bdf8');
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+    if (!isHit && !isSil) {
+      ctx.fillStyle = '#fde047';
+      ctx.fillRect(-1.5 * S, -10 * S, 3 * S, 20 * S);
+    }
+    ctx.restore();
+  }
 }

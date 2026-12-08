@@ -94,7 +94,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     id: 'shadow_king',
     name: '影皇灵猫',
     title: '渊紫星穹双阶王者',
-    tagline: '开局双二阶神器 · 瞬步起终点双影阵连闪绝狱',
+    tagline: '开局双二阶神器 · 瞬步起终点双影阵连闪星阵',
     rarity: '稀有',
     defaultSkinId: 'shadow_king_default',
     starterWeapons: [
@@ -110,7 +110,7 @@ export const HEROES: Record<HeroId, HeroDef> = {
     skill: {
       kind: 'shadow_twin_slash',
       icon: '🌌',
-      name: '影界绝狱',
+      name: '影界星域',
       cooldownSec: 6.0,
       description: '瞬步并在起点与终点各布下 3.5 秒虚空引力影阵连续次元斩（至多共存 4 座，超限引爆旧阵终结斩；释放即进冷却）',
     },
