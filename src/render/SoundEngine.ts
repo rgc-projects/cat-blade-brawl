@@ -4948,8 +4948,8 @@ export class SoundEngine {
             this.tone(f, f * 1.004, 0.84, 'triangle', 0.16, 0.28 + idx * 0.04, 3600, 'critical');
           });
         } else {
-          // 虚空猫王终结：史诗超新星 + 霓虹晶碎星雨 + D 大调凯旋强力和弦（纯净正弦低音，手机外放零锯齿破音）
-          this.tone(104, 34, 0.72, 'sine', 0.3, 0, undefined, 'critical');
+          // 虚空猫王终结：史诗超新星 + 霓虹晶碎星雨 + D 大调凯旋强力和弦
+          this.tone(104, 28, 0.85, 'sawtooth', 0.28, 0, 520, 'critical');
           this.noiseBurst(6400, 1600, 0.36, 0.26, 'highpass', 1.2, 0.02, 'critical');
           [1567.98, 2093.0, 2637.02, 3135.96].forEach((f, idx) => {
             this.tone(f, f * 0.96, 0.28, 'sine', 0.15, 0.12 + idx * 0.075, undefined, 'critical');
@@ -4995,12 +4995,12 @@ export class SoundEngine {
             this.tone(f, f * 1.04, 0.28, 'triangle', 0.16, idx * 0.03, 3600, 'critical');
           });
         } else if (h === 'mecha_cat') {
-          // 雷霆机甲猫·天雷劫域：纯净重雷低冲 + 三连高压电弧（杜绝手机外放低频锯齿噗噗声）
-          this.tone(165, 62, 0.24, 'sine', 0.24, 0, undefined, 'critical');
+          // 雷霆机甲猫·天雷劫域：机甲重雷低炮 + 三连高压电弧
+          this.tone(110, 26, 0.48, 'sawtooth', 0.2, 0, 900, 'critical');
           this.noiseBurst(6200, 2200, 0.055, 0.24, 'bandpass', 3.6, 0.02, 'critical');
           this.noiseBurst(7400, 2600, 0.05, 0.2, 'bandpass', 4.0, 0.09, 'critical');
           [293.66, 440, 880, 1318.5].forEach((f, idx) => {
-            this.tone(f, f * 0.99, 0.26, 'triangle', 0.15, idx * 0.03, 4200, 'critical');
+            this.tone(f, f * 0.98, 0.26, 'triangle', 0.15, idx * 0.03, 4200, 'critical');
           });
         } else if (h === 'frost_blade') {
           // 霜月剑猫·极寒冰域：寒风展开 + 冰晶清铃
@@ -5015,12 +5015,12 @@ export class SoundEngine {
             this.tone(f, f * 1.03, 0.18, 'triangle', 0.16, 0.04 + idx * 0.035, 4600, 'critical');
           });
         } else if (h === 'shadow_king') {
-          // 影皇灵猫·影界星域：清冽次元双刃瞬切 + 虚空晶鸣五度和弦（移除低通锯齿波与漏气噪声，手机外放清脆通透）
-          this.noiseBurst(2200, 6800, 0.085, 0.2, 'highpass', 1.7, 0, 'critical');
-          this.noiseBurst(5400, 1800, 0.13, 0.17, 'bandpass', 2.6, 0.075, 'critical');
-          this.tone(220, 110, 0.22, 'sine', 0.2, 0, undefined, 'critical');
-          [440, 659.25, 880, 1318.5, 1760].forEach((f, idx) => {
-            this.tone(f, f * 1.008, 0.3, idx % 2 === 0 ? 'triangle' : 'sine', 0.14, idx * 0.026, 4600, 'critical');
+          // 影皇灵猫·影界星域：沿用初始星刃猫侠经典厚重疾斩骨架，中音略沉一全音并叠一层紧致双影回斩（厚实有剑气，无锯齿噗噗声）
+          this.noiseBurst(540, 3800, 0.15, 0.26, 'bandpass', 1.2, 0, 'critical');
+          this.noiseBurst(3000, 320, 0.28, 0.23, 'lowpass', 0.9, 0.08, 'critical');
+          this.noiseBurst(2400, 380, 0.18, 0.15, 'lowpass', 1.0, 0.15, 'critical');
+          [261.63, 392.0, 523.25, 622.25, 783.99].forEach((f, idx) => {
+            this.tone(f, f * 1.01, 0.31, idx % 2 === 0 ? 'triangle' : 'sine', 0.15, idx * 0.025, undefined, 'critical');
           });
         } else {
           // 星刃猫侠·瞬步斩（经典星穹疾斩和弦）
