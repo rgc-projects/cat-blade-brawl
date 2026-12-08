@@ -11346,50 +11346,176 @@ html.has-capsule .result-card-compact {
   box-shadow: none;
 }
 
-.launch-cta-stack {
+/* 皮肤解锁确认弹窗（AAA 居中预览 + 星尘/广告双通道，彻底不破坏大厅单行出战栏） */
+.skin-unlock-modal-card {
+  width: min(470px, calc(100vw - 24px));
+  max-height: calc(var(--app-h, 100vh) - 36px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
+  gap: 14px;
+}
+
+.skin-unlock-head-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.skin-rarity-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.skin-rarity-pill.is-rare {
+  background: rgba(56, 189, 248, 0.2);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.skin-rarity-pill.is-legend {
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #fde68a;
+}
+
+.skin-unlock-hero-sub {
+  font-size: 12px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+
+.skin-unlock-showcase {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: radial-gradient(circle at 22% 50%, rgba(56, 189, 248, 0.14), rgba(15, 23, 42, 0.78) 68%);
+}
+
+.skin-unlock-canvas {
+  width: 110px;
+  height: 98px;
   flex-shrink: 0;
 }
 
-.btn-skin-fallback-bar {
+.skin-unlock-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.skin-unlock-balance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.skin-unlock-balance span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #e9d5ff;
+}
+
+.skin-unlock-balance strong {
+  font-family: var(--font-mono);
+  color: #f8fafc;
+}
+
+.skin-unlock-note {
+  font-size: 11.5px;
+  color: #94a3b8;
+  line-height: 1.4;
+}
+
+.skin-unlock-prog-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding-top: 2px;
+}
+
+.skin-unlock-prog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.skin-unlock-prog-row strong {
+  color: #fde68a;
+  font-family: var(--font-mono);
+}
+
+.skin-unlock-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.skin-unlock-actions .btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 58px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  white-space: nowrap;
+}
+
+.skin-act-main {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: clamp(12.5px, 3.2vw, 14px);
+  font-weight: 900;
+}
+
+.skin-act-sub {
+  font-size: 10.5px;
+  font-weight: 700;
+  opacity: 0.88;
+}
+
+.skin-modal-checkin-link {
+  width: 100%;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid rgba(244, 63, 94, 0.42);
-  background: rgba(244, 63, 94, 0.14);
-  color: #fda4af;
+  padding: 7px 12px;
+  border-radius: 9px;
+  border: 1px dashed rgba(250, 204, 21, 0.45);
+  background: rgba(245, 158, 11, 0.1);
+  color: #fde68a;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 
-.btn-skin-fallback-bar:hover {
-  background: rgba(244, 63, 94, 0.24);
-  border-color: rgba(251, 113, 133, 0.72);
-  color: #ffe4e6;
+.skin-modal-checkin-link:hover {
+  background: rgba(245, 158, 11, 0.2);
+  border-color: rgba(250, 204, 21, 0.8);
 }
 
 @media (max-width: 900px) and (orientation: portrait), (max-width: 720px) {
-  .lobby-right .launch-dock .launch-cta-stack {
-    width: 100%;
-    align-items: stretch;
-  }
-
-  .lobby-right .launch-dock .btn-skin-fallback-bar {
-    width: 100%;
-    height: 32px;
-    font-size: 12px;
-  }
-
   .checkin-pill {
     padding: 4px 8px;
     font-size: 11.5px;
@@ -11651,8 +11777,8 @@ html.has-capsule .result-card-compact {
   text-align: center;
 }
 
-/* 桌面中宽屏与平板横屏：顶栏加入「签到」按钮后收紧间距并隐藏次要最高波次标签，确保 12+ 与设置按钮 0 裁切 */
-@media (max-width: 1380px) and (min-width: 721px) {
+/* 桌面全宽屏与平板横屏（因 .lobby-shell 最大宽度固定 1120px）：统一收起冗余的最高波次标签并收紧顶栏，确保 12+ 与设置按钮在 1024px~4K 下 0 裁切 */
+@media (min-width: 721px) {
   .lobby-topbar .topbar-best-wave {
     display: none;
   }

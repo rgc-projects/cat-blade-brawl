@@ -424,6 +424,7 @@ let bgmToastTimer: number | null = null;
 let jukeboxPreview: { theme: BgmTheme; mode: Exclude<BgmMode, 'silent'>; bossPhase: 1 | 2 | 3 } | null = null;
 let settingsOpen = false;
 let checkInModalOpen = false;
+let skinUnlockModalId: string | null = null;
 let settingsTab: SettingsTab = 'graphics';
 let pauseView: 'dps' | 'build' | 'settings' | 'confirm_quit' = 'dps';
 let pauseSettingsTab: PauseSettingsTab = 'graphics';
@@ -2153,7 +2154,9 @@ function renderLobbyOverlay(): void {
     ? `legal:${legalModal}`
     : checkInModalOpen
       ? 'checkin'
-      : resonanceGuideOpen
+      : skinUnlockModalId
+        ? `skin-unlock:${skinUnlockModalId}`
+        : resonanceGuideOpen
       ? `resonance-guide:${resonanceGuideTab}`
       : settingsOpen
         ? `settings:${settingsTab}`
@@ -2179,7 +2182,6 @@ function renderLobbyOverlay(): void {
   const activeSkin = SKIN_BY_ID[inspectedSkinId];
   const skinUnlocked = progressStore.isSkinUnlocked(inspectedSkinId);
   const skinInfo = progressStore.getSkinUnlockInfo(inspectedSkinId);
-  const canBuySkin = progressStore.canPurchaseSkinWithStardust(inspectedSkinId);
   const checkInState = progressStore.getDailyCheckInState();
   const unclaimedCount = progressStore.getUnclaimedQuestCount();
   const upgradeableTalentCount = TALENT_LIST.filter((td) => progressStore.canUpgradeTalent(td.id)).length;
@@ -2398,7 +2400,6 @@ function renderLobbyOverlay(): void {
 
   const savedRun = progressStore.loadRunCheckpoint();
   let ctaHtml = '';
-  let skinFallbackHtml = '';
   if (selectedDailyChallenge) {
     ctaHtml = `
       <button id="btn-start-daily-lobby" class="btn btn-primary" style="padding:12px 26px;font-size:15px;">
@@ -2423,25 +2424,12 @@ function renderLobbyOverlay(): void {
       }
     `;
   } else {
-    const adSkinLabel =
-      skinInfo.adNeeded <= 1
-        ? '广告免费解锁'
-        : `广告解锁 (${skinInfo.adDone}/${skinInfo.adNeeded})`;
     ctaHtml = `
-      ${
-        skinInfo.stardustCost > 0
-          ? `<button id="btn-cta-buy-skin" class="btn btn-stardust ${canBuySkin ? 'is-ready' : 'is-short'}" type="button">
-              ${ICONS.stardust(13)} ${skinInfo.stardustCost.toLocaleString('en-US')} 星尘兑换
-            </button>`
-          : ''
-      }
-      <button id="btn-cta-ad-skin" class="btn btn-ad" type="button">
-        ${ICONS.play(12)} ${adSkinLabel}
+      <button id="btn-open-skin-unlock" class="btn btn-ad" type="button">
+        ${ICONS.stardust(13)} 获取皮肤
       </button>
-    `;
-    skinFallbackHtml = `
-      <button id="btn-start-fallback" class="btn-skin-fallback-bar" type="button">
-        ${ICONS.play(11)} 暂不换装 · ${savedRun ? '原皮开启新局' : '原皮直接出战'}
+      <button id="btn-start-fallback" class="btn btn-primary" type="button">
+        ${ICONS.play(13)} ${savedRun ? '原皮开启新局' : '原皮直接出战'}
       </button>
     `;
   }
@@ -2698,6 +2686,84 @@ function renderLobbyOverlay(): void {
         `;
       })()
     : '';
+
+  const skinUnlockModalHtml = (() => {
+    if (!skinUnlockModalId) return '';
+    const mSkin = SKIN_BY_ID[skinUnlockModalId];
+    if (!mSkin || progressStore.isSkinUnlocked(mSkin.id)) return '';
+    const mHero = HEROES[mSkin.heroId];
+    const mInfo = progressStore.getSkinUnlockInfo(mSkin.id);
+    const mCanBuy = progressStore.canPurchaseSkinWithStardust(mSkin.id);
+    const mMissing = Math.max(0, mInfo.stardustCost - snap.stardust);
+    const hasFreeProgressPath =
+      mSkin.unlock.killsRequired !== undefined ||
+      mSkin.unlock.endlessWaveRequired !== undefined ||
+      mSkin.unlock.chapterClearRequired !== undefined;
+    const progressPct = Math.round(Math.max(0, Math.min(1, mInfo.ratio)) * 100);
+    const adLabel =
+      mInfo.adNeeded <= 1 ? '看 1 次广告免费解锁' : `看广告免费解锁 (${mInfo.adDone}/${mInfo.adNeeded})`;
+    const rarityClass = mSkin.rarity === '传说' ? 'is-legend' : 'is-rare';
+    const checkInShortcutHtml =
+      !mCanBuy && (checkInState.canClaimBaseToday || checkInState.canCatchUpDoubleToday)
+        ? `<button id="btn-skin-modal-go-checkin" class="skin-modal-checkin-link" type="button">${ICONS.gift(12)} ${checkInState.canClaimBaseToday ? `去每日签到领 +${checkInState.todayReward.baseStardust * 2} 星尘 ›` : `去签到补领 +${checkInState.todayReward.baseStardust} 星尘 ›`}</button>`
+        : '';
+
+    return `
+      <div class="modal-backdrop" id="skin-unlock-backdrop">
+        <div class="modal-card skin-unlock-modal-card">
+          <div class="modal-header">
+            <div class="skin-unlock-head-title">
+              <span class="skin-rarity-pill ${rarityClass}">${mSkin.rarity}涂装</span>
+              <span class="brand-title" style="font-size:19px;">${mSkin.name}</span>
+              <span class="skin-unlock-hero-sub">${mHero.name}</span>
+            </div>
+            <button id="btn-close-skin-unlock" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+          </div>
+
+          <div class="skin-unlock-showcase">
+            <canvas class="skin-unlock-canvas" data-portrait-hero="${mSkin.heroId}" data-portrait-skin="${mSkin.id}" data-portrait-scale="1.28" data-w="120" data-h="106"></canvas>
+            <div class="skin-unlock-meta">
+              <div class="skin-unlock-balance">
+                当前拥有：<span>${ICONS.stardust(13)} <strong>${snap.stardust.toLocaleString('en-US')}</strong> 星尘</span>
+              </div>
+              <div class="skin-unlock-note">纯外观与专属技能特效配色 · 永久解锁不限时</div>
+              ${
+                hasFreeProgressPath
+                  ? `
+                    <div class="skin-unlock-prog-box">
+                      <div class="skin-unlock-prog-row">
+                        <span>实力免费解锁</span>
+                        <strong>${mInfo.statusText}</strong>
+                      </div>
+                      <div class="prog-track"><div class="prog-fill" style="width:${progressPct}%"></div></div>
+                    </div>
+                  `
+                  : ''
+              }
+            </div>
+          </div>
+
+          <div class="skin-unlock-actions">
+            ${
+              mInfo.stardustCost > 0
+                ? `
+                  <button id="btn-modal-buy-skin" class="btn btn-stardust ${mCanBuy ? 'is-ready' : 'is-short'}" type="button">
+                    <span class="skin-act-main">${ICONS.stardust(14)} ${mInfo.stardustCost.toLocaleString('en-US')} 星尘兑换</span>
+                    <span class="skin-act-sub">${mCanBuy ? '星尘充足 · 立即穿戴' : `还差 ${mMissing.toLocaleString('en-US')} 星尘`}</span>
+                  </button>
+                `
+                : ''
+            }
+            <button id="btn-modal-ad-skin" class="btn btn-ad" type="button">
+              <span class="skin-act-main">${ICONS.play(12)} ${adLabel}</span>
+              <span class="skin-act-sub">${mInfo.adNeeded <= 1 ? '省下全部星尘 · 立即可用' : '进度永久保留 · 支持分天累计'}</span>
+            </button>
+          </div>
+          ${checkInShortcutHtml}
+        </div>
+      </div>
+    `;
+  })();
 
   const dailyChestPct = Math.min(100, Math.round((dailyChest.completedCount / dailyChest.target) * 100));
   const dailyChestHtml = `
@@ -3443,16 +3509,13 @@ function renderLobbyOverlay(): void {
                     : !heroUnlocked
                       ? `解锁条件：${heroInfo.statusText}（${Math.round(heroInfo.ratio * 100)}%）`
                       : !skinUnlocked
-                        ? `皮肤「${activeSkin.name}」：${skinInfo.statusText}${skinInfo.stardustCost > 0 ? ` · 可星尘兑换或看 ${skinInfo.adNeeded} 次广告解锁` : ''}`
+                        ? `预览「${activeSkin.name}」：${skinInfo.statusText} · 点击左侧「获取皮肤」查看兑换方式`
                         : isTouchMode
                           ? '单指滑动走位 · 点击右下键释放主动技'
                           : 'WASD / 方向键走位 · 空格释放主动技'
                 }</span>
               </div>
-              <div class="launch-cta-stack ${skinFallbackHtml ? 'has-fallback' : ''}">
-                <div class="btn-row">${ctaHtml}</div>
-                ${skinFallbackHtml}
-              </div>
+              <div class="btn-row">${ctaHtml}</div>
             </div>
           </div>
         </div>
@@ -4356,6 +4419,7 @@ function renderLobbyOverlay(): void {
 
       ${mobDrawerHtml}
       ${checkInModalHtml}
+      ${skinUnlockModalHtml}
       ${overwriteRunModalHtml}
       ${settingsModalHtml}
       ${loadoutModalHtml}
@@ -5470,9 +5534,37 @@ function renderLobbyOverlay(): void {
     if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
-  document.getElementById('btn-cta-buy-skin')?.addEventListener('click', () => {
+  document.getElementById('btn-open-skin-unlock')?.addEventListener('click', () => {
     if (adManager.isBusy()) return;
-    const targetSkinId = inspectedSkinId;
+    sound.playUiClick();
+    skinUnlockModalId = inspectedSkinId;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-skin-unlock')?.addEventListener('click', () => {
+    sound.playUiClick();
+    skinUnlockModalId = null;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('skin-unlock-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      skinUnlockModalId = null;
+      renderLobbyOverlay();
+    }
+  });
+
+  document.getElementById('btn-skin-modal-go-checkin')?.addEventListener('click', () => {
+    sound.playUiClick();
+    skinUnlockModalId = null;
+    checkInModalOpen = true;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-modal-buy-skin')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
+    const targetSkinId = skinUnlockModalId ?? inspectedSkinId;
     const targetSkin = SKIN_BY_ID[targetSkinId];
     const res = progressStore.purchaseSkinWithStardust(targetSkinId);
     if (!res.ok) {
@@ -5482,14 +5574,15 @@ function renderLobbyOverlay(): void {
       }
       return;
     }
+    skinUnlockModalId = null;
     sound.play('merge');
     showToast(`已兑换并穿戴「${targetSkin?.name ?? '新皮肤'}」（-${res.cost} 星尘）`);
     if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
-  document.getElementById('btn-cta-ad-skin')?.addEventListener('click', async () => {
+  document.getElementById('btn-modal-ad-skin')?.addEventListener('click', async () => {
     if (adManager.isBusy()) return;
-    const targetSkinId = inspectedSkinId;
+    const targetSkinId = skinUnlockModalId ?? inspectedSkinId;
     const ok = await adManager.showRewardedVideo('unlock_skin');
     if (!ok) {
       showAdFailureToast();
@@ -5498,6 +5591,7 @@ function renderLobbyOverlay(): void {
     const res = progressStore.recordSkinAdWatch(targetSkinId);
     sound.play('merge');
     if (res.unlocked) {
+      skinUnlockModalId = null;
       showToast(`已解锁并穿戴皮肤「${SKIN_BY_ID[targetSkinId]?.name ?? '新皮肤'}」！`);
     } else {
       showToast(`皮肤解锁进度 ${res.done}/${res.needed}，再看 ${res.needed - res.done} 次即可永久解锁`);
