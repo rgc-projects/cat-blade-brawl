@@ -1971,8 +1971,7 @@ export class GameEngine {
       this.shopFreeRerollsUsed += 1;
       this.shopFreeRerollsTotalUsed += 1;
     } else {
-      if (this.shopGoldRerollsUsed >= this.maxGoldRerollsPerWave) return false;
-      if (this.gold < this.shopRerollCost) return false;
+      if (!this.canGoldRerollShop()) return false;
       this.gold -= this.shopRerollCost;
       this.syncGoldBastionHp();
       this.shopGoldRerollsUsed += 1;
@@ -2261,12 +2260,12 @@ export class GameEngine {
     this.playerInvincibleTimer = 2.6;
     this.phase = 'combat';
 
-    // 震飞/清除周围 260px 常规妖灵（保留 Boss 与猫神护盾充能塔不被白嫖清除），并清空敌弹/红圈/旋转激光
+    // 震飞/清除周围 260px 常规妖灵（保留 Boss、猫神护盾充能塔与阴阳双子望舒不被白嫖误删），并清空敌弹/红圈/旋转激光/预警线/星盘
     for (let i = this.enemies.length - 1; i >= 0; i--) {
       const e = this.enemies[i];
       const d = Math.hypot(e.x - this.playerX, e.y - this.playerY);
       if (d < 260) {
-        if (e.isBoss) {
+        if (e.isBoss || e.bossNodeKind === 'moon_twin') {
           const ang = Math.atan2(e.y - this.playerY, e.x - this.playerX);
           e.knockVx = Math.cos(ang) * 420;
           e.knockVy = Math.sin(ang) * 420;
@@ -2279,6 +2278,8 @@ export class GameEngine {
     this.projectiles = this.projectiles.filter((p) => !p.fromEnemy);
     this.hazards = [];
     this.rotatingLasers = [];
+    this.bossLines = [];
+    this.astrolabeZones = [];
     this.emitRing(this.playerX, this.playerY, '#22d3ee', 140);
     this.triggerShake(0.3, 8);
     this.onSound?.('merge');
@@ -6518,20 +6519,28 @@ export class GameEngine {
   /** 统一结算并移除所有 hp <= 0 的敌人（先摘除再结算，确保每只敌人至多且恰好结算一次） */
   private flushDeadEnemies(): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (i >= this.enemies.length) i = this.enemies.length - 1;
+      if (i < 0) break;
       const e = this.enemies[i];
+      if (!e) continue;
       if (e.hp <= 0) {
         this.enemies.splice(i, 1);
         this.handleEnemyKilled(e);
+        if (i > this.enemies.length) i = this.enemies.length;
       }
     }
   }
 
   private updateEnemies(dt: number): void {
     for (let i = this.enemies.length - 1; i >= 0; i--) {
+      if (i >= this.enemies.length) i = this.enemies.length - 1;
+      if (i < 0) break;
       const e = this.enemies[i];
+      if (!e) continue;
       if (e.hp <= 0) {
         this.enemies.splice(i, 1);
         this.handleEnemyKilled(e);
+        if (i > this.enemies.length) i = this.enemies.length;
         continue;
       }
 
@@ -6640,6 +6649,7 @@ export class GameEngine {
           if (e.hp <= 0) {
             this.enemies.splice(i, 1);
             this.handleEnemyKilled(e);
+            if (i > this.enemies.length) i = this.enemies.length;
             continue;
           }
         }
@@ -8383,7 +8393,10 @@ export class GameEngine {
             const sunOrb = this.enemies.find((en) => en.bossNodeKind === 'sun_orb' && en.hp > 0);
             if (sunOrb && Math.hypot(sunOrb.x - e.x, sunOrb.y - e.y) < 58) {
               const orbIdx = this.enemies.indexOf(sunOrb);
-              if (orbIdx >= 0) this.enemies.splice(orbIdx, 1);
+              if (orbIdx >= 0) {
+                this.enemies.splice(orbIdx, 1);
+                if (orbIdx <= i) i -= 1;
+              }
               e.hp = Math.min(e.maxHp, Math.round(e.hp + e.maxHp * 0.04));
               e.bossFrenzyTimer = 4.2;
               this.pushShockwave({
@@ -10090,9 +10103,16 @@ export class GameEngine {
             }
             this.emitRing(e.x, e.y, '#fbbf24', 115);
           } else {
-            // Skill A：金弦护佑连线（向至多 3 名附近友军提供 3.2s 护盾减伤 + 持续回血！）
+            // Skill A：金弦护佑连线（向至多 3 名附近非首领友军提供 3.2s 护盾减伤 + 持续回血，绝不给 Boss 奶血！）
             const allies = this.enemies
-              .filter((ally) => ally.id !== e.id && ally.hp > 0 && !ally.bossNodeKind && Math.hypot(ally.x - e.x, ally.y - e.y) <= 340)
+              .filter(
+                (ally) =>
+                  ally.id !== e.id &&
+                  ally.hp > 0 &&
+                  !ally.isBoss &&
+                  !ally.bossNodeKind &&
+                  Math.hypot(ally.x - e.x, ally.y - e.y) <= 340,
+              )
               .sort((a, b) => Math.hypot(a.x - e.x, a.y - e.y) - Math.hypot(b.x - e.x, b.y - e.y))
               .slice(0, 3);
             e.healerLinkTargetIds = allies.map((a) => a.id);
@@ -11642,6 +11662,8 @@ export class GameEngine {
     this.projectiles = [];
     this.rotatingLasers = [];
     this.hazards = [];
+    this.bossLines = [];
+    this.astrolabeZones = [];
     this.ultZones = [];
     this.onSound?.('wave_clear');
 

@@ -5060,4 +5060,79 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     }
     expect(midBoss!.hp).toBeLessThanOrEqual(0);
   });
+
+  it('hardens V1.50 audit invariants: boss-node death loop safety, revive preserves moon_twin & clears telegraphs, neon_musician ignores Boss, fate_shelf blocks rerollShop', () => {
+    const idle = { moveX: 0, moveY: 0, aimWorldX: null, aimWorldY: null, manualAim: false };
+    const eng = new GameEngine(() => 0.3);
+    eng.startNewRun('star_cat', undefined, {}, {
+      dailyChallenge: {
+        ...getDailyChallengeSpec('2026-12-08'),
+        mutatorIds: ['greed_feast', 'fate_shelf'],
+      },
+    });
+    // 1. 命运货架内核级禁止手动刷新
+    eng.phase = 'shop';
+    eng.gold = 999;
+    expect(eng.canGoldRerollShop()).toBe(false);
+    expect(eng.rerollShop(false)).toBe(false);
+
+    // 2. 击杀带多个伴生节点的 Boss（且节点位于数组前部）时，flushDeadEnemies / updateEnemies 绝不越界崩溃
+    eng.phase = 'combat';
+    eng.enemies = [];
+    const spider = eng.spawnEnemyAt('boss_spider', eng.playerX + 350, eng.playerY, false);
+    const cocoon1 = eng.spawnEnemyAt('slime', eng.playerX + 200, eng.playerY, false);
+    cocoon1.bossNodeKind = 'lantern_cocoon';
+    cocoon1.bossNodeOwnerId = spider.id;
+    const cocoon2 = eng.spawnEnemyAt('slime', eng.playerX + 240, eng.playerY, false);
+    cocoon2.bossNodeKind = 'lantern_cocoon';
+    cocoon2.bossNodeOwnerId = spider.id;
+    // 刻意将伴生节点排在 Boss 之前，制造 filter 缩表后索引越界的极端条件
+    eng.enemies = [cocoon1, cocoon2, spider];
+    spider.hp = 0;
+    expect(() => eng.step(0.016, idle)).not.toThrow();
+    expect(eng.enemies.some((en) => en.bossNodeOwnerId === spider.id)).toBe(false);
+
+    // 3. 广告复活保留阴阳双子伴生体「望舒」，并清空 bossLines & astrolabeZones
+    eng.enemies = [];
+    const twins = eng.spawnEnemyAt('boss_twins', eng.playerX + 120, eng.playerY, false);
+    const moon = eng.enemies.find((en) => en.bossNodeKind === 'moon_twin' && en.bossNodeOwnerId === twins.id);
+    expect(moon).toBeTruthy();
+    moon!.x = eng.playerX + 60;
+    moon!.y = eng.playerY;
+    eng.astrolabeZones.push({
+      id: 99901,
+      x: eng.playerX,
+      y: eng.playerY,
+      radius: 400,
+      safeAngle: 0,
+      safeHalfAngle: 0.4,
+      sectorCount: 12,
+      rotation: 0,
+      warmupSec: 1.0,
+      maxWarmupSec: 1.0,
+      detonateLife: 0.4,
+      maxDetonateLife: 0.4,
+      detonated: false,
+      damage: 40,
+      sourceBossId: twins.id,
+    });
+    eng.phase = 'defeat';
+    eng.revivedThisRun = false;
+    expect(eng.reviveWithAd()).toBe(true);
+    expect(eng.enemies.some((en) => en.bossNodeKind === 'moon_twin')).toBe(true);
+    expect(eng.astrolabeZones).toHaveLength(0);
+    expect(eng.bossLines).toHaveLength(0);
+
+    // 4. 霓虹乐师不会给 Boss 牵线奶血
+    eng.enemies = [];
+    const bossTarget = eng.spawnEnemyAt('boss_samurai', eng.playerX + 420, eng.playerY, false);
+    bossTarget.hp = Math.floor(bossTarget.maxHp * 0.6);
+    const musician = eng.spawnEnemyAt('slime', bossTarget.x + 80, bossTarget.y, true);
+    musician.eliteAffix = 'neon_musician';
+    musician.aiState = 'charge';
+    musician.eliteChargeSkill = 'primary';
+    musician.aiTimer = 0.01;
+    eng.step(0.02, idle);
+    expect(bossTarget.healerBuffTimer ?? 0).toBe(0);
+  });
 });
