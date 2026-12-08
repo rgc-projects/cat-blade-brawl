@@ -234,12 +234,12 @@ describe('Multi-Hero Skills & Dual-Track Skin Unlock System', () => {
     expect(earlyRun.newHeroes).toHaveLength(0);
     expect(earlyRun.newSkins).toHaveLength(0);
 
-    // 累计斩敌达 400 只 + 通关 CH.01「夜竹幽林」 -> 解锁赤焰狐忍、雷霆机甲猫、绯樱夜刃与鎏金星皇
+    // 累计斩敌达 400 只 + 通关 CH.01「夜竹幽林」 -> 解锁赤焰狐忍、雷霆机甲猫与新人破冰皮肤绯樱夜刃；鎏金星皇走星尘/广告双轨不再过早白送
     const unlocked = store.recordRunResult(360, 12, true, 50, { chapterId: 'bamboo' });
     expect(unlocked.newHeroes).toContain('flame_fox');
     expect(unlocked.newHeroes).toContain('mecha_cat');
     expect(unlocked.newSkins).toContain('star_cat_sakura');
-    expect(unlocked.newSkins).toContain('star_cat_gold');
+    expect(unlocked.newSkins).not.toContain('star_cat_gold');
 
     // 广告双轨解锁：影皇灵猫需 2 次激励广告，第 1 次进度 1/2，第 2 次永久解锁并自动选中
     const w1 = store.recordHeroAdWatch('shadow_king');
@@ -3314,23 +3314,23 @@ describe('V1.3 Economy Tightening, 3-Cap Escalating Rerolls, 6th-Slot T4 Guarant
     expect(afterChallenge.find((m) => m.def.id === 'ms_overclock_5')?.completed).toBe(true);
     expect(afterChallenge.find((m) => m.def.id === 'ms_combo_100')?.completed).toBe(true);
 
-    // 3. 阶梯式角色/皮肤条件解锁：CH.02 通关解锁星穹双枪兔，无尽 W35 解锁影皇深渊皮肤；广告直解仍可用
+    // 3. 阶梯式角色/皮肤条件解锁：CH.02 通关解锁星穹双枪兔，无尽 W50/W80 解锁终极荣誉皮肤；广告直解仍可用
     expect(store.isHeroUnlocked('cyber_rabbit')).toBe(true);
     expect(store.isHeroUnlocked('frost_blade')).toBe(true); // 2600 >= 1500
     expect(store.isHeroUnlocked('shadow_king')).toBe(false); // 需通关 CH.03 或看 2 次广告
     expect(store.isSkinUnlocked('shadow_king_crimson')).toBe(false);
 
-    const endlessRun = store.recordRunResult(400, 35, false, 120, { chapterId: 'bamboo', endless: true });
-    expect(endlessRun.newSkins).toContain('shadow_king_crimson');
-    expect(endlessRun.newSkins).toContain('shadow_king_astral');
-    expect(endlessRun.newSkins).toContain('mecha_cat_obsidian');
+    const endlessRun50 = store.recordRunResult(400, 50, false, 120, { chapterId: 'bamboo', endless: true });
+    expect(endlessRun50.newSkins).toContain('mecha_cat_obsidian');
+    expect(store.isSkinUnlocked('shadow_king_crimson')).toBe(false);
+
+    const endlessRun80 = store.recordRunResult(600, 80, false, 160, { chapterId: 'bamboo', endless: true });
+    expect(endlessRun80.newSkins).toContain('shadow_king_crimson');
     expect(store.isSkinUnlocked('shadow_king_crimson')).toBe(true);
 
-    // 广告直解通道 100% 保留（月神星兔皮肤 2 次广告直解）
+    // 广告直解通道 100% 保留（V1.51 克制门槛：玉兔鎏金 1 次广告直解）
     const adSkin1 = store.recordSkinAdWatch('cyber_rabbit_moon');
-    expect(adSkin1.unlocked).toBe(false);
-    const adSkin2 = store.recordSkinAdWatch('cyber_rabbit_moon');
-    expect(adSkin2.unlocked).toBe(true);
+    expect(adSkin1.unlocked).toBe(true);
     expect(store.isSkinUnlocked('cyber_rabbit_moon')).toBe(true);
   });
 

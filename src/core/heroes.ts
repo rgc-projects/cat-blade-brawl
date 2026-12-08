@@ -260,8 +260,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     accessory: 'sakura_ribbon',
     unlock: {
       killsRequired: 300,
+      stardustCost: 400,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 300 只妖灵',
+      progressLabel: '300 杀 / 400 星尘',
     },
   },
   {
@@ -295,9 +296,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'gold_crown',
     unlock: {
-      chapterClearRequired: 'bamboo',
-      adWatchesRequired: 2,
-      progressLabel: '通关第 1 章「夜竹幽林」',
+      stardustCost: 1500,
+      adWatchesRequired: 1,
+      progressLabel: '1,500 星尘兑换',
     },
   },
 
@@ -365,9 +366,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'snow_crystal',
     unlock: {
-      killsRequired: 800,
+      stardustCost: 800,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 800 只妖灵',
+      progressLabel: '800 星尘兑换',
     },
   },
   {
@@ -401,9 +402,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'shrine_bell',
     unlock: {
-      chapterClearRequired: 'shrine',
-      adWatchesRequired: 2,
-      progressLabel: '通关第 2 章「霓虹神殿」',
+      stardustCost: 1600,
+      adWatchesRequired: 1,
+      progressLabel: '1,600 星尘兑换',
     },
   },
 
@@ -471,9 +472,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'volt_horns',
     unlock: {
-      chapterClearRequired: 'bamboo',
+      stardustCost: 1000,
       adWatchesRequired: 1,
-      progressLabel: '通关第 1 章「夜竹幽林」',
+      progressLabel: '1,000 星尘兑换',
     },
   },
   {
@@ -507,9 +508,10 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'volt_horns',
     unlock: {
-      endlessWaveRequired: 20,
+      endlessWaveRequired: 50,
+      stardustCost: 2200,
       adWatchesRequired: 2,
-      progressLabel: '无尽突围抵达第 20 层',
+      progressLabel: '无尽 50 层 / 2,200 星尘',
     },
   },
 
@@ -577,9 +579,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'astral_halo',
     unlock: {
-      endlessWaveRequired: 15,
+      stardustCost: 1200,
       adWatchesRequired: 1,
-      progressLabel: '无尽突围抵达第 15 层',
+      progressLabel: '1,200 星尘兑换',
     },
   },
   {
@@ -613,9 +615,10 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'crimson_moon',
     unlock: {
-      endlessWaveRequired: 35,
+      endlessWaveRequired: 80,
+      stardustCost: 2600,
       adWatchesRequired: 2,
-      progressLabel: '无尽突围抵达第 35 层',
+      progressLabel: '无尽 80 层 / 2,600 星尘',
     },
   },
 
@@ -683,9 +686,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'frost_lotus',
     unlock: {
-      killsRequired: 2000,
+      stardustCost: 800,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 2,000 只妖灵',
+      progressLabel: '800 星尘兑换',
     },
   },
   {
@@ -719,9 +722,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'astral_halo',
     unlock: {
-      chapterClearRequired: 'shrine',
-      adWatchesRequired: 2,
-      progressLabel: '通关第 2 章「霓虹神殿」',
+      stardustCost: 1600,
+      adWatchesRequired: 1,
+      progressLabel: '1,600 星尘兑换',
     },
   },
 
@@ -789,9 +792,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'cyber_visor_ear',
     unlock: {
-      killsRequired: 2500,
+      stardustCost: 1000,
       adWatchesRequired: 1,
-      progressLabel: '累计击败 2,500 只妖灵',
+      progressLabel: '1,000 星尘兑换',
     },
   },
   {
@@ -825,9 +828,9 @@ export const HERO_SKINS: HeroSkinDef[] = [
     },
     accessory: 'gold_crown',
     unlock: {
-      chapterClearRequired: 'void',
-      adWatchesRequired: 2,
-      progressLabel: '通关第 3 章「赛博虚空」',
+      stardustCost: 1800,
+      adWatchesRequired: 1,
+      progressLabel: '1,800 星尘兑换',
     },
   },
 ];

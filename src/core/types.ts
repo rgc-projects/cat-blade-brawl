@@ -95,6 +95,8 @@ export interface UnlockRule {
   chapterClearRequired?: ChapterId;
   /** 无尽突围抵达指定层数解锁 */
   endlessWaveRequired?: number;
+  /** 可消耗星尘直接兑换解锁（与进度/广告并存） */
+  stardustCost?: number;
   /** 通过观看激励广告提前解锁所需次数 */
   adWatchesRequired?: number;
   /** 简短进度条件说明 */

@@ -11255,3 +11255,436 @@ html.has-capsule .result-card-compact {
     padding: 7px 9px;
   }
 }
+
+/* ============================================================================
+   V1.51 每日 7 日循环签到 + 皮肤星尘/广告双轨兑换 CTA
+   ============================================================================ */
+
+.checkin-pill {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.36);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.16), rgba(168, 85, 247, 0.16));
+  color: #fde68a;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.checkin-pill:hover {
+  transform: translateY(-1px);
+  border-color: rgba(250, 204, 21, 0.72);
+  box-shadow: 0 0 14px rgba(250, 204, 21, 0.24);
+}
+
+.checkin-pill.has-reward {
+  border-color: rgba(251, 191, 36, 0.8);
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.28), rgba(236, 72, 153, 0.2));
+  color: #fef08a;
+  box-shadow: 0 0 14px rgba(245, 158, 11, 0.28);
+}
+
+.checkin-pill.can-double {
+  border-color: rgba(56, 189, 248, 0.52);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.2), rgba(245, 158, 11, 0.18));
+  color: #bae6fd;
+}
+
+.checkin-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fb7185;
+  box-shadow: 0 0 0 2px rgba(251, 113, 133, 0.28);
+  animation: checkinPulse 1.6s ease-in-out infinite;
+}
+
+.checkin-x2 {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(250, 204, 21, 0.24);
+  color: #fde047;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1.2;
+}
+
+@keyframes checkinPulse {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.28);
+    opacity: 0.75;
+  }
+}
+
+/* 皮肤星尘兑换按钮 + 原皮出战紧凑栏 */
+.btn-stardust {
+  background: linear-gradient(135deg, #7c3aed, #6366f1);
+  color: #f5f3ff;
+  border: 1px solid rgba(196, 181, 253, 0.56);
+  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.34);
+}
+
+.btn-stardust:hover {
+  filter: brightness(1.08);
+}
+
+.btn-stardust.is-short {
+  background: linear-gradient(135deg, rgba(76, 29, 149, 0.58), rgba(49, 46, 129, 0.62));
+  color: #ddd6fe;
+  border-color: rgba(167, 139, 250, 0.36);
+  box-shadow: none;
+}
+
+.launch-cta-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.btn-skin-fallback-bar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(244, 63, 94, 0.42);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fda4af;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.btn-skin-fallback-bar:hover {
+  background: rgba(244, 63, 94, 0.24);
+  border-color: rgba(251, 113, 133, 0.72);
+  color: #ffe4e6;
+}
+
+@media (max-width: 900px) and (orientation: portrait), (max-width: 720px) {
+  .lobby-right .launch-dock .launch-cta-stack {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .lobby-right .launch-dock .btn-skin-fallback-bar {
+    width: 100%;
+    height: 32px;
+    font-size: 12px;
+  }
+
+  .checkin-pill {
+    padding: 4px 8px;
+    font-size: 11.5px;
+    gap: 4px;
+  }
+}
+
+/* 每日悬赏页内签到横幅 */
+.checkin-quest-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 14px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(250, 204, 21, 0.28);
+  background: linear-gradient(135deg, rgba(30, 27, 75, 0.82), rgba(15, 23, 42, 0.88));
+}
+
+.checkin-quest-banner.is-ready {
+  border-color: rgba(250, 204, 21, 0.68);
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.16);
+}
+
+.checkin-quest-banner.is-double {
+  border-color: rgba(56, 189, 248, 0.5);
+}
+
+.checkin-quest-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.checkin-quest-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+.checkin-cycle-chip {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(245, 158, 11, 0.22);
+  border: 1px solid rgba(251, 191, 36, 0.48);
+  color: #fde68a;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.checkin-quest-sub {
+  font-size: 12px;
+  color: #cbd5e1;
+  line-height: 1.4;
+}
+
+.checkin-quest-banner .btn {
+  flex-shrink: 0;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+/* 7 日循环签到弹窗 */
+.checkin-modal-card {
+  width: min(520px, calc(100vw - 24px));
+  max-height: calc(var(--app-h, 100vh) - 36px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.checkin-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.checkin-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 10px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  text-align: center;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.checkin-slot.is-day7 {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  justify-content: space-between;
+  padding: 12px 16px;
+  border-color: rgba(250, 204, 21, 0.45);
+  background: linear-gradient(135deg, rgba(120, 53, 15, 0.36), rgba(88, 28, 135, 0.36));
+}
+
+.checkin-slot.is-today {
+  border-color: rgba(56, 189, 248, 0.85);
+  background: linear-gradient(160deg, rgba(14, 165, 233, 0.2), rgba(30, 27, 75, 0.84));
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.26);
+}
+
+.checkin-slot.is-day7.is-today {
+  border-color: rgba(250, 204, 21, 0.92);
+  box-shadow: 0 0 22px rgba(245, 158, 11, 0.32);
+}
+
+.checkin-slot.is-past {
+  opacity: 0.62;
+  border-color: rgba(52, 211, 153, 0.3);
+}
+
+.checkin-slot.is-claimed_can_double {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: linear-gradient(160deg, rgba(245, 158, 11, 0.18), rgba(15, 23, 42, 0.85));
+}
+
+.checkin-slot.is-claimed_doubled {
+  border-color: rgba(52, 211, 153, 0.68);
+  background: linear-gradient(160deg, rgba(16, 185, 129, 0.18), rgba(15, 23, 42, 0.85));
+}
+
+.checkin-slot-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.checkin-slot-day {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.checkin-slot-tag {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.checkin-slot-reward {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  color: #c4b5fd;
+}
+
+.checkin-slot.is-day7 .checkin-slot-reward {
+  flex-direction: row;
+  gap: 8px;
+}
+
+.checkin-slot-amount {
+  font-family: var(--font-mono);
+  font-size: 16px;
+  font-weight: 900;
+  color: #f8fafc;
+}
+
+.checkin-slot.is-day7 .checkin-slot-amount {
+  font-size: 20px;
+  color: #fef08a;
+}
+
+.checkin-slot-double-hint {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  white-space: nowrap;
+}
+
+.checkin-slot-state {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.checkin-slot-state.is-today {
+  background: rgba(56, 189, 248, 0.24);
+  color: #7dd3fc;
+}
+
+.checkin-slot-state.is-done,
+.checkin-slot-state.is-doubled {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+
+.checkin-slot-state.is-can-double {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+
+.checkin-slot-state.is-upcoming {
+  background: rgba(148, 163, 184, 0.14);
+  color: #94a3b8;
+}
+
+.checkin-actions.is-dual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.checkin-actions.is-dual .btn {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: clamp(12.5px, 3.2vw, 14px);
+  white-space: nowrap;
+}
+
+.checkin-actions.is-single {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.checkin-actions.is-single .btn {
+  width: 100%;
+  height: 44px;
+  font-size: 14px;
+}
+
+.checkin-foot-note {
+  text-align: center;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.checkin-done-pill {
+  padding: 10px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(52, 211, 153, 0.4);
+  background: rgba(16, 185, 129, 0.14);
+  color: #6ee7b7;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* 桌面中宽屏与平板横屏：顶栏加入「签到」按钮后收紧间距并隐藏次要最高波次标签，确保 12+ 与设置按钮 0 裁切 */
+@media (max-width: 1380px) and (min-width: 721px) {
+  .lobby-topbar .topbar-best-wave {
+    display: none;
+  }
+
+  .lobby-topbar {
+    gap: 8px;
+  }
+
+  .lobby-topbar .lobby-nav-desktop .nav-tab {
+    padding: 6px 10px;
+    font-size: 12.5px;
+  }
+
+  .lobby-topbar .topbar-right {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 520px) {
+  .checkin-quest-banner {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .checkin-quest-banner .btn {
+    width: 100%;
+  }
+
+  .checkin-slot.is-day7 {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 11px 12px;
+  }
+}

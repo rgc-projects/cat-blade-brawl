@@ -167,6 +167,26 @@ export function calculateRunStardust(kills: number, waveReached: number, cleared
   return base + waveBonus + killBonus + clearBonus;
 }
 
+// ===== V1.51 每日循环签到（7 日一轮不断签清零 · 每日支持看 1 次激励视频双倍领取/当日补领） =====
+
+export interface DailyCheckInRewardDef {
+  day: number;
+  label: string;
+  baseStardust: number;
+  highlight?: boolean;
+  tag?: string;
+}
+
+export const DAILY_CHECKIN_REWARDS: DailyCheckInRewardDef[] = [
+  { day: 1, label: '第 1 天', baseStardust: 120, tag: '启程礼' },
+  { day: 2, label: '第 2 天', baseStardust: 160 },
+  { day: 3, label: '第 3 天', baseStardust: 220, tag: '小高潮' },
+  { day: 4, label: '第 4 天', baseStardust: 200 },
+  { day: 5, label: '第 5 天', baseStardust: 260 },
+  { day: 6, label: '第 6 天', baseStardust: 300 },
+  { day: 7, label: '第 7 天', baseStardust: 600, highlight: true, tag: '周大奖' },
+];
+
 // ===== 每日 5 项悬赏任务 + 每日全勤宝箱 =====
 
 export type DailyQuestMetric = 'kills' | 'best_combo' | 'best_wave' | 'runs_played';

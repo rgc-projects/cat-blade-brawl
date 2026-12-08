@@ -8,6 +8,8 @@ import {
   calculateRunStardust,
   DAILY_BONUS_CHEST_REWARD,
   DAILY_BONUS_CHEST_TARGET,
+  DAILY_CHECKIN_REWARDS,
+  DailyCheckInRewardDef,
   DailyQuestDef,
   getAllTalentsLevelSummary,
   getAllTalentsTotalSpent,
@@ -107,6 +109,40 @@ export interface SevenDayProgressState {
   firstDateKey: string;
   loginDates: string[];
   claimedDays: number[];
+}
+
+export interface DailyCheckInState {
+  /** 已累计完成签到的总天数（>= 0；不断签清零，每 7 天自动循环新一轮） */
+  totalSignedDays: number;
+  /** 最近一次签到的自然日 YYYY-MM-DD（空串表示从未签到） */
+  lastClaimDateKey: string;
+  /** 最近一次领取签到广告双倍的自然日 YYYY-MM-DD */
+  doubledTodayDateKey: string;
+}
+
+export type DailyCheckInSlotStatus =
+  | 'past'
+  | 'today'
+  | 'claimed_can_double'
+  | 'claimed_doubled'
+  | 'upcoming';
+
+export interface DailyCheckInSlotView {
+  def: DailyCheckInRewardDef;
+  status: DailyCheckInSlotStatus;
+}
+
+export interface DailyCheckInViewState {
+  dateKey: string;
+  cycle: number;
+  totalSignedDays: number;
+  activeDay: number;
+  todayReward: DailyCheckInRewardDef;
+  todaySigned: boolean;
+  todayDoubled: boolean;
+  canClaimBaseToday: boolean;
+  canCatchUpDoubleToday: boolean;
+  slots: DailyCheckInSlotView[];
 }
 
 export interface SevenDayGoalDef {
@@ -251,6 +287,8 @@ export interface ProgressSnapshot {
   dailyChallenge: DailyChallengeSaveState;
   career: CareerStatsState;
   sevenDay: SevenDayProgressState;
+  /** V1.51 每日 7 日循环签到（老存档自动默认未签到） */
+  dailyCheckIn: DailyCheckInState;
 }
 
 export interface UnlockProgressInfo {
@@ -259,6 +297,7 @@ export interface UnlockProgressInfo {
   statusText: string;
   adDone: number;
   adNeeded: number;
+  stardustCost: number;
 }
 
 export interface RunUnlockResult {
@@ -555,6 +594,11 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
       loginDates: [dateKey],
       claimedDays: [],
     },
+    dailyCheckIn: {
+      totalSignedDays: 0,
+      lastClaimDateKey: '',
+      doubledTodayDateKey: '',
+    },
   };
 }
 
@@ -605,6 +649,14 @@ export class ProgressStore {
       if (this.data.sevenDay.loginDates.length > 30) {
         this.data.sevenDay.loginDates = this.data.sevenDay.loginDates.slice(-30);
       }
+      changed = true;
+    }
+    if (!this.data.dailyCheckIn) {
+      this.data.dailyCheckIn = {
+        totalSignedDays: 0,
+        lastClaimDateKey: '',
+        doubledTodayDateKey: '',
+      };
       changed = true;
     }
     if (changed) this.save();
@@ -854,6 +906,13 @@ export class ProgressStore {
           ? Array.from(new Set(rawSeven.claimedDays.map((n) => Math.floor(Number(n))).filter((n) => n >= 1 && n <= 7)))
           : [],
       };
+      const rawCheckIn = parsed.dailyCheckIn;
+      const dailyCheckIn: DailyCheckInState = {
+        totalSignedDays: Math.max(0, Math.floor(Number(rawCheckIn?.totalSignedDays) || 0)),
+        lastClaimDateKey: typeof rawCheckIn?.lastClaimDateKey === 'string' ? rawCheckIn.lastClaimDateKey : '',
+        doubledTodayDateKey:
+          typeof rawCheckIn?.doubledTodayDateKey === 'string' ? rawCheckIn.doubledTodayDateKey : '',
+      };
 
       return {
         version: 6,
@@ -936,6 +995,7 @@ export class ProgressStore {
         dailyChallenge,
         career,
         sevenDay,
+        dailyCheckIn,
       };
     } catch {
       return null;
@@ -1848,6 +1908,87 @@ export class ProgressStore {
     return { ...this.data.dailyChallenge };
   }
 
+  // ===== V1.51 每日 7 日循环签到（不断签清零 · 支持每日广告双倍 / 当日补领双倍） =====
+
+  public getDailyCheckInState(): DailyCheckInViewState {
+    this.ensureToday();
+    const today = this.dateProvider();
+    const state = this.data.dailyCheckIn;
+    const total = Math.max(0, state.totalSignedDays);
+    const todaySigned = state.lastClaimDateKey === today && total > 0;
+    const todayDoubled = todaySigned && state.doubledTodayDateKey === today;
+
+    const activeDay = todaySigned ? ((total - 1) % 7) + 1 : (total % 7) + 1;
+    const cycle = todaySigned ? Math.floor((total - 1) / 7) + 1 : Math.floor(total / 7) + 1;
+    const todayReward = DAILY_CHECKIN_REWARDS[activeDay - 1] ?? DAILY_CHECKIN_REWARDS[0];
+
+    const slots: DailyCheckInSlotView[] = DAILY_CHECKIN_REWARDS.map((def) => {
+      let status: DailyCheckInSlotStatus;
+      if (def.day < activeDay) {
+        status = 'past';
+      } else if (def.day === activeDay) {
+        if (!todaySigned) {
+          status = 'today';
+        } else {
+          status = todayDoubled ? 'claimed_doubled' : 'claimed_can_double';
+        }
+      } else {
+        status = 'upcoming';
+      }
+      return { def, status };
+    });
+
+    return {
+      dateKey: today,
+      cycle,
+      totalSignedDays: total,
+      activeDay,
+      todayReward,
+      todaySigned,
+      todayDoubled,
+      canClaimBaseToday: !todaySigned,
+      canCatchUpDoubleToday: todaySigned && !todayDoubled,
+      slots,
+    };
+  }
+
+  public claimDailyCheckIn(doubled = false): {
+    ok: boolean;
+    stardustAwarded: number;
+    day: number;
+    doubled: boolean;
+  } {
+    const view = this.getDailyCheckInState();
+    if (!view.canClaimBaseToday) {
+      return { ok: false, stardustAwarded: 0, day: view.activeDay, doubled: view.todayDoubled };
+    }
+    const award = doubled ? view.todayReward.baseStardust * 2 : view.todayReward.baseStardust;
+    this.data.dailyCheckIn.totalSignedDays = view.totalSignedDays + 1;
+    this.data.dailyCheckIn.lastClaimDateKey = view.dateKey;
+    if (doubled) {
+      this.data.dailyCheckIn.doubledTodayDateKey = view.dateKey;
+    }
+    this.data.stardust += award;
+    this.save();
+    return { ok: true, stardustAwarded: award, day: view.activeDay, doubled };
+  }
+
+  public claimDailyCheckInDoubleCatchUp(): {
+    ok: boolean;
+    stardustAwarded: number;
+    day: number;
+  } {
+    const view = this.getDailyCheckInState();
+    if (!view.canCatchUpDoubleToday) {
+      return { ok: false, stardustAwarded: 0, day: view.activeDay };
+    }
+    const bonus = view.todayReward.baseStardust;
+    this.data.dailyCheckIn.doubledTodayDateKey = view.dateKey;
+    this.data.stardust += bonus;
+    this.save();
+    return { ok: true, stardustAwarded: bonus, day: view.activeDay };
+  }
+
   // ===== V1.36 生涯战绩档案 & 新手 7 日星途目标 API =====
 
   public getCareerStats(): CareerStatsState {
@@ -1988,8 +2129,9 @@ export class ProgressStore {
 
   public getUnlockProgress(rule: UnlockRule, unlocked: boolean, adDone: number): UnlockProgressInfo {
     const adNeeded = rule.adWatchesRequired ?? 0;
+    const stardustCost = Math.max(0, Math.floor(rule.stardustCost ?? 0));
     if (unlocked || rule.free) {
-      return { unlocked: true, ratio: 1, statusText: '已解锁', adDone, adNeeded };
+      return { unlocked: true, ratio: 1, statusText: '已解锁', adDone, adNeeded, stardustCost };
     }
     if (rule.chapterClearRequired !== undefined) {
       const done = this.data.clearedChapters.includes(rule.chapterClearRequired);
@@ -2000,6 +2142,7 @@ export class ProgressStore {
         statusText: `通关 ${ch.code}「${ch.name}」`,
         adDone,
         adNeeded,
+        stardustCost,
       };
     }
     if (rule.endlessWaveRequired !== undefined) {
@@ -2010,6 +2153,7 @@ export class ProgressStore {
         statusText: `无尽 ${cur}/${rule.endlessWaveRequired} 层`,
         adDone,
         adNeeded,
+        stardustCost,
       };
     }
     if (rule.killsRequired !== undefined) {
@@ -2020,6 +2164,7 @@ export class ProgressStore {
         statusText: `击败 ${cur}/${rule.killsRequired}`,
         adDone,
         adNeeded,
+        stardustCost,
       };
     }
     if (rule.waveRequired !== undefined) {
@@ -2030,6 +2175,7 @@ export class ProgressStore {
         statusText: `波次 ${cur}/${rule.waveRequired}`,
         adDone,
         adNeeded,
+        stardustCost,
       };
     }
     if (rule.clearsRequired !== undefined) {
@@ -2040,9 +2186,20 @@ export class ProgressStore {
         statusText: `通关 ${cur}/${rule.clearsRequired}`,
         adDone,
         adNeeded,
+        stardustCost,
       };
     }
-    return { unlocked: false, ratio: 0, statusText: rule.progressLabel, adDone, adNeeded };
+    if (stardustCost > 0) {
+      return {
+        unlocked: false,
+        ratio: Math.min(1, this.data.stardust / stardustCost),
+        statusText: `✦ ${stardustCost.toLocaleString('en-US')} 星尘`,
+        adDone,
+        adNeeded,
+        stardustCost,
+      };
+    }
+    return { unlocked: false, ratio: 0, statusText: rule.progressLabel, adDone, adNeeded, stardustCost };
   }
 
   public getHeroUnlockInfo(heroId: HeroId): UnlockProgressInfo {
@@ -2079,6 +2236,33 @@ export class ProgressStore {
     }
     this.save();
     return { unlocked, done: Math.min(done, needed), needed };
+  }
+
+  public canPurchaseSkinWithStardust(skinId: string): boolean {
+    const skin = SKIN_BY_ID[skinId];
+    if (!skin || this.isSkinUnlocked(skinId)) return false;
+    const cost = Math.max(0, Math.floor(skin.unlock.stardustCost ?? 0));
+    if (cost <= 0) return false;
+    return this.data.stardust >= cost;
+  }
+
+  public purchaseSkinWithStardust(skinId: string): { ok: boolean; cost: number; missing: number } {
+    const skin = SKIN_BY_ID[skinId];
+    if (!skin || this.isSkinUnlocked(skinId)) {
+      return { ok: false, cost: 0, missing: 0 };
+    }
+    const cost = Math.max(0, Math.floor(skin.unlock.stardustCost ?? 0));
+    if (cost <= 0) {
+      return { ok: false, cost: 0, missing: 0 };
+    }
+    if (this.data.stardust < cost) {
+      return { ok: false, cost, missing: cost - this.data.stardust };
+    }
+    this.data.stardust -= cost;
+    this.data.unlockedSkinIds.push(skinId);
+    this.data.selectedSkinByHero[skin.heroId] = skinId;
+    this.save();
+    return { ok: true, cost, missing: 0 };
   }
 
   public recordSkinAdWatch(skinId: string): { unlocked: boolean; done: number; needed: number } {

@@ -423,6 +423,7 @@ let lastAnnouncedBgmKey = '';
 let bgmToastTimer: number | null = null;
 let jukeboxPreview: { theme: BgmTheme; mode: Exclude<BgmMode, 'silent'>; bossPhase: 1 | 2 | 3 } | null = null;
 let settingsOpen = false;
+let checkInModalOpen = false;
 let settingsTab: SettingsTab = 'graphics';
 let pauseView: 'dps' | 'build' | 'settings' | 'confirm_quit' = 'dps';
 let pauseSettingsTab: PauseSettingsTab = 'graphics';
@@ -2150,7 +2151,9 @@ function renderLobbyOverlay(): void {
         : `lobby:${lobbyTab}`;
   const lobbyModalKey = legalModal
     ? `legal:${legalModal}`
-    : resonanceGuideOpen
+    : checkInModalOpen
+      ? 'checkin'
+      : resonanceGuideOpen
       ? `resonance-guide:${resonanceGuideTab}`
       : settingsOpen
         ? `settings:${settingsTab}`
@@ -2176,6 +2179,8 @@ function renderLobbyOverlay(): void {
   const activeSkin = SKIN_BY_ID[inspectedSkinId];
   const skinUnlocked = progressStore.isSkinUnlocked(inspectedSkinId);
   const skinInfo = progressStore.getSkinUnlockInfo(inspectedSkinId);
+  const canBuySkin = progressStore.canPurchaseSkinWithStardust(inspectedSkinId);
+  const checkInState = progressStore.getDailyCheckInState();
   const unclaimedCount = progressStore.getUnclaimedQuestCount();
   const upgradeableTalentCount = TALENT_LIST.filter((td) => progressStore.canUpgradeTalent(td.id)).length;
   const remainingTrials = progressStore.getRemainingHeroTrials();
@@ -2393,6 +2398,7 @@ function renderLobbyOverlay(): void {
 
   const savedRun = progressStore.loadRunCheckpoint();
   let ctaHtml = '';
+  let skinFallbackHtml = '';
   if (selectedDailyChallenge) {
     ctaHtml = `
       <button id="btn-start-daily-lobby" class="btn btn-primary" style="padding:12px 26px;font-size:15px;">
@@ -2417,12 +2423,25 @@ function renderLobbyOverlay(): void {
       }
     `;
   } else {
+    const adSkinLabel =
+      skinInfo.adNeeded <= 1
+        ? '广告免费解锁'
+        : `广告解锁 (${skinInfo.adDone}/${skinInfo.adNeeded})`;
     ctaHtml = `
-      <button id="btn-cta-ad-skin" class="btn btn-ad">
-        ${ICONS.play(12)} 广告解锁皮肤 (${skinInfo.adDone}/${skinInfo.adNeeded})
+      ${
+        skinInfo.stardustCost > 0
+          ? `<button id="btn-cta-buy-skin" class="btn btn-stardust ${canBuySkin ? 'is-ready' : 'is-short'}" type="button">
+              ${ICONS.stardust(13)} ${skinInfo.stardustCost.toLocaleString('en-US')} 星尘兑换
+            </button>`
+          : ''
+      }
+      <button id="btn-cta-ad-skin" class="btn btn-ad" type="button">
+        ${ICONS.play(12)} ${adSkinLabel}
       </button>
-      <button id="btn-start-fallback" class="btn btn-primary">
-        ${ICONS.play(13)} ${savedRun ? '原皮开启新局' : '原皮直接出战'}
+    `;
+    skinFallbackHtml = `
+      <button id="btn-start-fallback" class="btn-skin-fallback-bar" type="button">
+        ${ICONS.play(11)} 暂不换装 · ${savedRun ? '原皮开启新局' : '原皮直接出战'}
       </button>
     `;
   }
@@ -2578,6 +2597,107 @@ function renderLobbyOverlay(): void {
     const score = (q: typeof a) => (q.completed && !q.claimed ? 0 : !q.claimed ? 1 : 2);
     return score(a) - score(b);
   });
+
+  const dailyCheckInBannerHtml = `
+    <div class="checkin-quest-banner ${checkInState.canClaimBaseToday ? 'is-ready' : checkInState.canCatchUpDoubleToday ? 'is-double' : ''}">
+      <div class="checkin-quest-meta">
+        <div class="checkin-quest-title">
+          <span class="checkin-cycle-chip">第 ${checkInState.cycle} 轮 · 第 ${checkInState.activeDay}/7 天</span>
+          <strong>每日 7 日循环签到</strong>
+        </div>
+        <div class="checkin-quest-sub">
+          ${
+            checkInState.canClaimBaseToday
+              ? `今日可领 <strong style="color:#c4b5fd;">+${checkInState.todayReward.baseStardust} 星尘</strong>，看 1 次广告直接翻倍至 <strong style="color:#fde047;">+${checkInState.todayReward.baseStardust * 2} 星尘</strong>`
+              : checkInState.canCatchUpDoubleToday
+                ? `今日已领基础奖励 +${checkInState.todayReward.baseStardust} 星尘 · 仍可看 1 次广告补领 <strong style="color:#fde047;">+${checkInState.todayReward.baseStardust} 星尘</strong>`
+                : `今日已完成双倍签到（共 +${checkInState.todayReward.baseStardust * 2} 星尘）· 累计签到不断签清零`
+          }
+        </div>
+      </div>
+      <button id="btn-open-checkin-from-quest" class="btn ${checkInState.canClaimBaseToday || checkInState.canCatchUpDoubleToday ? 'btn-ad' : 'btn-ghost'}" type="button">
+        ${ICONS.gift(13)} ${checkInState.canClaimBaseToday ? '立即签到' : checkInState.canCatchUpDoubleToday ? '补领 ×2' : '查看签到'}
+      </button>
+    </div>
+  `;
+
+  const checkInModalHtml = checkInModalOpen
+    ? (() => {
+        const baseAmt = checkInState.todayReward.baseStardust;
+        const doubleAmt = baseAmt * 2;
+        const slotsHtml = checkInState.slots
+          .map(({ def, status }) => {
+            const isDay7 = def.day === 7;
+            const stateBadge =
+              status === 'past'
+                ? '<span class="checkin-slot-state is-done">✓ 已领</span>'
+                : status === 'today'
+                  ? '<span class="checkin-slot-state is-today">今日可领</span>'
+                  : status === 'claimed_can_double'
+                    ? '<span class="checkin-slot-state is-can-double">✓ 已领 · 可补×2</span>'
+                    : status === 'claimed_doubled'
+                      ? '<span class="checkin-slot-state is-doubled">✓ 已双倍</span>'
+                      : '<span class="checkin-slot-state is-upcoming">待解锁</span>';
+            return `
+              <div class="checkin-slot ${isDay7 ? 'is-day7' : ''} is-${status}">
+                <div class="checkin-slot-head">
+                  <span class="checkin-slot-day">${def.label}</span>
+                  ${def.tag ? `<span class="checkin-slot-tag">${def.tag}</span>` : ''}
+                </div>
+                <div class="checkin-slot-reward">
+                  ${ICONS.stardust(isDay7 ? 18 : 15)}
+                  <span class="checkin-slot-amount">+${def.baseStardust}</span>
+                  <span class="checkin-slot-double-hint">双倍 +${def.baseStardust * 2}</span>
+                </div>
+                ${stateBadge}
+              </div>
+            `;
+          })
+          .join('');
+
+        const footerHtml = checkInState.canClaimBaseToday
+          ? `
+            <div class="checkin-actions is-dual">
+              <button id="btn-checkin-base" class="btn btn-cyan" type="button">
+                直接领取 +${baseAmt}
+              </button>
+              <button id="btn-checkin-double" class="btn btn-ad" type="button">
+                ${ICONS.play(12)} 广告双倍 +${doubleAmt}
+              </button>
+            </div>
+          `
+          : checkInState.canCatchUpDoubleToday
+            ? `
+              <div class="checkin-actions is-single">
+                <button id="btn-checkin-catchup" class="btn btn-ad" type="button">
+                  ${ICONS.play(12)} 看 1 次广告补领双倍 (+${baseAmt} 星尘)
+                </button>
+                <div class="checkin-foot-note">今日已领取基础奖励 +${baseAmt} 星尘，看 1 次广告即可补领另一半双倍</div>
+              </div>
+            `
+            : `
+              <div class="checkin-actions is-done">
+                <div class="checkin-done-pill">✓ 今日已完成双倍签到（共 +${doubleAmt} 星尘）· 明日继续第 ${(checkInState.activeDay % 7) + 1} 天</div>
+              </div>
+            `;
+
+        return `
+          <div class="modal-backdrop" id="checkin-modal-backdrop">
+            <div class="modal-card checkin-modal-card">
+              <div class="modal-header">
+                <div>
+                  <div class="brand-title" style="font-size:19px;">每日签到 · 第 ${checkInState.cycle} 轮</div>
+                  <div class="brand-code">累计登录推进不断签清零 · 星尘可升星魂天赋或兑换心仪皮肤</div>
+                </div>
+                <button id="btn-close-checkin" class="btn btn-ghost" style="padding:5px 12px;font-size:12px;" type="button">关闭</button>
+              </div>
+              <div class="checkin-grid">${slotsHtml}</div>
+              ${footerHtml}
+            </div>
+          </div>
+        `;
+      })()
+    : '';
 
   const dailyChestPct = Math.min(100, Math.round((dailyChest.completedCount / dailyChest.target) * 100));
   const dailyChestHtml = `
@@ -3322,12 +3442,17 @@ function renderLobbyOverlay(): void {
                     ? `${dailySpec.boon.name}（${dailySpec.boon.desc}）· ${dailySpec.risk.name}`
                     : !heroUnlocked
                       ? `解锁条件：${heroInfo.statusText}（${Math.round(heroInfo.ratio * 100)}%）`
-                      : isTouchMode
-                        ? '单指滑动走位 · 点击右下键释放主动技'
-                        : 'WASD / 方向键走位 · 空格释放主动技'
+                      : !skinUnlocked
+                        ? `皮肤「${activeSkin.name}」：${skinInfo.statusText}${skinInfo.stardustCost > 0 ? ` · 可星尘兑换或看 ${skinInfo.adNeeded} 次广告解锁` : ''}`
+                        : isTouchMode
+                          ? '单指滑动走位 · 点击右下键释放主动技'
+                          : 'WASD / 方向键走位 · 空格释放主动技'
                 }</span>
               </div>
-              <div class="btn-row">${ctaHtml}</div>
+              <div class="launch-cta-stack ${skinFallbackHtml ? 'has-fallback' : ''}">
+                <div class="btn-row">${ctaHtml}</div>
+                ${skinFallbackHtml}
+              </div>
             </div>
           </div>
         </div>
@@ -3471,7 +3596,7 @@ function renderLobbyOverlay(): void {
             ${claimAllBarHtml}
             ${
               questSubTab === 'daily'
-                ? `<div class="ach-page-scroll">${dailyChallengeBannerHtml}${sevenDayHtml}${dailyChestHtml}<div class="quest-list">${questsHtml}</div></div>`
+                ? `<div class="ach-page-scroll">${dailyCheckInBannerHtml}${dailyChallengeBannerHtml}${sevenDayHtml}${dailyChestHtml}<div class="quest-list">${questsHtml}</div></div>`
                 : questSubTab === 'milestones'
                   ? `<div class="ach-page-scroll">${milestoneOverviewBannerHtml}${milestoneFilterBarHtml}<div class="quest-list milestone-list">${milestonesHtml}</div></div>`
                   : questSubTab === 'career'
@@ -4198,6 +4323,15 @@ function renderLobbyOverlay(): void {
         </div>
 
         <div class="topbar-right">
+          <button id="btn-open-checkin" class="pill checkin-pill ${checkInState.canClaimBaseToday ? 'has-reward' : checkInState.canCatchUpDoubleToday ? 'can-double' : ''}" type="button" title="每日 7 日循环签到">
+            ${ICONS.gift(13)}<span>签到</span>${
+              checkInState.canClaimBaseToday
+                ? '<span class="checkin-dot"></span>'
+                : checkInState.canCatchUpDoubleToday
+                  ? '<span class="checkin-x2">×2</span>'
+                  : ''
+            }
+          </button>
           <span class="pill stardust-pill">${ICONS.stardust(14)} <strong>${snap.stardust}</strong></span>
           <span class="pill gold-pill topbar-best-wave">${ICONS.crown(14)} 最高 ${snap.bestWave} 波</span>
           <button id="btn-cadpa-badge" class="cadpa-badge" type="button" title="CADPA 适龄提示 12+">12+</button>
@@ -4221,6 +4355,7 @@ function renderLobbyOverlay(): void {
       </nav>
 
       ${mobDrawerHtml}
+      ${checkInModalHtml}
       ${overwriteRunModalHtml}
       ${settingsModalHtml}
       ${loadoutModalHtml}
@@ -4641,6 +4776,68 @@ function renderLobbyOverlay(): void {
     sound.playUiClick();
     legalModal = null;
     renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-checkin')?.addEventListener('click', () => {
+    sound.playUiClick();
+    checkInModalOpen = true;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-open-checkin-from-quest')?.addEventListener('click', () => {
+    sound.playUiClick();
+    checkInModalOpen = true;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-close-checkin')?.addEventListener('click', () => {
+    sound.playUiClick();
+    checkInModalOpen = false;
+    renderLobbyOverlay();
+  });
+
+  document.getElementById('checkin-modal-backdrop')?.addEventListener('click', (ev) => {
+    if (ev.target === ev.currentTarget) {
+      sound.playUiClick();
+      checkInModalOpen = false;
+      renderLobbyOverlay();
+    }
+  });
+
+  document.getElementById('btn-checkin-base')?.addEventListener('click', () => {
+    const res = progressStore.claimDailyCheckIn(false);
+    if (!res.ok) return;
+    sound.play('merge');
+    showToast(`签到成功！获得 +${res.stardustAwarded} 星尘（今日仍可看广告补领双倍）`);
+    if (engine.phase === 'menu') renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-checkin-double')?.addEventListener('click', async () => {
+    if (adManager.isBusy()) return;
+    const ok = await adManager.showRewardedVideo('daily_checkin_double');
+    if (!ok) {
+      showAdFailureToast();
+      return;
+    }
+    const res = progressStore.claimDailyCheckIn(true);
+    if (!res.ok) return;
+    sound.play('merge');
+    showToast(`双倍签到成功！共获得 +${res.stardustAwarded} 星尘！`);
+    if (engine.phase === 'menu') renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-checkin-catchup')?.addEventListener('click', async () => {
+    if (adManager.isBusy()) return;
+    const ok = await adManager.showRewardedVideo('daily_checkin_double');
+    if (!ok) {
+      showAdFailureToast();
+      return;
+    }
+    const res = progressStore.claimDailyCheckInDoubleCatchUp();
+    if (!res.ok) return;
+    sound.play('merge');
+    showToast(`补领双倍成功！额外获得 +${res.stardustAwarded} 星尘！`);
+    if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
   document.getElementById('btn-open-settings')?.addEventListener('click', () => {
@@ -5273,6 +5470,23 @@ function renderLobbyOverlay(): void {
     if (engine.phase === 'menu') renderLobbyOverlay();
   });
 
+  document.getElementById('btn-cta-buy-skin')?.addEventListener('click', () => {
+    if (adManager.isBusy()) return;
+    const targetSkinId = inspectedSkinId;
+    const targetSkin = SKIN_BY_ID[targetSkinId];
+    const res = progressStore.purchaseSkinWithStardust(targetSkinId);
+    if (!res.ok) {
+      sound.playUiClick();
+      if (res.missing > 0) {
+        showToast(`星尘不足，还差 ${res.missing} 星尘（可每日签到或看广告直接解锁）`);
+      }
+      return;
+    }
+    sound.play('merge');
+    showToast(`已兑换并穿戴「${targetSkin?.name ?? '新皮肤'}」（-${res.cost} 星尘）`);
+    if (engine.phase === 'menu') renderLobbyOverlay();
+  });
+
   document.getElementById('btn-cta-ad-skin')?.addEventListener('click', async () => {
     if (adManager.isBusy()) return;
     const targetSkinId = inspectedSkinId;
@@ -5281,8 +5495,13 @@ function renderLobbyOverlay(): void {
       showAdFailureToast();
       return;
     }
-    progressStore.recordSkinAdWatch(targetSkinId);
+    const res = progressStore.recordSkinAdWatch(targetSkinId);
     sound.play('merge');
+    if (res.unlocked) {
+      showToast(`已解锁并穿戴皮肤「${SKIN_BY_ID[targetSkinId]?.name ?? '新皮肤'}」！`);
+    } else {
+      showToast(`皮肤解锁进度 ${res.done}/${res.needed}，再看 ${res.needed - res.done} 次即可永久解锁`);
+    }
     if (engine.phase === 'menu') renderLobbyOverlay();
   });
 

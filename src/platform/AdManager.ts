@@ -17,6 +17,7 @@ export type AdScene =
   | 'revive'
   | 'double_gold'
   | 'double_stardust'
+  | 'daily_checkin_double'
   | 'unlock_hero'
   | 'unlock_skin'
   | 'hero_trial'
@@ -45,6 +46,7 @@ const AD_UNIT_MAP: Record<AdScene, string> = {
   revive: TAPTAP_AD_SPACE_PORTRAIT,
   double_gold: TAPTAP_AD_SPACE_PORTRAIT,
   double_stardust: TAPTAP_AD_SPACE_PORTRAIT,
+  daily_checkin_double: TAPTAP_AD_SPACE_PORTRAIT,
   unlock_hero: TAPTAP_AD_SPACE_PORTRAIT,
   unlock_skin: TAPTAP_AD_SPACE_PORTRAIT,
   hero_trial: TAPTAP_AD_SPACE_PORTRAIT,
