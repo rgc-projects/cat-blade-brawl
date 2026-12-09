@@ -11814,3 +11814,57 @@ html.has-capsule .result-card-compact {
     padding: 11px 12px;
   }
 }
+
+/* ============================================================================
+   V1.52 TapTap 官方云存档状态卡（设置 → 账户与存档）
+   ============================================================================ */
+
+.cloud-save-card {
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(99, 102, 241, 0.08));
+}
+
+.cloud-save-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cloud-status-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+
+.cloud-status-pill.is-synced {
+  background: rgba(16, 185, 129, 0.2);
+  border: 1px solid rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.cloud-status-pill.is-syncing {
+  background: rgba(14, 165, 233, 0.22);
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  color: #7dd3fc;
+}
+
+.cloud-status-pill.is-pending {
+  background: rgba(245, 158, 11, 0.2);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  color: #fde68a;
+}
+
+.cloud-status-pill.is-error {
+  background: rgba(244, 63, 94, 0.2);
+  border: 1px solid rgba(251, 113, 133, 0.48);
+  color: #fda4af;
+}
+
+.cloud-status-pill.is-local {
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+}

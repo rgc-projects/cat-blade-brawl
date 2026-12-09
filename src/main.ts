@@ -45,6 +45,7 @@ import {
 } from '@core/meta';
 import { ChapterId, CrisisLevel, ElementType, EnemyKind, HeroId, ItemDef, WeaponTag, WeaponTier } from '@core/types';
 import { adManager } from '@platform/AdManager';
+import { CloudSaveService } from '@platform/CloudSaveService';
 import {
   DAILY_HERO_TRIAL_LIMIT,
   MilestoneProgressItem,
@@ -468,6 +469,38 @@ const notifiedMilestoneIds = new Set<string>(
     .filter((m) => m.completed)
     .map((m) => m.def.id),
 );
+
+function formatClockTime(tsMs: number): string {
+  if (!tsMs) return '';
+  const d = new Date(tsMs);
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const ss = String(d.getSeconds()).padStart(2, '0');
+  return `${hh}:${mm}:${ss}`;
+}
+
+const cloudSave = new CloudSaveService(progressStore, {
+  onRemoteApplied: () => {
+    inspectedHeroId = progressStore.getSelectedHeroId();
+    inspectedSkinId = progressStore.getSelectedSkinId(inspectedHeroId);
+    selectedChapterId = progressStore.getSelectedChapterId();
+    selectedCrisisLevel = progressStore.getSelectedCrisisLevel();
+    for (const m of progressStore.getMilestoneStates()) {
+      if (m.completed) notifiedMilestoneIds.add(m.def.id);
+    }
+    if (isUiBootstrapped && engine.phase === 'menu') {
+      engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
+      renderLobbyOverlay();
+      showToast('☁️ 已自动同步 TapTap 云存档进度');
+    }
+  },
+});
+
+cloudSave.subscribe(() => {
+  if (isUiBootstrapped && engine.phase === 'menu' && settingsOpen && settingsTab === 'account') {
+    renderLobbyOverlay();
+  }
+});
 const achievementToastQueue: MilestoneDef[] = [];
 let achievementToastActive = false;
 let lastAchievementPollTs = 0;
@@ -3795,7 +3828,42 @@ function renderLobbyOverlay(): void {
               </div>
             </div>
           `
-          : `
+          : (() => {
+              const cs = cloudSave.getStatusSnapshot();
+              const csBadge =
+                cs.status === 'synced'
+                  ? { cls: 'is-synced', text: '已同步' }
+                  : cs.status === 'syncing'
+                    ? { cls: 'is-syncing', text: '同步中...' }
+                    : cs.status === 'pending'
+                      ? { cls: 'is-pending', text: '待同步' }
+                      : cs.status === 'error'
+                        ? { cls: 'is-error', text: '同步异常' }
+                        : !cs.supported
+                          ? { cls: 'is-local', text: '本地模式' }
+                          : { cls: 'is-pending', text: '等待同步' };
+              const csSub = !cs.supported
+                ? '当前为网页环境；在 TapTap 客户端登录后自动开启手机 / iPad / 电脑三端云存档互通'
+                : cs.status === 'error' && cs.lastError
+                  ? `上次同步失败：${cs.lastError}（本地进度已安全保存，可手动重试）`
+                  : cs.lastSyncedAtMs > 0
+                    ? `最近云端同步 ${formatClockTime(cs.lastSyncedAtMs)} · 同账号换机自动无损合并进度`
+                    : '同 TapTap 账号跨手机 / iPad / 电脑自动同步 · 永不覆盖已解锁英雄与皮肤';
+              const csDisabled = !cs.supported || cs.status === 'syncing';
+              return `
+            <div class="setting-row setting-row-stack cloud-save-card">
+              <div class="setting-meta">
+                <div class="setting-name cloud-save-head">
+                  <span>TapTap 云存档</span>
+                  <span class="cloud-status-pill ${csBadge.cls}">${csBadge.text}</span>
+                </div>
+                <div class="setting-sub">${csSub}</div>
+              </div>
+              <div class="setting-btn-group">
+                <button id="btn-cloud-upload" class="btn btn-cyan" style="padding:5px 10px;font-size:11.5px;" type="button" ${csDisabled ? 'disabled' : ''}>立即上传云端</button>
+                <button id="btn-cloud-pull" class="btn btn-ghost" style="padding:5px 10px;font-size:11.5px;" type="button" ${csDisabled ? 'disabled' : ''}>拉取并合并</button>
+              </div>
+            </div>
             <div class="setting-row setting-row-stack">
               <div class="setting-meta">
                 <div class="setting-name">存档备份与恢复</div>
@@ -3852,6 +3920,7 @@ function renderLobbyOverlay(): void {
             </div>
             <div class="health-notice">${HEALTH_GAME_NOTICE}</div>
           `;
+            })();
 
   const overwriteRunModalHtml =
     pendingNewRunOverwrite && savedRun
@@ -5046,6 +5115,34 @@ function renderLobbyOverlay(): void {
     }
     syncTopHudButtons();
     renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-cloud-upload')?.addEventListener('click', async () => {
+    sound.playUiClick();
+    const res = await cloudSave.uploadNow(true);
+    if (res.ok) {
+      sound.play('merge');
+      showToast('☁️ 本地进度已成功同步至 TapTap 云端！');
+    } else {
+      showToast(res.error ?? '云存档上传失败，请稍后重试', !res.rateLimited);
+    }
+    if (engine.phase === 'menu' && settingsOpen) renderLobbyOverlay();
+  });
+
+  document.getElementById('btn-cloud-pull')?.addEventListener('click', async () => {
+    sound.playUiClick();
+    const res = await cloudSave.pullAndMergeNow();
+    if (res.ok) {
+      if (res.localChanged) {
+        sound.play('merge');
+        showToast('☁️ 已从 TapTap 云端拉取并合并最新进度！');
+      } else {
+        showToast('☁️ 本地与云端存档已保持最新一致');
+      }
+    } else {
+      showToast(res.error ?? '云存档拉取失败，请检查网络', true);
+    }
+    if (engine.phase === 'menu' && settingsOpen) renderLobbyOverlay();
   });
 
   document.getElementById('btn-export-save-code')?.addEventListener('click', () => {
@@ -7650,6 +7747,7 @@ engine.setPreviewHero(inspectedHeroId, inspectedSkinId);
 syncMusicMode();
 isUiBootstrapped = true;
 renderOverlay();
+cloudSave.startAutoSync();
 requestAnimationFrame(loop);
 
 // ===== 赛博猫侠开机品牌加载页（顺滑预热音频 + 首触毫秒级解锁高保真 BGM） =====

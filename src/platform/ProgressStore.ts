@@ -289,6 +289,8 @@ export interface ProgressSnapshot {
   sevenDay: SevenDayProgressState;
   /** V1.51 每日 7 日循环签到（老存档自动默认未签到） */
   dailyCheckIn: DailyCheckInState;
+  /** V1.52 云存档最后有效进度变更时间戳（Unix ms；0 表示初始未改动空档，防止新设备覆盖老云档） */
+  savedAtMs: number;
 }
 
 export interface UnlockProgressInfo {
@@ -599,6 +601,351 @@ function createInitialSnapshot(dateKey: string): ProgressSnapshot {
       lastClaimDateKey: '',
       doubledTodayDateKey: '',
     },
+    savedAtMs: 0,
+  };
+}
+
+function unionStrings(a: string[], b: string[]): string[] {
+  return Array.from(new Set([...a, ...b]));
+}
+
+function maxDateKey(a: string, b: string): string {
+  if (!a) return b;
+  if (!b) return a;
+  return a >= b ? a : b;
+}
+
+function mergeNumericRecord<K extends string>(
+  a: Partial<Record<K, number>>,
+  b: Partial<Record<K, number>>,
+): Partial<Record<K, number>> {
+  const out: Partial<Record<K, number>> = {};
+  const keys = new Set<K>([...(Object.keys(a) as K[]), ...(Object.keys(b) as K[])]);
+  for (const k of keys) {
+    const va = a[k] ?? 0;
+    const vb = b[k] ?? 0;
+    const m = Math.max(va, vb);
+    if (m > 0 || (k in a && k in b)) {
+      out[k] = m;
+    }
+  }
+  return out;
+}
+
+/**
+ * 判断存档是否为全新空档（零对局、零星尘、零击杀、零签到、零天赋投入）
+ * 用于防止新设备首次启动时误覆盖老账号云端进度。
+ */
+export function isFreshEmptyProgress(snap: ProgressSnapshot): boolean {
+  const talentInvested = Object.values(snap.talents ?? {}).reduce((acc, v) => acc + (v ?? 0), 0);
+  const freeHeroCount = HERO_LIST.filter((h) => h.unlock.free).length;
+  const freeSkinCount = HERO_SKINS.filter((s) => s.unlock.free).length;
+  return (
+    snap.totalKills === 0 &&
+    snap.bestWave === 0 &&
+    snap.totalClears === 0 &&
+    snap.stardust === 0 &&
+    talentInvested === 0 &&
+    snap.career.totalRuns === 0 &&
+    snap.clearedChapters.length === 0 &&
+    snap.claimedMilestoneIds.length === 0 &&
+    snap.unlockedHeroIds.length <= freeHeroCount &&
+    snap.unlockedSkinIds.length <= freeSkinCount &&
+    (snap.dailyCheckIn?.totalSignedDays ?? 0) === 0
+  );
+}
+
+function canonicalProgressSignature(snap: ProgressSnapshot): string {
+  const normalized = {
+    ...snap,
+    savedAtMs: 0,
+    unlockedHeroIds: [...snap.unlockedHeroIds].sort(),
+    unlockedSkinIds: [...snap.unlockedSkinIds].sort(),
+    clearedChapters: [...snap.clearedChapters].sort(),
+    claimedMilestoneIds: [...snap.claimedMilestoneIds].sort(),
+    heroClearedMain: [...snap.heroClearedMain].sort(),
+    heroClearedVoid: [...snap.heroClearedVoid].sort(),
+    achievedSixSynergyTags: [...snap.achievedSixSynergyTags].sort(),
+    noDamageBossKinds: [...snap.noDamageBossKinds].sort(),
+    codex: {
+      weapons: [...snap.codex.weapons].sort(),
+      enemies: [...snap.codex.enemies].sort(),
+      blessings: [...snap.codex.blessings].sort(),
+    },
+    daily: {
+      ...snap.daily,
+      claimedQuestIds: [...snap.daily.claimedQuestIds].sort(),
+    },
+    sevenDay: {
+      ...snap.sevenDay,
+      loginDates: [...snap.sevenDay.loginDates].sort(),
+      claimedDays: [...snap.sevenDay.claimedDays].sort((x, y) => x - y),
+    },
+  };
+  return JSON.stringify(normalized);
+}
+
+/**
+ * 100% 防丢档跨设备智能合并引擎（单调并集 + 高水位取大 + 可变经济/偏好权威裁决）
+ * - 解锁英雄/皮肤、通关章节、图鉴、成就、武器熟练度、广告进度、历史最高记录永不回退；
+ * - 每日任务/签到按自然日合并防同日重复领奖；
+ * - 星尘与星魂天赋按较新 savedAtMs（若同戳按总投入星尘价值）裁决，避免空设备覆盖老号。
+ */
+export function mergeProgressSnapshots(
+  local: ProgressSnapshot,
+  cloud: ProgressSnapshot,
+): { merged: ProgressSnapshot; localChanged: boolean; cloudNeedsUpdate: boolean } {
+  const localEmpty = isFreshEmptyProgress(local);
+  const cloudEmpty = isFreshEmptyProgress(cloud);
+  if (localEmpty && !cloudEmpty) {
+    const cloned = JSON.parse(JSON.stringify(cloud)) as ProgressSnapshot;
+    return { merged: cloned, localChanged: true, cloudNeedsUpdate: false };
+  }
+  if (!localEmpty && cloudEmpty) {
+    const cloned = JSON.parse(JSON.stringify(local)) as ProgressSnapshot;
+    return { merged: cloned, localChanged: false, cloudNeedsUpdate: true };
+  }
+
+  const localWealth = local.stardust + getAllTalentsTotalSpent(local.talents);
+  const cloudWealth = cloud.stardust + getAllTalentsTotalSpent(cloud.talents);
+  const cloudIsAuthoritative =
+    cloud.savedAtMs !== local.savedAtMs
+      ? cloud.savedAtMs > local.savedAtMs
+      : cloudWealth > localWealth;
+  const auth = cloudIsAuthoritative ? cloud : local;
+
+  const unlockedHeroIds = unionStrings(local.unlockedHeroIds, cloud.unlockedHeroIds) as HeroId[];
+  const unlockedSkinIds = unionStrings(local.unlockedSkinIds, cloud.unlockedSkinIds);
+  const unlockedHeroSet = new Set<HeroId>(unlockedHeroIds);
+  const unlockedSkinSet = new Set<string>(unlockedSkinIds);
+
+  const selectedHeroId: HeroId = unlockedHeroSet.has(auth.selectedHeroId)
+    ? auth.selectedHeroId
+    : 'star_cat';
+
+  const selectedSkinByHero: Record<HeroId, string> = { ...auth.selectedSkinByHero };
+  for (const hero of HERO_LIST) {
+    const candidate = selectedSkinByHero[hero.id];
+    if (!candidate || SKIN_BY_ID[candidate]?.heroId !== hero.id || !unlockedSkinSet.has(candidate)) {
+      selectedSkinByHero[hero.id] = hero.defaultSkinId;
+    }
+  }
+
+  // 合并 12 把武器熟练度（逐项取最大值）
+  const weaponMastery: Record<string, WeaponMasteryEntry> = {};
+  const masteryKeys = new Set<string>([
+    ...Object.keys(local.weaponMastery),
+    ...Object.keys(cloud.weaponMastery),
+  ]);
+  for (const wid of masteryKeys) {
+    const a = local.weaponMastery[wid] ?? { kills: 0, maxTier: 1, level: 1 };
+    const b = cloud.weaponMastery[wid] ?? { kills: 0, maxTier: 1, level: 1 };
+    weaponMastery[wid] = {
+      kills: Math.max(a.kills, b.kills),
+      maxTier: Math.max(a.maxTier, b.maxTier),
+      level: Math.min(WEAPON_MASTERY_MAX_LEVEL, Math.max(a.level, b.level)),
+    };
+  }
+
+  // 合并每日悬赏
+  let daily: DailyProgressState;
+  if (local.daily.dateKey === cloud.daily.dateKey) {
+    daily = {
+      dateKey: local.daily.dateKey,
+      killsToday: Math.max(local.daily.killsToday, cloud.daily.killsToday),
+      bestComboToday: Math.max(local.daily.bestComboToday, cloud.daily.bestComboToday),
+      bestWaveToday: Math.max(local.daily.bestWaveToday, cloud.daily.bestWaveToday),
+      runsToday: Math.max(local.daily.runsToday, cloud.daily.runsToday),
+      claimedQuestIds: unionStrings(local.daily.claimedQuestIds, cloud.daily.claimedQuestIds),
+      trialsUsedToday: Math.max(local.daily.trialsUsedToday, cloud.daily.trialsUsedToday),
+      bonusChestClaimed: local.daily.bonusChestClaimed || cloud.daily.bonusChestClaimed,
+    };
+  } else {
+    const newerDaily = local.daily.dateKey > cloud.daily.dateKey ? local.daily : cloud.daily;
+    daily = { ...newerDaily, claimedQuestIds: [...newerDaily.claimedQuestIds] };
+  }
+
+  // 合并每日异变特训
+  let dailyChallenge: DailyChallengeSaveState;
+  if (local.dailyChallenge.dateKey === cloud.dailyChallenge.dateKey) {
+    dailyChallenge = {
+      dateKey: local.dailyChallenge.dateKey,
+      attemptsToday: Math.max(local.dailyChallenge.attemptsToday, cloud.dailyChallenge.attemptsToday),
+      bestScoreToday: Math.max(local.dailyChallenge.bestScoreToday, cloud.dailyChallenge.bestScoreToday),
+      bestWaveToday: Math.max(local.dailyChallenge.bestWaveToday, cloud.dailyChallenge.bestWaveToday),
+      clearedToday: local.dailyChallenge.clearedToday || cloud.dailyChallenge.clearedToday,
+      participationClaimedToday:
+        local.dailyChallenge.participationClaimedToday || cloud.dailyChallenge.participationClaimedToday,
+      midRewardClaimedToday:
+        local.dailyChallenge.midRewardClaimedToday || cloud.dailyChallenge.midRewardClaimedToday,
+      clearRewardClaimedToday:
+        local.dailyChallenge.clearRewardClaimedToday || cloud.dailyChallenge.clearRewardClaimedToday,
+      totalClears: Math.max(local.dailyChallenge.totalClears, cloud.dailyChallenge.totalClears),
+      bestScoreEver: Math.max(local.dailyChallenge.bestScoreEver, cloud.dailyChallenge.bestScoreEver),
+    };
+  } else {
+    const newerDc =
+      local.dailyChallenge.dateKey > cloud.dailyChallenge.dateKey
+        ? local.dailyChallenge
+        : cloud.dailyChallenge;
+    dailyChallenge = {
+      ...newerDc,
+      totalClears: Math.max(local.dailyChallenge.totalClears, cloud.dailyChallenge.totalClears),
+      bestScoreEver: Math.max(local.dailyChallenge.bestScoreEver, cloud.dailyChallenge.bestScoreEver),
+    };
+  }
+
+  // 合并无尽排行榜（去重取 Top 10）
+  const endlessMap = new Map<string, EndlessRecord>();
+  for (const r of [...local.endlessRecords, ...cloud.endlessRecords]) {
+    const key = `${r.heroName}|${r.chapterName}|${r.wave}|${r.kills}|${r.dateKey}`;
+    if (!endlessMap.has(key)) endlessMap.set(key, { ...r });
+  }
+  const endlessRecords = Array.from(endlessMap.values())
+    .sort((a, b) => b.wave - a.wave || b.kills - a.kills)
+    .slice(0, 10);
+
+  // 合并近期战绩（去重取最近 10 场）
+  const runMap = new Map<string, RunHistoryEntry>();
+  for (const r of [...local.career.recentRuns, ...cloud.career.recentRuns]) {
+    const key = `${r.dateKey}|${r.mode}|${r.chapterId}|${r.heroId}|${r.wave}|${r.kills}|${r.durationSec}`;
+    if (!runMap.has(key)) runMap.set(key, { ...r });
+  }
+  const recentRuns = Array.from(runMap.values())
+    .sort((a, b) => (b.dateKey > a.dateKey ? 1 : b.dateKey < a.dateKey ? -1 : b.wave - a.wave))
+    .slice(0, 10);
+
+  const heroMaxCrisisCleared: Partial<Record<HeroId, number>> = {};
+  for (const hero of HERO_LIST) {
+    const a = local.heroMaxCrisisCleared[hero.id];
+    const b = cloud.heroMaxCrisisCleared[hero.id];
+    if (a !== undefined || b !== undefined) {
+      heroMaxCrisisCleared[hero.id] = Math.max(a ?? -1, b ?? -1);
+    }
+  }
+
+  const mergedLoginDates = unionStrings(local.sevenDay.loginDates, cloud.sevenDay.loginDates)
+    .sort()
+    .slice(-30);
+  const mergedSevenClaimed = Array.from(
+    new Set([...local.sevenDay.claimedDays, ...cloud.sevenDay.claimedDays]),
+  ).sort((a, b) => a - b);
+
+  const merged: ProgressSnapshot = {
+    version: Math.max(local.version, cloud.version),
+    selectedHeroId,
+    selectedSkinByHero,
+    unlockedHeroIds,
+    unlockedSkinIds,
+    heroAdProgress: mergeNumericRecord(local.heroAdProgress, cloud.heroAdProgress),
+    skinAdProgress: mergeNumericRecord(local.skinAdProgress, cloud.skinAdProgress) as Record<string, number>,
+    totalKills: Math.max(local.totalKills, cloud.totalKills),
+    bestWave: Math.max(local.bestWave, cloud.bestWave),
+    totalClears: Math.max(local.totalClears, cloud.totalClears),
+    bestComboEver: Math.max(local.bestComboEver, cloud.bestComboEver),
+    bestOverclockEver: Math.max(local.bestOverclockEver, cloud.bestOverclockEver),
+    achievedSixSynergy: local.achievedSixSynergy || cloud.achievedSixSynergy,
+    achievedSixT4: local.achievedSixT4 || cloud.achievedSixT4,
+    noReviveHighClear: local.noReviveHighClear || cloud.noReviveHighClear,
+    equippedTitleId: auth.equippedTitleId,
+    totalElitesKilled: Math.max(local.totalElitesKilled, cloud.totalElitesKilled),
+    totalBossesKilled: Math.max(local.totalBossesKilled, cloud.totalBossesKilled),
+    heroClearedMain: unionStrings(local.heroClearedMain, cloud.heroClearedMain) as HeroId[],
+    heroClearedVoid: unionStrings(local.heroClearedVoid, cloud.heroClearedVoid) as HeroId[],
+    heroBestEndlessWave: mergeNumericRecord(local.heroBestEndlessWave, cloud.heroBestEndlessWave),
+    achievedSixSynergyTags: unionStrings(local.achievedSixSynergyTags, cloud.achievedSixSynergyTags),
+    noReviveBambooClear: local.noReviveBambooClear || cloud.noReviveBambooClear,
+    noReviveVoidClear: local.noReviveVoidClear || cloud.noReviveVoidClear,
+    onlyMeleeClear: local.onlyMeleeClear || cloud.onlyMeleeClear,
+    onlyRangedClear: local.onlyRangedClear || cloud.onlyRangedClear,
+    sixSameWeaponClear: local.sixSameWeaponClear || cloud.sixSameWeaponClear,
+    bestSingleWeaponDamage: Math.max(local.bestSingleWeaponDamage, cloud.bestSingleWeaponDamage),
+    noDamageBossKinds: unionStrings(local.noDamageBossKinds, cloud.noDamageBossKinds),
+    speedMainBoss: local.speedMainBoss || cloud.speedMainBoss,
+    speedEndlessBoss: local.speedEndlessBoss || cloud.speedEndlessBoss,
+    lowHpClutch: local.lowHpClutch || cloud.lowHpClutch,
+    bestResonancePlasma: Math.max(local.bestResonancePlasma, cloud.bestResonancePlasma),
+    bestResonanceShatter: Math.max(local.bestResonanceShatter, cloud.bestResonanceShatter),
+    bestResonanceLock: Math.max(local.bestResonanceLock, cloud.bestResonanceLock),
+    achievedAllThreeResonances: local.achievedAllThreeResonances || cloud.achievedAllThreeResonances,
+    achievedMaxArmor75: local.achievedMaxArmor75 || cloud.achievedMaxArmor75,
+    achievedCritOverflow120: local.achievedCritOverflow120 || cloud.achievedCritOverflow120,
+    achievedHighSpeed480: local.achievedHighSpeed480 || cloud.achievedHighSpeed480,
+    achievedHighHp1000: local.achievedHighHp1000 || cloud.achievedHighHp1000,
+    achievedMaxDodge60: local.achievedMaxDodge60 || cloud.achievedMaxDodge60,
+    bestRunGoldEarned: Math.max(local.bestRunGoldEarned, cloud.bestRunGoldEarned),
+    secretThreePactsBoss: local.secretThreePactsBoss || cloud.secretThreePactsBoss,
+    secretNoStarCore50: local.secretNoStarCore50 || cloud.secretNoStarCore50,
+    secretZeroRerollClear: local.secretZeroRerollClear || cloud.secretZeroRerollClear,
+    secretAllFiveRelics: local.secretAllFiveRelics || cloud.secretAllFiveRelics,
+    bestRunUltCasts: Math.max(local.bestRunUltCasts, cloud.bestRunUltCasts),
+    secretPylonBreaker: local.secretPylonBreaker || cloud.secretPylonBreaker,
+    stardust: auth.stardust,
+    talents: { ...auth.talents },
+    daily,
+    selectedChapterId: auth.selectedChapterId,
+    clearedChapters: unionStrings(local.clearedChapters, cloud.clearedChapters) as ChapterId[],
+    bestEndlessWave: Math.max(local.bestEndlessWave, cloud.bestEndlessWave),
+    endlessRecords,
+    qualityMode: local.qualityMode,
+    targetFps: local.targetFps,
+    codex: {
+      weapons: unionStrings(local.codex.weapons, cloud.codex.weapons),
+      enemies: unionStrings(local.codex.enemies, cloud.codex.enemies),
+      blessings: unionStrings(local.codex.blessings, cloud.codex.blessings),
+    },
+    customLoadoutByHero: { ...local.customLoadoutByHero, ...auth.customLoadoutByHero },
+    weaponMastery,
+    claimedMilestoneIds: unionStrings(local.claimedMilestoneIds, cloud.claimedMilestoneIds),
+    bgmVolume: local.bgmVolume,
+    sfxVolume: local.sfxVolume,
+    showDamageNumbers: local.showDamageNumbers,
+    showPerfOverlay: local.showPerfOverlay,
+    screenShakeEnabled: local.screenShakeEnabled,
+    hapticsEnabled: local.hapticsEnabled,
+    skillHand: local.skillHand,
+    tutorialSeenCombat: local.tutorialSeenCombat || cloud.tutorialSeenCombat,
+    tutorialSeenShop: local.tutorialSeenShop || cloud.tutorialSeenShop,
+    selectedCrisisLevel: auth.selectedCrisisLevel,
+    maxCrisisUnlocked: Math.max(local.maxCrisisUnlocked, cloud.maxCrisisUnlocked) as CrisisLevel,
+    heroMaxCrisisCleared,
+    dailyChallenge,
+    career: {
+      totalPlaySec: Math.max(local.career.totalPlaySec, cloud.career.totalPlaySec),
+      totalRuns: Math.max(local.career.totalRuns, cloud.career.totalRuns),
+      totalVictories: Math.max(local.career.totalVictories, cloud.career.totalVictories),
+      bestRunDamage: Math.max(local.career.bestRunDamage, cloud.career.bestRunDamage),
+      heroRuns: mergeNumericRecord(local.career.heroRuns, cloud.career.heroRuns),
+      recentRuns,
+    },
+    sevenDay: {
+      firstDateKey:
+        local.sevenDay.firstDateKey && cloud.sevenDay.firstDateKey
+          ? local.sevenDay.firstDateKey <= cloud.sevenDay.firstDateKey
+            ? local.sevenDay.firstDateKey
+            : cloud.sevenDay.firstDateKey
+          : local.sevenDay.firstDateKey || cloud.sevenDay.firstDateKey,
+      loginDates: mergedLoginDates,
+      claimedDays: mergedSevenClaimed,
+    },
+    dailyCheckIn: {
+      totalSignedDays: Math.max(local.dailyCheckIn.totalSignedDays, cloud.dailyCheckIn.totalSignedDays),
+      lastClaimDateKey: maxDateKey(local.dailyCheckIn.lastClaimDateKey, cloud.dailyCheckIn.lastClaimDateKey),
+      doubledTodayDateKey: maxDateKey(
+        local.dailyCheckIn.doubledTodayDateKey,
+        cloud.dailyCheckIn.doubledTodayDateKey,
+      ),
+    },
+    savedAtMs: Math.max(local.savedAtMs, cloud.savedAtMs),
+  };
+
+  const sigMerged = canonicalProgressSignature(merged);
+  const sigLocal = canonicalProgressSignature(local);
+  const sigCloud = canonicalProgressSignature(cloud);
+  return {
+    merged,
+    localChanged: sigMerged !== sigLocal,
+    cloudNeedsUpdate: sigMerged !== sigCloud,
   };
 }
 
@@ -609,6 +956,7 @@ export class ProgressStore {
   private data: ProgressSnapshot;
   private readonly backend: StorageBackend;
   private readonly dateProvider: () => string;
+  private readonly saveListeners = new Set<(snap: Readonly<ProgressSnapshot>) => void>();
 
   constructor(backend?: StorageBackend, dateProvider: () => string = getTodayDateKey) {
     this.backend = backend ?? createDefaultBackend();
@@ -659,7 +1007,7 @@ export class ProgressStore {
       };
       changed = true;
     }
-    if (changed) this.save();
+    if (changed) this.save(true);
   }
 
   private load(): ProgressSnapshot {
@@ -996,13 +1344,24 @@ export class ProgressStore {
         career,
         sevenDay,
         dailyCheckIn,
+        savedAtMs: Math.max(0, Math.floor(Number(parsed.savedAtMs) || 0)),
       };
     } catch {
       return null;
     }
   }
 
-  private save(): void {
+  public subscribeSave(listener: (snap: Readonly<ProgressSnapshot>) => void): () => void {
+    this.saveListeners.add(listener);
+    return () => {
+      this.saveListeners.delete(listener);
+    };
+  }
+
+  private save(silentForCloud = false): void {
+    if (!silentForCloud) {
+      this.data.savedAtMs = Math.max(this.data.savedAtMs + 1, Date.now());
+    }
     const serialized = JSON.stringify(this.data);
     // A/B 双槽防损档：先将当前健康的旧主档保留到备份槽，再写入新主档；首次写入同步落双份
     const prevRaw = this.backend.getItem(STORAGE_KEY);
@@ -1012,6 +1371,105 @@ export class ProgressStore {
       this.backend.setItem(STORAGE_BACKUP_KEY, serialized);
     }
     this.backend.setItem(STORAGE_KEY, serialized);
+    if (!silentForCloud) {
+      for (const fn of this.saveListeners) {
+        try {
+          fn(this.data);
+        } catch {
+          // 隔离订阅者异常，绝不影响本地存盘
+        }
+      }
+    }
+  }
+
+  /** V1.52 导出带 FNV-1a 校验的 TapTap 云存档 JSON 文件内容 */
+  public exportCloudPayload(): string {
+    this.ensureToday();
+    const json = JSON.stringify(this.data);
+    return JSON.stringify({
+      format: 'cat_blade_cloud_v1',
+      savedAtMs: this.data.savedAtMs,
+      checksum: fnv1aHex(json),
+      snapshot: this.data,
+    });
+  }
+
+  /** 生成云存档可读摘要与游玩时长（严格非空，兼容 TapTap archiveMetaData） */
+  public buildCloudSummary(): { summary: string; playtimeSec: number; extra: string } {
+    const s = this.getSnapshot();
+    const heroCount = s.unlockedHeroIds.length;
+    const skinCount = s.unlockedSkinIds.length;
+    const summary = `英雄 ${heroCount}/${HERO_LIST.length} · 皮肤 ${skinCount}/${HERO_SKINS.length} · 最高 ${s.bestWave} 波 · 星尘 ${s.stardust}`;
+    const playtimeSec = Math.max(0, Math.floor(s.career.totalPlaySec));
+    const extra = JSON.stringify({
+      savedAtMs: s.savedAtMs,
+      bestWave: s.bestWave,
+      stardust: s.stardust,
+    });
+    return { summary, playtimeSec, extra };
+  }
+
+  /** V1.52 解析 TapTap 云存档文件并与本地进度执行零丢档智能合并 */
+  public importAndMergeCloudPayload(raw: string): {
+    ok: boolean;
+    localChanged: boolean;
+    cloudNeedsUpdate: boolean;
+    error?: string;
+  } {
+    const text = raw.trim();
+    if (!text) {
+      return { ok: false, localChanged: false, cloudNeedsUpdate: false, error: '云存档内容为空' };
+    }
+    try {
+      const parsedEnvelope = JSON.parse(text) as {
+        format?: string;
+        checksum?: string;
+        snapshot?: unknown;
+      };
+      let snapshotRaw: string;
+      if (parsedEnvelope?.format === 'cat_blade_cloud_v1' && parsedEnvelope.snapshot) {
+        snapshotRaw = JSON.stringify(parsedEnvelope.snapshot);
+        if (parsedEnvelope.checksum && fnv1aHex(snapshotRaw) !== parsedEnvelope.checksum) {
+          return {
+            ok: false,
+            localChanged: false,
+            cloudNeedsUpdate: false,
+            error: '云存档校验和异常，已忽略损坏文件',
+          };
+        }
+      } else {
+        snapshotRaw = text;
+      }
+
+      const today = this.dateProvider();
+      const base = createInitialSnapshot(today);
+      const cloudSnap = this.parseSnapshotRaw(snapshotRaw, base, today);
+      if (!cloudSnap) {
+        return {
+          ok: false,
+          localChanged: false,
+          cloudNeedsUpdate: false,
+          error: '云存档结构解析失败',
+        };
+      }
+
+      this.ensureToday();
+      const { merged, localChanged, cloudNeedsUpdate } = mergeProgressSnapshots(this.data, cloudSnap);
+      if (localChanged) {
+        this.data = merged;
+        this.ensureToday();
+        this.syncProgressUnlocks();
+        this.save(true);
+      }
+      return { ok: true, localChanged, cloudNeedsUpdate };
+    } catch {
+      return {
+        ok: false,
+        localChanged: false,
+        cloudNeedsUpdate: false,
+        error: '云存档 JSON 解析异常',
+      };
+    }
   }
 
   // ===== 局内离散节点断点续战存档 =====
