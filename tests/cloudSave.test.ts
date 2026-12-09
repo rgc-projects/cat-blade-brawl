@@ -454,4 +454,129 @@ describe('V1.52 TapTap Official Cloud Save & Monotonic Cross-Device Merge', () =
     expect(manualRes.ok).toBe(true);
     expect(freshHost.createCalls).toBe(1);
   });
+
+  it('backs up and restores ALL complex progression fields (talents, achievements, quests, stardust, codex, weapon mastery, crisis, check-in, and mid-run checkpoint)', async () => {
+    const cloudHost = new MockTapCloudHost();
+    const phoneStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+
+    // Populate complex state across every subsystem
+    phoneStore.claimDailyCheckIn(true); // +240 stardust
+    phoneStore.recordRunResult(600, 12, true, 120, {
+      chapterId: 'bamboo',
+      heroId: 'star_cat',
+      crisisLevel: 1,
+      weaponKills: { katana: 320, crossbow: 180 },
+      weaponMaxTier: { katana: 4, crossbow: 3 },
+    });
+    phoneStore.recordDiscovery('weapon', 'laser_prism');
+    phoneStore.recordDiscovery('enemy', 'boss_samurai');
+    phoneStore.recordDiscovery('blessing', 'thunder_emperor');
+    expect(phoneStore.upgradeTalent('vitality')).toBe(true);
+    expect(phoneStore.upgradeTalent('might')).toBe(true);
+    expect(phoneStore.upgradeTalent('vitality')).toBe(true);
+    phoneStore.upgradeWeaponMastery('katana');
+    phoneStore.claimAllCompletedRewards();
+    phoneStore.saveRunCheckpoint(
+      {
+        version: 1,
+        savedAt: 1_700_000_000_000,
+        chapterId: 'shrine',
+        endlessMode: false,
+        crisisLevel: 1,
+        waveIndex: 7,
+        resumePhase: 'shop',
+        activeHeroId: 'mecha_cat',
+        activeSkinId: 'mecha_cat_default',
+        gold: 188,
+        playerHp: 140,
+        playerShieldCharges: 1,
+        totalKills: 310,
+        maxCombo: 64,
+        skillDamageDealt: 12000,
+        revivedThisRun: false,
+        endlessBossKills: 0,
+        lastClearedBossName: '',
+        elapsedSec: 210,
+        goldBastionHpApplied: 0,
+        stats: {
+          maxHp: 140,
+          moveSpeed: 280,
+          damagePct: 0.2,
+          attackSpeedPct: 0.1,
+          critPct: 0.15,
+          critDamage: 1.8,
+          armor: 4,
+          dodgePct: 0.05,
+          pickupRange: 130,
+          goldBonusPct: 0.1,
+          lifesteal: 0,
+          hpRegenPerSec: 0,
+          waveBonusGold: 0,
+          pierceBonus: 0,
+          skillCooldownPct: 0,
+        },
+        ownedItems: ['whetstone'],
+        ownedBlessings: ['thunder_emperor'],
+        weapons: [],
+        weaponKillsThisRun: { katana: 120 },
+        weaponMaxTierThisRun: { katana: 3 },
+        weaponMasteryLevels: { katana: 2 },
+        shopOffers: [],
+        shopRerollCost: 12,
+        shopFreeRerollsUsed: 0,
+        shopFreeRerollsTotalUsed: 0,
+        shopGoldRerollsUsed: 0,
+        pendingBlessingIds: [],
+        blessingPicksRemaining: 0,
+        blessingExtraAdsUsed: 0,
+        blessingReturnPhase: 'shop',
+      } as unknown as Parameters<typeof phoneStore.saveRunCheckpoint>[0],
+      {
+        runCounted: true,
+        recordedKills: 310,
+        recordedStardust: 0,
+        recordedWeaponKills: {},
+        doubledStardust: false,
+        isTrial: false,
+      },
+    );
+
+    const summary = phoneStore.buildCloudSummary().summary;
+    expect(summary).toContain('天赋Lv.3');
+    expect(summary).toContain('成就');
+    expect(summary).toContain('图鉴');
+    expect(summary).toContain('含断点');
+
+    const phoneCloud = new CloudSaveService(phoneStore, {
+      runtimeProvider: () => cloudHost.createRuntime(),
+    });
+    expect((await phoneCloud.bootstrap()).ok).toBe(true);
+
+    // Brand-new iPad pulls and verifies EVERY subsystem field survived 100% intact
+    const ipadStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    const ipadCloud = new CloudSaveService(ipadStore, {
+      runtimeProvider: () => cloudHost.createRuntime(),
+    });
+    const pull = await ipadCloud.bootstrap();
+    expect(pull.ok).toBe(true);
+    expect(pull.localChanged).toBe(true);
+
+    const sPhone = phoneStore.getSnapshot();
+    const sIpad = ipadStore.getSnapshot();
+    expect(sIpad.stardust).toBe(sPhone.stardust);
+    expect(sIpad.talents).toEqual({ vitality: 2, might: 1 });
+    expect(sIpad.claimedMilestoneIds).toEqual(sPhone.claimedMilestoneIds);
+    expect(sIpad.daily.claimedQuestIds).toEqual(sPhone.daily.claimedQuestIds);
+    expect(sIpad.daily.bonusChestClaimed).toBe(sPhone.daily.bonusChestClaimed);
+    expect(sIpad.codex.weapons).toContain('laser_prism');
+    expect(sIpad.codex.enemies).toContain('boss_samurai');
+    expect(sIpad.codex.blessings).toContain('thunder_emperor');
+    expect(sIpad.weaponMastery.katana.level).toBe(sPhone.weaponMastery.katana.level);
+    expect(sIpad.maxCrisisUnlocked).toBe(sPhone.maxCrisisUnlocked);
+    expect(ipadStore.getDailyCheckInState().todayDoubled).toBe(true);
+    const restoredCp = ipadStore.loadRunCheckpoint();
+    expect(restoredCp?.checkpoint.chapterId).toBe('shrine');
+    expect(restoredCp?.checkpoint.waveIndex).toBe(7);
+    expect(restoredCp?.checkpoint.gold).toBe(188);
+  });
 });

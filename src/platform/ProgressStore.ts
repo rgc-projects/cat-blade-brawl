@@ -1383,34 +1383,76 @@ export class ProgressStore {
     }
   }
 
-  /** V1.52 导出带 FNV-1a 校验的 TapTap 云存档 JSON 文件内容 */
+  /** V1.52 导出带 FNV-1a 校验的 TapTap 云存档全量 JSON（含全部 78 项局外字段 + 局内断点续战） */
   public exportCloudPayload(): string {
     this.ensureToday();
     const json = JSON.stringify(this.data);
+    const runCheckpoint = this.loadRunCheckpoint();
     return JSON.stringify({
       format: 'cat_blade_cloud_v1',
       savedAtMs: this.data.savedAtMs,
       checksum: fnv1aHex(json),
       snapshot: this.data,
+      runCheckpoint,
     });
   }
 
-  /** 生成云存档可读摘要与游玩时长（严格非空，兼容 TapTap archiveMetaData） */
+  /** 生成云存档可读摘要与游玩时长（严格非空，完整展示英雄/皮肤/天赋/成就/图鉴/星尘/断点） */
   public buildCloudSummary(): { summary: string; playtimeSec: number; extra: string } {
     const s = this.getSnapshot();
     const heroCount = s.unlockedHeroIds.length;
     const skinCount = s.unlockedSkinIds.length;
-    const summary = `英雄 ${heroCount}/${HERO_LIST.length} · 皮肤 ${skinCount}/${HERO_SKINS.length} · 最高 ${s.bestWave} 波 · 星尘 ${s.stardust}`;
+    const talentLv = getAllTalentsLevelSummary(s.talents).investedLevels;
+    const achCount = this.getMilestoneStates().filter((m) => m.completed).length;
+    const codexCount = s.codex.weapons.length + s.codex.enemies.length + s.codex.blessings.length;
+    const hasRunCp = this.hasRunCheckpoint();
+    const summary = `英雄${heroCount}/${HERO_LIST.length} · 皮肤${skinCount}/${HERO_SKINS.length} · 天赋Lv.${talentLv} · 成就${achCount}/${MILESTONES.length} · 图鉴${codexCount} · 星尘${s.stardust}${hasRunCp ? ' · 含断点' : ''}`;
     const playtimeSec = Math.max(0, Math.floor(s.career.totalPlaySec));
     const extra = JSON.stringify({
       savedAtMs: s.savedAtMs,
       bestWave: s.bestWave,
       stardust: s.stardust,
+      talentLv,
+      achCount,
+      codexCount,
+      hasRunCp,
     });
     return { summary, playtimeSec, extra };
   }
 
-  /** V1.52 解析 TapTap 云存档文件并与本地进度执行零丢档智能合并 */
+  private parseRunCheckpointEnvelope(rawObj: unknown): SavedRunEnvelope | null {
+    if (!rawObj || typeof rawObj !== 'object') return null;
+    const parsed = rawObj as Partial<SavedRunEnvelope>;
+    if (
+      parsed.version !== 1 ||
+      !parsed.checkpoint ||
+      parsed.checkpoint.version !== 1 ||
+      !(parsed.checkpoint.chapterId in CHAPTERS) ||
+      !(parsed.checkpoint.activeHeroId in HEROES)
+    ) {
+      return null;
+    }
+    const s = parsed.settlement;
+    return {
+      version: 1,
+      checkpoint: parsed.checkpoint,
+      settlement: {
+        runCounted: Boolean(s?.runCounted),
+        recordedKills: Math.max(0, Math.floor(Number(s?.recordedKills) || 0)),
+        recordedElites: Math.max(0, Math.floor(Number(s?.recordedElites) || 0)),
+        recordedBosses: Math.max(0, Math.floor(Number(s?.recordedBosses) || 0)),
+        recordedStardust: Math.max(0, Math.floor(Number(s?.recordedStardust) || 0)),
+        recordedWeaponKills:
+          s?.recordedWeaponKills && typeof s.recordedWeaponKills === 'object'
+            ? { ...s.recordedWeaponKills }
+            : {},
+        doubledStardust: Boolean(s?.doubledStardust),
+        isTrial: Boolean(s?.isTrial),
+      },
+    };
+  }
+
+  /** V1.52 解析 TapTap 云存档文件并与本地进度执行零丢档智能合并（含局内断点续战同步） */
   public importAndMergeCloudPayload(raw: string): {
     ok: boolean;
     localChanged: boolean;
@@ -1426,8 +1468,10 @@ export class ProgressStore {
         format?: string;
         checksum?: string;
         snapshot?: unknown;
+        runCheckpoint?: unknown;
       };
       let snapshotRaw: string;
+      let cloudRunCheckpoint: SavedRunEnvelope | null = null;
       if (parsedEnvelope?.format === 'cat_blade_cloud_v1' && parsedEnvelope.snapshot) {
         snapshotRaw = JSON.stringify(parsedEnvelope.snapshot);
         if (parsedEnvelope.checksum && fnv1aHex(snapshotRaw) !== parsedEnvelope.checksum) {
@@ -1438,6 +1482,7 @@ export class ProgressStore {
             error: '云存档校验和异常，已忽略损坏文件',
           };
         }
+        cloudRunCheckpoint = this.parseRunCheckpointEnvelope(parsedEnvelope.runCheckpoint);
       } else {
         snapshotRaw = text;
       }
@@ -1455,14 +1500,26 @@ export class ProgressStore {
       }
 
       this.ensureToday();
+      const localWasOlder =
+        isFreshEmptyProgress(this.data) ||
+        (cloudSnap.savedAtMs > 0 && cloudSnap.savedAtMs > this.data.savedAtMs);
       const { merged, localChanged, cloudNeedsUpdate } = mergeProgressSnapshots(this.data, cloudSnap);
+      let effectiveLocalChanged = localChanged;
       if (localChanged) {
         this.data = merged;
         this.ensureToday();
         this.syncProgressUnlocks();
         this.save(true);
       }
-      return { ok: true, localChanged, cloudNeedsUpdate };
+      if (cloudRunCheckpoint && (!this.hasRunCheckpoint() || localWasOlder)) {
+        const curRaw = this.backend.getItem(RUN_CHECKPOINT_KEY) ?? '';
+        const nextRaw = JSON.stringify(cloudRunCheckpoint);
+        if (curRaw !== nextRaw) {
+          this.backend.setItem(RUN_CHECKPOINT_KEY, nextRaw);
+          effectiveLocalChanged = true;
+        }
+      }
+      return { ok: true, localChanged: effectiveLocalChanged, cloudNeedsUpdate };
     } catch {
       return {
         ok: false,
@@ -1491,41 +1548,15 @@ export class ProgressStore {
       },
     };
     this.backend.setItem(RUN_CHECKPOINT_KEY, JSON.stringify(envelope));
+    // 同步推进保存时间戳并通知云存档服务排队备份局内断点
+    this.save(false);
   }
 
   public loadRunCheckpoint(): SavedRunEnvelope | null {
     const raw = this.backend.getItem(RUN_CHECKPOINT_KEY);
     if (!raw) return null;
     try {
-      const parsed = JSON.parse(raw) as Partial<SavedRunEnvelope>;
-      if (
-        !parsed ||
-        parsed.version !== 1 ||
-        !parsed.checkpoint ||
-        parsed.checkpoint.version !== 1 ||
-        !(parsed.checkpoint.chapterId in CHAPTERS) ||
-        !(parsed.checkpoint.activeHeroId in HEROES)
-      ) {
-        return null;
-      }
-      const s = parsed.settlement;
-      return {
-        version: 1,
-        checkpoint: parsed.checkpoint,
-        settlement: {
-          runCounted: Boolean(s?.runCounted),
-          recordedKills: Math.max(0, Math.floor(Number(s?.recordedKills) || 0)),
-          recordedElites: Math.max(0, Math.floor(Number(s?.recordedElites) || 0)),
-          recordedBosses: Math.max(0, Math.floor(Number(s?.recordedBosses) || 0)),
-          recordedStardust: Math.max(0, Math.floor(Number(s?.recordedStardust) || 0)),
-          recordedWeaponKills:
-            s?.recordedWeaponKills && typeof s.recordedWeaponKills === 'object'
-              ? { ...s.recordedWeaponKills }
-              : {},
-          doubledStardust: Boolean(s?.doubledStardust),
-          isTrial: Boolean(s?.isTrial),
-        },
-      };
+      return this.parseRunCheckpointEnvelope(JSON.parse(raw));
     } catch {
       return null;
     }
@@ -1578,10 +1609,8 @@ export class ProgressStore {
       this.data = parsed;
       this.ensureToday();
       this.syncProgressUnlocks();
-      const serialized = JSON.stringify(this.data);
-      this.backend.setItem(STORAGE_BACKUP_KEY, serialized);
-      this.backend.setItem(STORAGE_KEY, serialized);
       this.clearRunCheckpoint();
+      this.save(false);
       return { ok: true };
     } catch {
       return { ok: false, error: '存档码解析失败，请确认复制完整' };
