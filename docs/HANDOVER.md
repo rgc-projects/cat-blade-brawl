@@ -1,6 +1,6 @@
-# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.50）
+# 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.52）
 
-> 最后更新：2026-12-08 ｜ 当前版本：**V1.50（正式上线整点大版本）** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
+> 最后更新：2026-12-09 ｜ 当前版本：**V1.52（TapTap 多端正式运营 + 官方跨设备云存档版）** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
 
 ---
 
@@ -8,12 +8,12 @@
 
 | 项目项 | 当前状态 |
 | :--- | :--- |
-| **当前版本** | `CYBER BLADE // V1.50`（TapTap 正式上线大版本定稿：承接 V1.46/V1.47 全 10 首领 / 9 独立战将 / 黄金盗宝怪 / 5 组生态双王协战与 `2200×1720` 黄金竞技场；全 12 把武器射程 +22%~+28% + 表面边缘距索敌 + 远程战术节点智能锁敌；祝福三选一「✦ 超限突破 +N」星金流光卡面 + 保底抬升至 `50%`；相位护盾每波满格回充 + 冰蓝发光 SVG 护盾胶囊 `3/3`；无尽超限武器回收价同步通胀零套利；每日异变特训升级为 10 首领 W6/W12 混编 + 5 对双王池 + 专精军械/狂潮加速新词条 + 三档 `+420` 星尘与 S/A/B/C 评级；磁暴电弧圈定稿为 B 轨单音效；W51+ 深渊指数墙与主线三章中段首领 `0.25×/0.62×` 精准校准；开屏与大厅双入口 CADPA `12+` /《隐私政策》/ 健康游戏忠告 + 全仓 TapTap 12+ 合规清零） |
+| **当前版本** | `CYBER BLADE // V1.52`（承接 V1.50 10 首领 / 5 组生态双王 / 108 项功勋 / 每日特训重制与 12+ 合规上线；V1.51 手机/iPad 竖横屏/TapTap PC 多端自适应与胶囊避让、7 日循环签到 + 广告双倍/当日补领、星尘与 1~2 次广告双轨皮肤弹窗、无尽 W50/W80 荣誉皮肤、影皇大招手机外放音效校准；V1.52 TapTap 官方跨设备云存档 `tap.getCloudSaveManager()`，全量 78/78 局外字段 + 局内战斗断点 `runCheckpoint` 无损合并与真机加固） |
 | **本地工作区** | `e:\AI\google\cat-blade-brawl`（工作区全局规范见 `e:\AI\google\AGENTS.md` 与 `e:\AI\google\GAME_DEV_MASTER_ARCHITECTURE.md`） |
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
 | **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
-| **TapTap H5 发布包** | `releases/cat-blade-brawl-h5.zip`（`npm run pack:h5` 一键生成；未获用户明确确认前绝不提交审核） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **92/92 全部通过**（79 项核心引擎单测 + 7 项持续激光单测 + 6 项广告位单测）；`vite build` + `node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；全量 TapTap 12+ 文本合规复查 0 违规项；桌面 `1280×800` 与手机竖屏 `390×844` 全页面端到端实机目视验收通过（0 报错 / 0 404） |
+| **TapTap 发布状态** | `dev_id: 518531` / `app_id: 1118900`：`V-20261202`、`V-20261208`、`V-20261208-1`（包 `760101`，V1.51）均已 **`online`**；**`V-20261209`**（审核单 `1448028` / 包 **`761333`**，V1.52 云存档全量版）已通过预检并正式提审（**`reviewing`**，审核通过后立即发布） |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **106/106 全部通过**（`engine` 81 + `laserBeam` 7 + `cloudSave` 6 + `adManager` 6 + `checkinAndSkins` 3 + `tapPlatform` 3）；`vite build` + `node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；手机竖屏 `390×844`、iPad 竖横屏、桌面 `1280×800` 及真机扫码全量验收通过 |
 
 ---
 
@@ -49,12 +49,13 @@ cat-blade-brawl/
 │   │   ├── BalanceSimulator.ts  # 无头确定性模拟器（单波固定构筑扫描 + 整局连续成长模拟 + balanced/no_star_core/afk_after_w30 对照）
 │   │   └── packs/               # 实验性对比特效插件（如 pixelfxVfxPack.ts）
 │   ├── platform/                # 平台适配与持久化层
-│   │   ├── ProgressStore.ts     # 本地存档、阶梯式英雄/皮肤/章节解锁、设置(画质/60-90-120帧/震屏/飘字/性能角标)、无尽榜
-│   │   ├── AdManager.ts         # TapTap/Web 激励视频广告封装（免费刷新、三选二祝福、续命、双倍星尘、提前解锁英雄）
+│   │   ├── ProgressStore.ts     # 本地 A/B 防损档、78 项全量快照 + 局中断点备份、7 日循环签到、双轨皮肤经济、零丢档跨端合并与 CBB1 存档码
+│   │   ├── CloudSaveService.ts  # TapTap 官方跨设备云存档（getCloudSaveManager + getFileSystemManager、单飞互斥、65s/10s 冷却、全形态桥接兼容）
+│   │   ├── AdManager.ts         # TapTap/Web 激励视频广告封装（竖屏 1065042 / 横屏 1065044，含签到双倍、皮肤解锁、刷新、复活、双倍星尘等 9 场景）
 │   │   └── TapPlatform.ts       # 平台环境探测、无尽分数上报、CADPA 12+ 适龄提示与隐私政策文案
 │   ├── ui/                      # 赛博矢量 SVG 图标与 14 枚立体六角祝福/圣遗物徽章组件
-│   ├── main.ts                  # 主循环(精确帧率锁)、全页面状态机(品牌开屏/大厅/分类设置/多维分类图鉴/原声电台/军械库/分类暂停/终局战报)、触控摇杆
-│   └── styles.css               # 桌面横屏 + 手机竖屏/横屏完整响应式样式（含开屏星环流光、分类设置与胶囊筛选条）
+│   ├── main.ts                  # 主循环(精确帧率锁)、全页面状态机(开屏/大厅/7日签到/独立皮肤解锁弹窗/云存档状态卡/多维图鉴/军械库/战报)、多端自适应
+│   └── styles.css               # 手机竖屏 + iPad 竖横屏 + TapTap PC 竖窗 + 桌面宽屏完整响应式样式与胶囊避让
 │   ├── public/
 │   │   ├── audio/bgm/           # 22 首预烘焙 192kbps 严格周期无接缝静态 MP3 原声（4 地图 × 5 轨道 + 2 首无尽激燃战曲）
 │   │   ├── audio/sfx/           # 正式包超轻 CC0 实录音效（arc_zap_a/b.mp3 7.6 KB + laser_beam.mp3 19.9 KB）
@@ -62,8 +63,12 @@ cat-blade-brawl/
 │   │   ├── enemies/             # 12 张主角同源实心赛博矢量常规妖灵高清 PNG 精灵
 │   │   └── items/               # 20 张星穹军械库高清模组图标 PNG
 ├── tests/
-│   ├── engine.test.ts           # 73 项核心单测（IK、经济、三阶段Boss、百层无尽、成就/危机/每日特训、V1.45 场地道具/真乘区过载/满血护盾/祭坛与音频烘焙）
-│   └── laserBeam.test.ts        # 6 项持续激光波形稳幅、整周期零接缝对齐、暂停释放与实时调音单测
+│   ├── engine.test.ts           # 81 项核心引擎单测（IK、经济、10 首领/双王、百层无尽、108 成就、危机/每日特训、场地道具与音频烘焙）
+│   ├── laserBeam.test.ts        # 7 项持续激光波形稳幅、整周期零接缝对齐、暂停释放与实时调音单测
+│   ├── cloudSave.test.ts        # 6 项云存档测试（全 78 字段 + 局中断点跨端往返、老档 savedAtMs=0 防覆盖、res.saves/Promise<undefined> 桥接与冷却）
+│   ├── adManager.test.ts        # 6 项激励视频单测（竖横屏广告位切换、load→show 重试、并发锁、isEnded 发奖校验）
+│   ├── checkinAndSkins.test.ts  # 3 项 7 日循环签到与双轨皮肤经济单测
+│   └── tapPlatform.test.ts      # 3 项 TapTap 平台探测与合规文案单测
 ├── scripts/
 │   ├── bake-bgm-mp3.mjs         # Headless Chrome OfflineAudioContext + ffmpeg 192kbps 静态 MP3 批量烘焙脚本
 │   ├── check-prod-bundle.mjs    # 生产构建 0 字节 DevVfxLab/实验资产剥离强门禁
@@ -275,6 +280,46 @@ cat-blade-brawl/
   - 补全手机竖屏 `[ 主线章节 / ∞ 无尽突围 / ⚡ 每日特训 ]` 三模式直达条、左右切关循环与 `换图 ▾` 抽屉每日特训卡片（配专属青电闪电徽章 SVG）；
   - 为 `∞ 无尽突围` 补齐同款鎏金 `∞ 无尽规则` 栏并将三模式规则栏在竖屏下锁死统一 `54px` 高度，实测 `390×844` 切换模式垂直位移严格 **`0px`**，标题 `每日特训` 完整无省略号。
 
+### 阶段十二：V1.50 正式大版本上线（10 首领 / 5 组生态双王 / 每日特训重制 / 12+ 合规）
+- 扩展至 **10 大首领 / 9 大独立战将 / 5 组生态双王协战** 与 `2200×1720` 黄金竞技场，补齐灼烧 DoT 不误回血至 35% 的 Mid-Boss 锁血修复（`9a4a61a`）与 Boss 节点防死循环/双月灵/命运书架加固（`85820dd`）。
+- 正式接入 TapTap 官方竖/横屏激励视频广告位（`1065042 / 1065044`）、全仓 12+ 文案合规清零，并完成 `V-20261208`（手机 + Windows PC）正式上线。
+
+### 阶段十三：V1.51 多端布局精修、7 日循环签到、双轨皮肤经济与手机外放音效校准（`V-20261208-1` 已上线）
+- **多端全尺寸自适应与真机缺陷清零（`5c9746b`、`59dd900`）**：
+  - 修复 iPad 竖屏背景渐变不匀、iPad 横屏错乱及偶发卡开屏问题；打通 TapTap 小游戏右上角系统胶囊避让（`html.has-capsule`），彻底消除竖/横屏右上角设置键与胶囊重叠。
+  - 修复手机端双 CTA 广告按钮尺寸不一致与商店天赋/模组图标顶边问题；修复 `1440px+` 宽屏顶栏隐藏 `.topbar-best-wave` 防设置键裁切。
+  - 将大厅锁定皮肤的「星尘兑换 / 看广告免费解锁」收拢至独立 **皮肤解锁预览弹窗**，彻底消除底栏 3 按钮堆叠，保持单行 2 按钮 AAA 视觉重心。
+- **7 日循环签到与双轨皮肤经济（`2797939`）**：
+  - 实装不断签清零的 **7 日循环签到**（`120→160→220→200→260→300→600` 星尘，每日可看 1 次激励视频翻倍且支持当日补领双倍）。
+  - 18 套皮肤改为「实力进度免费解锁 + 星尘兑换 / 1~2 次激励视频解锁」双轨制（常规皮肤 1 次广告，终局无尽 W50/W80 荣誉皮肤 2 次广告），兼顾长线留存与广告友好度。
+- **手机微型扬声器音效校准（`12d5062` → `4a805de`）**：
+  - 排查真机测试中影皇灵猫大招出现“放屁声”的根因：低频扫频低通 `sawtooth`（`180→36Hz`）叠加下扫带通噪声在手机微型扬声器上产生浑浊共振。
+  - 最终将 `shadow_king` 大招对齐经过验证的经典厚重 `star_cat` 斩击骨架并叠加克制低沉双斩回响，同时 100% 还原未经修改的 `mecha_cat` 与 `boss_death` 原版音效，正式发布 **`V-20261208-1`**（包 `760101`）上线。
+
+### 阶段十四：V1.52 TapTap 官方跨设备云存档与全量 78 字段 + 局中断点备份（`V-20261209` 审核中）
+- **官方云存档双层架构（`92cd11c`，`CloudSaveService.ts` + `ProgressStore.ts`）**：
+  - 接入 `tap.getCloudSaveManager()` 与 `tap.getFileSystemManager()`，以纯 ASCII 档名 `cat_blade_main_v1` 承载 FNV-1a 校验 JSON；实现启动自动拉取合并、65s 自动上传冷却 + 10s 手动防连点、单飞互斥锁、`400001` 限流自动重排、`onHide / visibilitychange` 切后台冲刷与 Web 浏览器优雅降级。
+  - 实装零丢档 `mergeProgressSnapshots()`：英雄/皮肤/章节/成就/图鉴/武器熟练度/签到单调并集防回退；设置页「存档」新增 TapTap 云存档状态卡与一键上传/拉取。
+- **真机实测深度排查与 3 轮加固（`3e936bf`、`3e9ee4d`、`c9fdd3d`）**：
+  - **修复手机→iPad 真机假同步**：真机实测暴露出 TapTap 列表接口可返回 `res.saves` / 下划线键名，且部分原生桥接会先返回 `Promise.resolve(undefined)` 再异步触发 `success(res)` 导致空截断；已升级递归全形态解析、忽略 `undefined` Promise、兼容内联/文件双下载路径与嵌套/平铺双上传参数，并杜绝 0 条云档谎报「已一致」。
+  - **修复老存档被新机签到覆盖隐患**：当任一方为无时间戳老档（`savedAtMs === 0`）时，改为按「星尘余额 + 天赋累计投入总星尘」总财富裁决权威方；并修复 `bootstrap()` 刚上传后手动上传误报冷却。
+  - **全量字段审计补齐最后 3 处缺口**：核实 `ProgressSnapshot` 78/78 项字段全部覆盖后，补齐独立存储的 **局内战斗断点（`runCheckpoint`）** 云端备份与恢复、补齐 `importSaveCode()` 触发云同步，并将设置页摘要升级为 `英雄X/6 · 皮肤X/18 · 天赋Lv.X · 成就X/108 · 图鉴X · 星尘X [· 含断点]`。
+  - 同步补充 `tests/cloudSave.test.ts`（6 项全量往返与边界单测），全仓单测达 **106/106 全部通过**，新包 **`761333`** 绑定 **`V-20261209`**（`1448028`）并正式提审（`reviewing`）。
+
+---
+
+## 3.5 核心研发经验与踩坑沉淀（跨版本复用指南）
+1. **真机永远高于桌面模拟器（布局、扬声器、原生桥接三座大山）**：
+   - **布局**：桌面浏览器看不到 TapTap 小程序右上角系统胶囊与 iPad 竖横屏切换抖动，必须用 `html.has-capsule` 与 `getMenuButtonBoundingClientRect()` 实测避让，且底部主行动栏严禁塞超过 2 个主按钮。
+   - **音频**：低频扫频锯齿波在耳机里像重低音、在手机微型外放里会共振破音；修改单英雄音效时必须严守最小改动半径，绝不顺手改动未报异常的其他角色/Boss 音效。
+   - **小游戏 SDK 桥接**：切忌只按文档写死 `res.archives` 或盲信 `Promise` 返回值——原生容器常见「返回 `Promise<undefined>` + 异步回调 `success(res)`」与蛇形/驼峰混用，必须做防御性兼容与诚实的空状态诊断展示。
+2. **跨端云存档设计黄金法则**：
+   - **永远先拉取再合并、绝不空档覆盖老云档**；对升级前的无时间戳老档必须用「总资产价值」兜底保护。
+   - **区分局外快照与局内独立 Key**：任何单独存入 `localStorage` / `tap.setStorageSync` 的键（如 `runCheckpoint`）在接入云存档时必须逐键盘点并入云端载荷。
+   - **跨设备 65 秒冷却窗口认知**：受限于 TapTap 官方 1 分钟 1 次的上传限流，极短时间内在双端同时点每日宝箱/签到可能各自看到一次可领；合并引擎通过单调并集（`bonusChestClaimed: local || cloud`）与权威星尘裁决防止经济叠加刷取。
+3. **发版与工程门禁铁律**：
+   - 每次提交必过 `tsc --noEmit` + `vitest run`（106/106）+ `npm run pack:h5` + `scripts/check-prod-bundle.mjs`（0 字节 DEV 代码），再经 `taptap-cli` 生成二维码真机扫码核验，最后获明确确认后才执行 `submit-review` 并回读 `list-versions --page-all`。
+
 ---
 
 ## 4. 关键数值与机制速查表（交接必看）
@@ -320,7 +365,7 @@ npm run build
 node scripts/check-prod-bundle.mjs
 npm run pack:h5
 ```
-- 确认 `79/79` 单测全绿、`DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` 与实验音频正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
+- 确认 **`106/106`** 单测全绿、`DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` 与实验音频正式包严格 `0` 字节，且按需刷新 `releases/cat-blade-brawl-h5.zip`。
 
 ### 通过 WSL `gh` 推送 GitHub 与 Cloudflare Workers 自动部署
 ```powershell
@@ -328,16 +373,14 @@ npm run pack:h5
 wsl bash -lc "cd /mnt/e/AI/google/cat-blade-brawl && gh auth status && git add -A && git commit -m 'feat(v1.xx): ...' && git push origin main"
 ```
 
-### TapTap H5 包更新
-- 将本地生成的 `e:\AI\google\cat-blade-brawl\releases\cat-blade-brawl-h5.zip` 手动上传至 TapTap 开发者后台（详见 `docs/TAPTAP_PUBLISH_GUIDE.md`）。
+### TapTap H5 包发版与提审（`taptap-cli`）
+- 完整上传、二维码生成、CAS 主包绑定、预检与提审命令及历史版本台账见 [docs/TAPTAP_PUBLISH_GUIDE.md](./TAPTAP_PUBLISH_GUIDE.md)。
 
 ---
 
 ## 6. 后续可选迭代建议（Backlog）
 
-1. **TapTap 真实平台 SDK 联调**：在 TapTap 真机开发者工具中将 `AdManager.ts` 模拟广告替换为真实激励视频广告位 ID，并接入 `TapPlatform.ts` 云存档与无尽排行榜上报。
-2. **真机多机型长局压力测试**：在 iOS 微信 WebView、Android 中低端机上长测无尽 20~35 层小队刷怪与 6 神阶特效的温控和帧率表现。
-3. **无尽模式长期内容扩展**：
-   - 增加更高波次的无尽永久里程碑成就（当前无尽成就仅到第 15 波，可新增 25 / 35 / 50 波里程碑与专属头像框/皮肤奖励）；
-   - 视玩家反馈继续扩展第 4 章节或新的武器羁绊/联动圣遗物。
-4. **音频细节打磨**：结合更多玩家试听反馈，在 `SoundEngine.ts` 中对各章大厅/战斗/Boss 曲的音量平衡与动态过渡做精细微调。
+1. **云存档跨端即时感与提示优化**：在领取每日宝箱/每日签到后，于设置页「存档」清晰展示倒计时“距下次自动同步还有 X 秒”或“切换设备前建议点一次立即上传”，减少双端在 65 秒限流窗口内的认知偏差。
+2. **线上真实运营数据复盘与长线调优**：结合 TapTap 正式上线后的留存、7 日签到双倍转化率、皮肤兑换/广告解锁占比及各章通关漏斗，微调星尘产出与皮肤定价。
+3. **TapTap 平台能力深度联动**：基于已验证的 `TapPlatform.ts` 与云存档基础，按需接入 TapTap 官方好友/全服无尽排行榜与社区 REP 资源置换推荐计划。
+4. **内容持续拓展**：视玩家反馈规划第 4 章节新生态地图、新武器羁绊、新英雄或赛季限时词条活动。

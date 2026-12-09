@@ -1,8 +1,8 @@
-# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.45）
+# AGENTS.md — 《猫刃突围》AI 协作与工程规范（V1.52）
 
 ## 1. 项目定位与架构红线
 - **项目名称**：《猫刃突围》（`cat-blade-brawl`）
-- **设计理念**：主角同源实时多关节悬浮骨骼（6 英雄 / 4 大关底首领 / 5 大独立精英战将）× 统一赛博矢量高清资产（武器/妖灵/模组 PNG）× 预烘焙 2K 满帧特效的 6 武器肉鸽动作割草游戏，兼顾 **TapTap H5 小游戏** 与 **桌面/移动 Web 浏览器**。
+- **设计理念**：主角同源实时多关节悬浮骨骼（6 英雄 / 10 大首领 / 5 组生态双王 / 9 大独立精英战将）× 统一赛博矢量高清资产（武器/妖灵/模组 PNG）× 预烘焙 2K 满帧特效 × TapTap 官方跨设备云存档的 6 武器肉鸽动作割草游戏，兼顾 **TapTap 小游戏（手机 / iPad / PC）** 与 **桌面/移动 Web 浏览器**。
 - **线上部署与 GitHub 操作**：
   - GitHub 主分支：`rgc-projects/cat-blade-brawl` (`main`) → Cloudflare Workers 自动部署至 `cat-blade-brawl.gcrdev.top`
   - **所有 `rgc-projects` 组织的 GitHub 操作（`git push` / `gh` 命令）默认通过 WSL 中的 `gh` 与 WSL `git` 执行**（见上一级 `E:\AI\google\AGENTS.md`）。
@@ -13,9 +13,9 @@
 | `src/core/` | 纯 TS 核心内核（`GameEngine`、武器/道具/敌人目录、章节与无尽曲线、英雄、元成长、IK 与物理链） | ❌ **严禁**引用 `window` / `document` / Canvas / Web Audio API |
 | `src/render/` | Canvas2D 骨骼与特效渲染器（`RigRenderer.ts`）、4 大首领实时悬浮骨骼（`bossRig.ts`）、5 大独立精英战将骨骼（`eliteRig.ts`）、场地道具与主角 Buff 光环渲染器（`arenaProps.ts`）、12 妖灵高清贴图（`enemySprites.ts`）、高清武器贴图（`weaponSprites.ts`）、动静分离后景附魔（`weaponFx.ts`）、插件化视觉策略（`visualProfile.ts`）、持续激光光束 DSP 引擎（`laserBeam.ts`）与音频引擎（`SoundEngine.ts`） | 仅读取 `GameEngine` 状态渲染，不修改战斗数值；所有路线 B 特效须兼容 `classic_v1` 对照 |
 | `src/dev/` | **纯开发期**实机特效图书馆（`DevVfxLab.ts`）、实时音效对比引擎（`DevAudioProfiles.ts` + `src/dev/audio/`）、数值平衡实验室（`DevBalanceLab.ts`）、无头与连续成长模拟器（`BalanceSimulator.ts`）与实验包（`packs/`） | ❌ **严禁**被业务代码静态 import；必须仅由 `src/main.ts` 的 `if (import.meta.env.DEV)` 动态加载，且每次构建须通过 `node scripts/check-prod-bundle.mjs`（0 字节剥离） |
-| `src/platform/` | 存档管理（`ProgressStore.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
-| `src/main.ts` & `src/styles.css` | UI 渲染（品牌开屏、大厅/暂停分类设置、全图鉴二级筛选、军械库、终局战报、手机三模式零跳动大厅与场地 Buff 微横幅）、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环与响应式适配 | 保持轻 DOM，战斗期高频更新走脏检查缓存；严禁暴露工程术语或写死「零内购」承诺 |
-| `tests/` | Vitest 单元测试（`tests/engine.test.ts` 73 项 + `tests/laserBeam.test.ts` 6 项，共 79 项） | 任何核心机制、数值公式、场地道具/过载/祭坛机制、实验室校准/固定步长/连续模拟、持续激光波形与生命周期、灼烧 DoT 击杀结算、渲染 DPR、音频烘焙与合规文案修改均需补充断言并全部通过 |
+| `src/platform/` | 存档管理（`ProgressStore.ts`）、TapTap 官方跨设备云存档（`CloudSaveService.ts`）、激励广告封装（`AdManager.ts`）、TapTap/合规适配（`TapPlatform.ts`） | 唯一允许接触 `globalThis.tap` / `globalThis.wx` / `localStorage` |
+| `src/main.ts` & `src/styles.css` | UI 渲染（品牌开屏、大厅/暂停分类设置与云存档状态卡、7 日循环签到与独立皮肤解锁弹窗、多维分类图鉴、军械库、终局战报、手机/iPad/PC 全尺寸自适应布局与场地 Buff 微横幅）、输入处理（键鼠 + 虚拟摇杆）、帧率锁循环与响应式适配 | 保持轻 DOM，战斗期高频更新走脏检查缓存；严禁暴露工程术语或写死「零内购」承诺 |
+| `tests/` | Vitest 单元测试（共 **106 项**：`engine.test.ts` 81 + `laserBeam.test.ts` 7 + `cloudSave.test.ts` 6 + `adManager.test.ts` 6 + `checkinAndSkins.test.ts` 3 + `tapPlatform.test.ts` 3） | 任何核心机制、数值公式、场地道具、持续激光、签到/皮肤经济、云存档全量合并与断点往返、广告位防并发、渲染 DPR 与合规文案修改均需补充断言并全部通过 |
 
 ---
 
@@ -39,7 +39,10 @@
    - 战斗 HUD 禁止使用 `backdrop-filter: blur`；移动端 `position: fixed` 弹窗绝不能挂载在带有 `clip-path` 的祖先容器内部，必须挂载到 `.shop-shell` / `.lobby-shell` 根层。
    - 竖屏专属规则严禁写成 `@media (max-width: 720px), (orientation: portrait)`（会误伤 `667×375` 横屏手机），须使用 `@media (orientation: portrait), (max-width: 560px)`；横屏双栏与网格一律使用 `minmax(0, 1fr)` 防最小内容宽度顶出屏右；小游戏右上角胶囊避让仅限 `html.has-capsule` 生效。
    - 所有弹窗（设置 / 暂停 / 共鸣速查）与横屏商店右侧栏必须采用「头尾常驻固定 + 中间内容区内部滚动（`100dvh` 限高）」，保证 `进入下一波` / `继续突围` / `关闭` 按钮在 `375px` 高度横屏下始终可见；设置行按钮统一 `flex-shrink: 0; white-space: nowrap` 防竖排断字。
-   - **大厅三模式零跳动与场地道具渲染红线（V1.45）**：手机竖屏大厅「主线章节 / ∞ 无尽突围 / ⚡ 每日特训」三模式必须共用统一固定高度的 `.crisis-selector-bar`（`54px`）防止切图/切模式上下跳动；场地道具与祭坛（`arenaProps.ts`）严禁使用 `setLineDash` 或 `shadowBlur`，统一采用分段弧光环 + `#0f172a` 描边 + 自定义矢量微标。
+   - **大厅三模式零跳动、iPad/PC 多端适配与胶囊避让红线（V1.45 – V1.51）**：
+     - 手机竖屏大厅「主线章节 / ∞ 无尽突围 / ⚡ 每日特训」三模式必须共用统一固定高度的 `.crisis-selector-bar`（`54px`）防止切图/切模式上下跳动；场地道具与祭坛（`arenaProps.ts`）严禁使用 `setLineDash` 或 `shadowBlur`，统一采用分段弧光环 + `#0f172a` 描边 + 自定义矢量微标。
+     - iPad 竖屏/横屏与 TapTap PC 竖窗须严格按实时视口宽/高比切换布局，并在全屏背景层与右上角按钮区统一避让小游戏胶囊（`getMenuButtonBoundingClientRect` / `html.has-capsule`），防止设置键与系统胶囊重叠；`1440px+` 宽屏顶栏隐藏 `.topbar-best-wave` 防止设置键被挤出裁切。
+     - 大厅底部出战栏（`.launch-dock`）保持**单行最多 2 个对称 CTA 按钮**，皮肤的「星尘兑换 / 广告解锁」双轨操作收拢进独立解锁预览弹窗，严禁把 3 个按钮强行堆叠进底栏；商店武器与天赋/模组卡片徽章图标统一采用居中安全留白画框，禁止图标顶边溢出。
 5. **移动端音频唤醒、静态 MP3 烘焙与 Boss 转阶段无缝衔接铁律（血泪经验）**：
    - `SoundEngine.ts` 监听 `pointerdown / touchstart / touchend / click / keydown` 与 `WeixinJSBridgeReady`，确保微信与 iOS/Android 浏览器首次交互即自动恢复 `AudioContext`。
    - **严禁在 `WaveShaperNode` 使用偶数长度饱和曲线**：偶数长度曲线在静音输入 `x = 0` 时会插值出非零直流偏置，在 `OfflineAudioContext` 预排上百音符且发声前 `GainNode.gain` 默认为 `1.0` 时会叠加出 `-0.25~-0.49` 直流斜坡，压死压限器并造成每轮循环接缝爆音断层。必须保持 **奇数长度对称曲线（`257` 点且 `curve[128] === 0`）+ 发声前显式 `gain.setValueAtTime(0, 0)` + 离线母带 `20Hz` 高通 DC-Blocker**。
@@ -52,6 +55,7 @@
      - `src/main.ts` 主循环同步持续激光时必须受 `isDevLabActive` 保护，防止 Dev 实验室打开期间主循环每帧误调 `sound.syncContinuousLaser(false)` 掐断实验室激光声道；
      - 持续激光循环 MP3 播放必须用 `pad = Math.min(0.055, buf.duration * 0.08)` 跳过 LAME 编码器首尾静默帧（`loopStart = pad`, `loopEnd = buf.duration - pad`, `start(now, pad)`）；纯数学持续激光（`laserBeam.ts`）须保证载波与调制器均对齐整周期且 `channel[0] === 0`，并通过 `tests/laserBeam.test.ts` 稳幅与接缝单测；
      - 正式包 `public/audio/sfx/` 仅存放已定稿超轻量 CC0 音频（当前 `arc_zap_a/b.mp3` + `laser_beam.mp3` 合计 ~28 KB）；所有实验音库（`src/dev/audio/cc0/` 与 `src/dev/audio/stylized/`）均属 DEV ONLY，必须由 `scripts/check-prod-bundle.mjs` 校验 0 字节泄漏。
+     - **手机微型扬声器合成红线（V1.51 血泪经验）**：严禁对主战技能/斩击使用低频扫频 `sawtooth`（如 `180→36Hz` 低通锯齿波）叠加下扫带通噪声——在桌面耳机听着浑厚，但在手机外放上极易共振成刺耳“放屁声”；英雄斩击类大招应沿用经过真机验证的厚重经典斩击骨架（如 `star_cat` 挥斩结构）叠加克制双斩回响，且调音修改须严控影响范围、严禁顺手改坏未经用户点名的其他角色/Boss 音效。
 
 ---
 
@@ -91,9 +95,20 @@
 3. **局内断点续战与局外永久档严格分离**：
    - 局内断点存放在独立键 `cat_blade_brawl_run_v1`，**严禁在战斗高频帧里同步写盘**，只在离散安全节点（进军械库/买卖刷新锁定/祝福选择/新波开始/复活/续战无尽）落盘，并固化当前货架防 SL；胜利/战败/放弃立即清档。
    - 若未来大版本大幅重构战斗结构导致旧半局不兼容，仅升级 `RunCheckpoint.version` 温和跳过旧断点档，绝不影响局外永久档。
-4. **跨设备迁移与 TapTap 提审合规**：
+4. **TapTap 官方跨设备云存档与合并红线（V1.52 血泪经验）**：
+   - **桥接与响应形态兼容（`CloudSaveService.ts`）**：
+     - 存档名严格使用纯 ASCII（`cat_blade_main_v1`），单档严控远低于 10 MB，严格遵循官方 **每分钟至多上传 1 次** 限流（65s 自动上传冷却 + 10s 手动防连点 + 单飞互斥锁 + `400001` 自动重排）。
+     - **严禁假设 `invokeTapAsync` 返回的 Promise 一定带结果**：部分 TapTap 小游戏原生桥接会先返回一个 `Promise.resolve(undefined)`，再异步触发 `opts.success(res)`；桥接封装必须忽略 `undefined` 的 Promise 返回值，等待真实回调或带数据的 Promise，否则会误读 `0` 条存档导致假同步。
+     - 列表解析须递归兼容 `res.saves / archives / list / archiveList / archive_list / items / records / data` 与驼峰/下划线字段（`archiveUUID / archive_uuid`、`archiveFileId / file_id`）；上传同时携带嵌套 `archiveMetaData` 与平铺字段；下载同时兼容内联 `data` 与沙盒文件 `readFile / readFileSync` 双路径。
+     - **严禁在云端列表为 0 条时谎报「本地与云端已一致」**：UI 与诊断信息必须诚实区分「云端 0 条」与「已拉取并核对一致」，并在设置页展示包含 `英雄/皮肤/天赋/成就/图鉴/星尘/断点` 的真实摘要。
+   - **全量字段备份与零丢档合并铁律（`ProgressStore.ts`）**：
+     - 云端载荷（`format: 'cat_blade_cloud_v1'` + FNV-1a 校验）必须覆盖 **全部 78 项 `ProgressSnapshot` 字段 + 独立存储的局内断点 `runCheckpoint`**；任何新增永久进度字段必须同步补齐 `parseSnapshotRaw()`、`mergeProgressSnapshots()`、`canonicalProgressSignature()` 与 `tests/cloudSave.test.ts` 往返单测。
+     - **老存档防覆盖铁律**：当本地或云端任一方为升级前的无时间戳老档（`savedAtMs === 0`）时，禁止单纯按 `savedAtMs > 0` 判定新机权威，必须改为对比「星尘余额 + 天赋累计投入总星尘」的总财富裁决，防止新设备点一次签到冲掉老号的天赋与星尘。
+     - **手动导入 `CBB1:` 存档码与保存局中断点**：均须调用 `this.save(false)` 推进 `savedAtMs` 并触发云存档排队上传。
+5. **跨设备存档码兜底与 TapTap 提审合规**：
    - 保持设置面板「导出 / 导入存档码（`CBB1:<fnv1a>:<base64>`）」向后兼容，任何修改存档结构的改动均需确保 `exportSaveCode → importSaveCode` 单测通过。
    - 严禁引入未授权第三方 IP 元素与过审高敏词（骷髅/血腥/黑市/死光/魔王等）；调试激励视频严禁使用正式 `adUnitId` 自刷点击。
+   - **TapTap CLI 提审铁律**：所有写操作优先带 CAS `expected` 并在写入后回读确认；每次发体验包必须把 `test-qr-code` 生成的 PNG 以可见图片形式展示给用户扫码；**未获用户明确确认前，严禁调用 `submit-review --yes`**；正式提审后必须回读 `list-versions --page-all` 核验 `status: reviewing`。
 
 ---
 
