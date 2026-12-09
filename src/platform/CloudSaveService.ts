@@ -324,7 +324,10 @@ function invokeTapAsync<T = Record<string, unknown>>(
       });
       if (ret && typeof (ret as PromiseLike<unknown>).then === 'function') {
         (ret as PromiseLike<unknown>).then(
-          (res) => finish(true, res),
+          (res) => {
+            // 若宿主桥接在接收 success 回调的同时返回一个 resolve(undefined) 的 Promise，绝不提前截断原生回调
+            if (res !== undefined) finish(true, res);
+          },
           (err) => finish(false, err),
         );
       }
@@ -669,7 +672,7 @@ export class CloudSaveService {
         };
       }
 
-      // 云端尚无存档：若本地非空则直接作为种子上传，若为空档则等待玩家产生进度再上传
+      // 云端尚无存档：若本地非空则尝试作为种子上传（即使命中冷却也视为拉取完成并排队后台上传）
       this.bootstrapCompleted = true;
       if (!isFreshEmptyProgress(this.store.getSnapshot())) {
         this.dirty = true;
@@ -677,12 +680,12 @@ export class CloudSaveService {
         const up = await this.uploadNow(false);
         uploaded = up.ok;
         return {
-          ok: up.ok,
+          ok: up.ok || Boolean(up.rateLimited),
           localChanged: false,
           uploaded,
           foundCloudArchive: false,
           cloudArchiveCount: this.cloudArchiveCount,
-          error: up.error,
+          error: up.rateLimited ? undefined : up.error,
         };
       }
 
@@ -793,6 +796,7 @@ export class CloudSaveService {
     if (!this.bootstrapCompleted) {
       const boot = await this.bootstrap();
       if (!boot.ok) return { ok: false, error: boot.error };
+      if (boot.uploaded) return { ok: true };
       if (!this.dirty && !manual) return { ok: true };
     }
 

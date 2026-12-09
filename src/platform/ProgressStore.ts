@@ -708,8 +708,9 @@ export function mergeProgressSnapshots(
 
   const localWealth = local.stardust + getAllTalentsTotalSpent(local.talents);
   const cloudWealth = cloud.stardust + getAllTalentsTotalSpent(cloud.talents);
+  const bothTimestamped = local.savedAtMs > 0 && cloud.savedAtMs > 0;
   const cloudIsAuthoritative =
-    cloud.savedAtMs !== local.savedAtMs
+    bothTimestamped && cloud.savedAtMs !== local.savedAtMs
       ? cloud.savedAtMs > local.savedAtMs
       : cloudWealth > localWealth;
   const auth = cloudIsAuthoritative ? cloud : local;

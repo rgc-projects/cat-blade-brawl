@@ -362,4 +362,96 @@ describe('V1.52 TapTap Official Cloud Save & Monotonic Cross-Device Merge', () =
     expect(ipadStore.isHeroUnlocked('mecha_cat')).toBe(true);
     expect(savesCloud.getStatusSnapshot().cloudSummary).toBe('英雄 3/6 · 皮肤 7/18');
   });
+
+  it('waits for native success callback even when bridge returns Promise<undefined>, protects legacy savedAtMs=0 veteran saves, and avoids false manual upload cooldown', async () => {
+    // 1. Legacy pre-V1.52 veteran phone save (savedAtMs = 0) vs fresh iPad that just clicked Check-In (savedAtMs > 0)
+    const legacyStorage = new MemoryStorage();
+    legacyStorage.setItem(
+      'cat_blade_brawl_progress_v1',
+      JSON.stringify({
+        version: 6,
+        stardust: 900,
+        talents: { vitality: 4, might: 4 },
+        unlockedHeroIds: ['star_cat', 'flame_fox', 'mecha_cat'],
+        unlockedSkinIds: ['star_cat_cyber', 'star_cat_gold'],
+        clearedChapters: ['bamboo', 'shrine'],
+        totalKills: 3000,
+        bestWave: 15,
+        totalClears: 4,
+      }),
+    );
+    const veteranStore = new ProgressStore(legacyStorage, () => '2026-12-09');
+    expect(veteranStore.getSnapshot().savedAtMs).toBe(0);
+
+    const freshIpadStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    freshIpadStore.claimDailyCheckIn(false); // +120 stardust, sets savedAtMs = Date.now()
+    expect(freshIpadStore.getSnapshot().savedAtMs).toBeGreaterThan(0);
+
+    const { merged } = mergeProgressSnapshots(freshIpadStore.getSnapshot(), veteranStore.getSnapshot());
+    expect(merged.stardust).toBe(900);
+    expect(merged.talents.vitality).toBe(4);
+    expect(merged.talents.might).toBe(4);
+    expect(merged.dailyCheckIn.totalSignedDays).toBe(1);
+    expect(merged.unlockedSkinIds).toContain('star_cat_gold');
+
+    // 2. Promise<undefined> + delayed success(res) callback must NOT truncate native response
+    const payload = veteranStore.exportCloudPayload();
+    const promiseVoidRuntime: TapCloudRuntimeLike = {
+      env: { USER_DATA_PATH: 'tapfile://usr' },
+      getFileSystemManager: () => ({
+        writeFile: (opts) => {
+          setTimeout(() => (opts.success as (r: unknown) => void)({ errMsg: 'writeFile:ok' }), 5);
+          return Promise.resolve(undefined);
+        },
+        readFile: (opts) => {
+          setTimeout(() => (opts.success as (r: unknown) => void)({ data: payload }), 5);
+          return Promise.resolve(undefined);
+        },
+      }),
+      getCloudSaveManager: () => ({
+        getArchiveList: (opts) => {
+          setTimeout(
+            () =>
+              (opts.success as (r: unknown) => void)({
+                archives: [{ uuid: 'u_async_1', fileId: 'f_1', name: CLOUD_ARCHIVE_NAME, summary: '老兵档' }],
+              }),
+            10,
+          );
+          return Promise.resolve(undefined);
+        },
+        createArchive: (opts) => {
+          setTimeout(() => (opts.success as (r: unknown) => void)({ uuid: 'u_new_1' }), 5);
+          return Promise.resolve(undefined);
+        },
+        updateArchive: (opts) => {
+          setTimeout(() => (opts.success as (r: unknown) => void)({ uuid: 'u_async_1' }), 5);
+          return Promise.resolve(undefined);
+        },
+        getArchiveData: (opts) => {
+          setTimeout(() => (opts.success as (r: unknown) => void)({ filePath: 'tapfile://usr/dl.json' }), 5);
+          return Promise.resolve(undefined);
+        },
+      }),
+    };
+
+    const receiverStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    const receiverCloud = new CloudSaveService(receiverStore, {
+      runtimeProvider: () => promiseVoidRuntime,
+    });
+    const pullRes = await receiverCloud.pullAndMergeNow();
+    expect(pullRes.ok).toBe(true);
+    expect(pullRes.foundCloudArchive).toBe(true);
+    expect(pullRes.localChanged).toBe(true);
+    expect(receiverStore.getSnapshot().stardust).toBe(900);
+    expect(receiverStore.getSnapshot().talents.vitality).toBe(4);
+
+    // 3. Direct manual uploadNow(true) before bootstrap must NOT fail with false cooldown after bootstrap uploads
+    const freshHost = new MockTapCloudHost();
+    const uploaderCloud = new CloudSaveService(veteranStore, {
+      runtimeProvider: () => freshHost.createRuntime(),
+    });
+    const manualRes = await uploaderCloud.uploadNow(true);
+    expect(manualRes.ok).toBe(true);
+    expect(freshHost.createCalls).toBe(1);
+  });
 });
