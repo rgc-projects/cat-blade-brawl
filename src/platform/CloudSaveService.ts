@@ -26,6 +26,9 @@ export interface CloudSaveStatusSnapshot {
   lastSyncedAtMs: number;
   lastError: string;
   cloudArchiveUuid: string | null;
+  cloudArchiveCount: number;
+  cloudSummary: string;
+  diagnosticNote: string;
   hasDirtyChanges: boolean;
   nextAutoSyncAtMs: number;
 }
@@ -34,17 +37,27 @@ export interface TapCloudArchiveMeta {
   uuid?: string;
   archiveUuid?: string;
   archiveUUID?: string;
+  archive_uuid?: string;
   archiveId?: string;
+  archive_id?: string;
   id?: string;
   fileId?: string;
   archiveFileId?: string;
   file_id?: string;
+  archive_file_id?: string;
   name?: string;
   archiveName?: string;
+  archive_name?: string;
   summary?: string;
   modifiedTime?: number;
+  modified_time?: number;
   updatedTime?: number;
+  updated_time?: number;
+  updateTime?: number;
   createdTime?: number;
+  created_time?: number;
+  saveTime?: number;
+  save_time?: number;
 }
 
 export interface TapCloudSaveManagerLike {
@@ -57,6 +70,7 @@ export interface TapCloudSaveManagerLike {
 export interface TapFileSystemManagerLike {
   writeFile?(opts: Record<string, unknown>): unknown;
   readFile?(opts: Record<string, unknown>): unknown;
+  readFileSync?(filePath: string, encoding?: string): unknown;
 }
 
 export interface TapCloudRuntimeLike {
@@ -80,35 +94,139 @@ function defaultRuntimeProvider(): TapCloudRuntimeLike | null {
   return g.tap ?? null;
 }
 
-function extractArchiveUuid(item: TapCloudArchiveMeta): string {
-  return String(item.uuid ?? item.archiveUuid ?? item.archiveUUID ?? item.archiveId ?? item.id ?? '').trim();
+function unwrapObjectCandidate(val: unknown): Record<string, unknown> | null {
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          return parsed as Record<string, unknown>;
+        }
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    return val as Record<string, unknown>;
+  }
+  return null;
 }
 
-function extractArchiveFileId(item: TapCloudArchiveMeta): string {
-  return String(item.fileId ?? item.archiveFileId ?? item.file_id ?? '').trim();
+function extractArchiveUuid(item: unknown, depth = 0): string {
+  if (depth > 3) return '';
+  const obj = unwrapObjectCandidate(item);
+  if (!obj) return '';
+  const direct =
+    obj.uuid ??
+    obj.archiveUuid ??
+    obj.archiveUUID ??
+    obj.archive_uuid ??
+    obj.archiveId ??
+    obj.archive_id ??
+    obj.id;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  if (typeof direct === 'number' && Number.isFinite(direct)) return String(direct);
+  for (const nestedKey of ['archive', 'data', 'result', 'meta', 'archiveMetaData']) {
+    if (nestedKey in obj) {
+      const found = extractArchiveUuid(obj[nestedKey], depth + 1);
+      if (found) return found;
+    }
+  }
+  return '';
+}
+
+function extractArchiveFileId(item: unknown, depth = 0): string {
+  if (depth > 3) return '';
+  const obj = unwrapObjectCandidate(item);
+  if (!obj) return '';
+  const direct = obj.fileId ?? obj.archiveFileId ?? obj.file_id ?? obj.archive_file_id;
+  if (typeof direct === 'string' && direct.trim()) return direct.trim();
+  if (typeof direct === 'number' && Number.isFinite(direct)) return String(direct);
+  for (const nestedKey of ['archive', 'data', 'result', 'meta']) {
+    if (nestedKey in obj) {
+      const found = extractArchiveFileId(obj[nestedKey], depth + 1);
+      if (found) return found;
+    }
+  }
+  return '';
 }
 
 function extractArchiveName(item: TapCloudArchiveMeta): string {
-  return String(item.name ?? item.archiveName ?? '').trim();
+  return String(item.name ?? item.archiveName ?? item.archive_name ?? '').trim();
 }
 
 function extractArchiveTimestamp(item: TapCloudArchiveMeta): number {
-  return Number(item.modifiedTime ?? item.updatedTime ?? item.createdTime ?? 0) || 0;
+  return (
+    Number(
+      item.modifiedTime ??
+        item.modified_time ??
+        item.updatedTime ??
+        item.updated_time ??
+        item.updateTime ??
+        item.createdTime ??
+        item.created_time ??
+        item.saveTime ??
+        item.save_time ??
+        0,
+    ) || 0
+  );
 }
 
-function normalizeArchiveList(res: unknown): TapCloudArchiveMeta[] {
-  if (Array.isArray(res)) return res as TapCloudArchiveMeta[];
-  if (!res || typeof res !== 'object') return [];
+function normalizeArchiveList(res: unknown, depth = 0): TapCloudArchiveMeta[] {
+  if (depth > 3 || res === null || res === undefined) return [];
+  if (typeof res === 'string') {
+    const trimmed = res.trim();
+    if (trimmed.startsWith('[') || trimmed.startsWith('{')) {
+      try {
+        return normalizeArchiveList(JSON.parse(trimmed), depth + 1);
+      } catch {
+        return [];
+      }
+    }
+    return [];
+  }
+  if (Array.isArray(res)) {
+    return res.filter((x): x is TapCloudArchiveMeta => Boolean(x && typeof x === 'object'));
+  }
+  if (typeof res !== 'object') return [];
   const obj = res as Record<string, unknown>;
-  const candidates = [obj.archives, obj.list, obj.data, obj.archiveList];
-  for (const c of candidates) {
-    if (Array.isArray(c)) return c as TapCloudArchiveMeta[];
-    if (c && typeof c === 'object') {
-      const nested = (c as Record<string, unknown>).archives ?? (c as Record<string, unknown>).list;
-      if (Array.isArray(nested)) return nested as TapCloudArchiveMeta[];
+  const priorityKeys = [
+    'archives',
+    'saves',
+    'list',
+    'archiveList',
+    'archive_list',
+    'items',
+    'records',
+    'data',
+    'result',
+  ];
+  for (const key of priorityKeys) {
+    if (key in obj) {
+      const found = normalizeArchiveList(obj[key], depth + 1);
+      if (found.length > 0) return found;
+    }
+  }
+  // 兜底遍历：兼容未来宿主自定义返回字段名中的对象数组
+  for (const [key, val] of Object.entries(obj)) {
+    if (priorityKeys.includes(key)) continue;
+    if (Array.isArray(val) && val.length > 0 && typeof val[0] === 'object') {
+      return val.filter((x): x is TapCloudArchiveMeta => Boolean(x && typeof x === 'object'));
     }
   }
   return [];
+}
+
+function summarizeRawKeys(res: unknown): string {
+  if (Array.isArray(res)) return `array(${res.length})`;
+  if (res && typeof res === 'object') {
+    const keys = Object.keys(res as Record<string, unknown>).slice(0, 6);
+    return keys.length > 0 ? `keys:${keys.join(',')}` : 'empty-obj';
+  }
+  return typeof res;
 }
 
 function extractErrorText(err: unknown): string {
@@ -229,6 +347,9 @@ export class CloudSaveService {
   private lastUploadAttemptAtMs = 0;
   private lastError = '';
   private cloudArchiveUuid: string | null = null;
+  private cloudArchiveCount = 0;
+  private cloudSummary = '';
+  private diagnosticNote = '';
   private bootstrapCompleted = false;
   private inFlight = false;
   private dirty = false;
@@ -280,6 +401,9 @@ export class CloudSaveService {
       lastSyncedAtMs: this.lastSyncedAtMs,
       lastError: this.lastError,
       cloudArchiveUuid: this.cloudArchiveUuid,
+      cloudArchiveCount: this.cloudArchiveCount,
+      cloudSummary: this.cloudSummary,
+      diagnosticNote: this.diagnosticNote,
       hasDirtyChanges: this.dirty,
       nextAutoSyncAtMs: this.nextAutoSyncAtMs,
     };
@@ -383,11 +507,20 @@ export class CloudSaveService {
     }
 
     const items = normalizeArchiveList(res);
+    this.cloudArchiveCount = items.length;
+    if (items.length === 0) {
+      this.cloudSummary = '';
+      this.diagnosticNote = `云端列表 0 条 (${summarizeRawKeys(res)})`;
+      return null;
+    }
     const matching = items.filter((item) => extractArchiveName(item) === CLOUD_ARCHIVE_NAME);
     const pool = matching.length > 0 ? matching : items;
-    if (pool.length === 0) return null;
     pool.sort((a, b) => extractArchiveTimestamp(b) - extractArchiveTimestamp(a));
-    return pool[0];
+    const chosen = pool[0];
+    this.cloudSummary = String(chosen.summary ?? '').trim();
+    const chosenUuid = extractArchiveUuid(chosen);
+    this.diagnosticNote = `云端 ${items.length} 条${chosenUuid ? ` · ID:${chosenUuid.slice(0, 8)}` : ''}`;
+    return chosen;
   }
 
   private async downloadArchiveRaw(meta: TapCloudArchiveMeta): Promise<string> {
@@ -405,36 +538,88 @@ export class CloudSaveService {
     const res = await invokeTapAsync<Record<string, unknown>>(cloud.getArchiveData.bind(cloud), {
       archiveUUID: uuid,
       archiveUuid: uuid,
+      archive_uuid: uuid,
       uuid,
       archiveId: uuid,
+      archive_id: uuid,
       archiveFileId: fileId,
+      archive_file_id: fileId,
       fileId,
+      file_id: fileId,
       targetFilePath: targetPath,
       filePath: targetPath,
     });
 
-    if (res && typeof res === 'object' && res.data !== undefined && res.data !== null) {
-      const inline = decodeBinaryOrText(res.data);
-      if (inline.trim().startsWith('{')) return inline;
+    // 1. 优先识别直接内联返回的文本/二进制数据（兼容部分小游戏宿主不落盘直接回传 data）
+    if (typeof res === 'string' || res instanceof ArrayBuffer || ArrayBuffer.isView(res)) {
+      const direct = decodeBinaryOrText(res);
+      if (direct.trim().startsWith('{')) return direct;
+    }
+    if (res && typeof res === 'object') {
+      for (const dataKey of ['data', 'archiveData', 'content', 'buffer']) {
+        if (res[dataKey] !== undefined && res[dataKey] !== null) {
+          const inline = decodeBinaryOrText(res[dataKey]);
+          if (inline.trim().startsWith('{')) return inline;
+        }
+      }
     }
 
-    const actualPath = String(res?.filePath ?? res?.tempFilePath ?? targetPath);
-    const readRes = await invokeTapAsync<Record<string, unknown>>(fs.readFile.bind(fs), {
-      filePath: actualPath,
-      encoding: 'utf8',
-    });
-    return decodeBinaryOrText(readRes?.data ?? readRes);
+    // 2. 从本地沙盒文件读取（兼容 filePath / tempFilePath / archiveFilePath / targetPath）
+    const actualPath = String(
+      res?.filePath ??
+        res?.tempFilePath ??
+        res?.archiveFilePath ??
+        res?.archiveDataPath ??
+        res?.path ??
+        targetPath,
+    );
+    try {
+      const readRes = await invokeTapAsync<Record<string, unknown>>(fs.readFile.bind(fs), {
+        filePath: actualPath,
+        encoding: 'utf8',
+      });
+      const text = decodeBinaryOrText(readRes?.data ?? readRes);
+      if (text.trim()) return text;
+    } catch (readErr) {
+      if (typeof fs.readFileSync === 'function') {
+        const syncText = decodeBinaryOrText(fs.readFileSync(actualPath, 'utf8'));
+        if (syncText.trim()) return syncText;
+      }
+      throw readErr;
+    }
+    throw new Error('下载云存档文件为空');
   }
 
   /** 启动初始化：先拉取云端并与本地智能合并；绝不允许空设备直接覆盖老云档 */
-  public async bootstrap(): Promise<{ ok: boolean; localChanged: boolean; uploaded: boolean; error?: string }> {
+  public async bootstrap(): Promise<{
+    ok: boolean;
+    localChanged: boolean;
+    uploaded: boolean;
+    foundCloudArchive: boolean;
+    cloudArchiveCount: number;
+    error?: string;
+  }> {
     if (!this.isSupported()) {
       this.status = 'unsupported';
       this.emit();
-      return { ok: false, localChanged: false, uploaded: false, error: '当前环境不支持 TapTap 云存档' };
+      return {
+        ok: false,
+        localChanged: false,
+        uploaded: false,
+        foundCloudArchive: false,
+        cloudArchiveCount: 0,
+        error: '当前环境不支持 TapTap 云存档',
+      };
     }
     if (this.inFlight) {
-      return { ok: false, localChanged: false, uploaded: false, error: '云存档正在同步中' };
+      return {
+        ok: false,
+        localChanged: false,
+        uploaded: false,
+        foundCloudArchive: false,
+        cloudArchiveCount: this.cloudArchiveCount,
+        error: '云存档正在同步中',
+      };
     }
 
     this.inFlight = true;
@@ -464,12 +649,24 @@ export class CloudSaveService {
           this.inFlight = false;
           const up = await this.uploadNow(false);
           uploaded = up.ok;
-          return { ok: true, localChanged, uploaded };
+          return {
+            ok: true,
+            localChanged,
+            uploaded,
+            foundCloudArchive: true,
+            cloudArchiveCount: this.cloudArchiveCount,
+          };
         }
         this.dirty = false;
         this.status = 'synced';
         this.emit();
-        return { ok: true, localChanged, uploaded: false };
+        return {
+          ok: true,
+          localChanged,
+          uploaded: false,
+          foundCloudArchive: true,
+          cloudArchiveCount: this.cloudArchiveCount,
+        };
       }
 
       // 云端尚无存档：若本地非空则直接作为种子上传，若为空档则等待玩家产生进度再上传
@@ -479,28 +676,59 @@ export class CloudSaveService {
         this.inFlight = false;
         const up = await this.uploadNow(false);
         uploaded = up.ok;
-        return { ok: up.ok, localChanged: false, uploaded, error: up.error };
+        return {
+          ok: up.ok,
+          localChanged: false,
+          uploaded,
+          foundCloudArchive: false,
+          cloudArchiveCount: this.cloudArchiveCount,
+          error: up.error,
+        };
       }
 
-      this.status = 'synced';
-      this.lastSyncedAtMs = this.nowProvider();
+      this.status = 'idle';
       this.emit();
-      return { ok: true, localChanged: false, uploaded: false };
+      return {
+        ok: true,
+        localChanged: false,
+        uploaded: false,
+        foundCloudArchive: false,
+        cloudArchiveCount: 0,
+      };
     } catch (err) {
       const msg = extractErrorText(err);
       this.lastError = msg;
       this.status = 'error';
       this.emit();
-      return { ok: false, localChanged, uploaded, error: msg };
+      return {
+        ok: false,
+        localChanged,
+        uploaded,
+        foundCloudArchive: this.cloudArchiveCount > 0,
+        cloudArchiveCount: this.cloudArchiveCount,
+        error: msg,
+      };
     } finally {
       this.inFlight = false;
     }
   }
 
   /** 手动从云端拉取并安全合并到本地（不会丢失本地已解锁的英雄/皮肤/成就） */
-  public async pullAndMergeNow(): Promise<{ ok: boolean; localChanged: boolean; error?: string }> {
+  public async pullAndMergeNow(): Promise<{
+    ok: boolean;
+    localChanged: boolean;
+    foundCloudArchive: boolean;
+    cloudArchiveCount: number;
+    error?: string;
+  }> {
     const res = await this.bootstrap();
-    return { ok: res.ok, localChanged: res.localChanged, error: res.error };
+    return {
+      ok: res.ok,
+      localChanged: res.localChanged,
+      foundCloudArchive: res.foundCloudArchive,
+      cloudArchiveCount: res.cloudArchiveCount,
+      error: res.error,
+    };
   }
 
   /** 标记本地发生有效进度变动，并按 65s 冷却安全调度后台上传 */
@@ -606,35 +834,62 @@ export class CloudSaveService {
         encoding: 'utf8',
       });
 
-      // 2. 若云端已有 UUID 则更新，否则创建新槽位（ASCII 名称无中文无空格）
+      // 2. 若本地尚未缓存云端 UUID，先尝试快速核对一次云端列表避免重复建槽
+      if (!this.cloudArchiveUuid) {
+        try {
+          const existing = await this.listMainArchive();
+          if (existing) {
+            this.cloudArchiveUuid = extractArchiveUuid(existing) || null;
+          }
+        } catch {
+          // 列表查询偶发失败时直接走创建兜底
+        }
+      }
+
+      // 3. 同时传嵌套 archiveMetaData 与平铺字段（兼容不同版本 TapTap 小游戏桥接）
       const archiveMetaData = {
         name: CLOUD_ARCHIVE_NAME,
         summary,
         playtime: playtimeSec,
         extra,
       };
+      const commonUploadOpts = {
+        archiveMetaData,
+        name: CLOUD_ARCHIVE_NAME,
+        summary,
+        description: summary,
+        playtime: playtimeSec,
+        extra,
+        archiveFilePath: uploadPath,
+        fileDataPath: uploadPath,
+        filePath: uploadPath,
+      };
 
       if (this.cloudArchiveUuid) {
         const res = await invokeTapAsync<TapCloudArchiveMeta>(cloud.updateArchive.bind(cloud), {
+          ...commonUploadOpts,
           archiveUUID: this.cloudArchiveUuid,
           archiveUuid: this.cloudArchiveUuid,
+          archive_uuid: this.cloudArchiveUuid,
           uuid: this.cloudArchiveUuid,
           archiveId: this.cloudArchiveUuid,
-          archiveMetaData,
-          archiveFilePath: uploadPath,
-          fileDataPath: uploadPath,
-          filePath: uploadPath,
+          archive_id: this.cloudArchiveUuid,
         });
-        const nextUuid = extractArchiveUuid(res ?? {});
+        const nextUuid = extractArchiveUuid(res);
         if (nextUuid) this.cloudArchiveUuid = nextUuid;
+        this.cloudArchiveCount = Math.max(1, this.cloudArchiveCount);
+        this.cloudSummary = summary;
+        this.diagnosticNote = `已更新云档${this.cloudArchiveUuid ? ` · ID:${this.cloudArchiveUuid.slice(0, 8)}` : ''}`;
       } else {
-        const res = await invokeTapAsync<TapCloudArchiveMeta>(cloud.createArchive.bind(cloud), {
-          archiveMetaData,
-          archiveFilePath: uploadPath,
-          fileDataPath: uploadPath,
-          filePath: uploadPath,
-        });
-        this.cloudArchiveUuid = extractArchiveUuid(res ?? {}) || this.cloudArchiveUuid;
+        const res = await invokeTapAsync<TapCloudArchiveMeta>(
+          cloud.createArchive.bind(cloud),
+          commonUploadOpts,
+        );
+        const createdUuid = extractArchiveUuid(res);
+        this.cloudArchiveUuid = createdUuid || this.cloudArchiveUuid;
+        this.cloudArchiveCount = Math.max(1, this.cloudArchiveCount);
+        this.cloudSummary = summary;
+        this.diagnosticNote = `已创建云档${this.cloudArchiveUuid ? ` · ID:${this.cloudArchiveUuid.slice(0, 8)}` : ` (${summarizeRawKeys(res)})`}`;
       }
 
       this.dirty = false;

@@ -171,7 +171,13 @@ describe('V1.52 TapTap Official Cloud Save & Monotonic Cross-Device Merge', () =
       onRemoteApplied,
     });
     const ipadBoot = await ipadCloud.bootstrap();
-    expect(ipadBoot).toEqual({ ok: true, localChanged: true, uploaded: false });
+    expect(ipadBoot).toEqual({
+      ok: true,
+      localChanged: true,
+      uploaded: false,
+      foundCloudArchive: true,
+      cloudArchiveCount: 1,
+    });
     expect(onRemoteApplied).toHaveBeenCalledTimes(1);
     expect(cloudHost.createCalls).toBe(1);
     expect(cloudHost.updateCalls).toBe(0);
@@ -225,7 +231,13 @@ describe('V1.52 TapTap Official Cloud Save & Monotonic Cross-Device Merge', () =
       nowProvider: () => now,
     });
     const res = await phoneCloud.bootstrap();
-    expect(res).toEqual({ ok: true, localChanged: true, uploaded: true });
+    expect(res).toEqual({
+      ok: true,
+      localChanged: true,
+      uploaded: true,
+      foundCloudArchive: true,
+      cloudArchiveCount: 1,
+    });
     expect(cloudHost.updateCalls).toBe(1);
     expect(phoneStore.isSkinUnlocked('flame_fox_snow')).toBe(true);
     expect(phoneStore.isSkinUnlocked('star_cat_gold')).toBe(true);
@@ -288,5 +300,66 @@ describe('V1.52 TapTap Official Cloud Save & Monotonic Cross-Device Merge', () =
     expect(service.getStatusSnapshot().status).toBe('synced');
     expect(service.getStatusSnapshot().hasDirtyChanges).toBe(false);
     service.destroy();
+  });
+
+  it('parses TapTap res.saves / snake_case fields / inline data and honestly reports empty cloud', async () => {
+    const phoneStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    phoneStore.recordRunResult(500, 12, true, 60, { chapterId: 'bamboo', heroId: 'star_cat' });
+    phoneStore.recordSkinAdWatch('star_cat_gold');
+    const payload = phoneStore.exportCloudPayload();
+
+    // 1. Empty cloud honestly reports foundCloudArchive=false (never falsely claims synced)
+    const emptyRuntime: TapCloudRuntimeLike = {
+      env: { USER_DATA_PATH: 'tapfile://usr' },
+      getFileSystemManager: () => ({ writeFile: () => {}, readFile: () => {} }),
+      getCloudSaveManager: () => ({
+        getArchiveList: (opts) => (opts.success as (r: unknown) => void)({ saves: [] }),
+        createArchive: () => {},
+        updateArchive: () => {},
+        getArchiveData: () => {},
+      }),
+    };
+    const freshStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    const emptyCloud = new CloudSaveService(freshStore, { runtimeProvider: () => emptyRuntime });
+    const pullEmpty = await emptyCloud.pullAndMergeNow();
+    expect(pullEmpty.ok).toBe(true);
+    expect(pullEmpty.foundCloudArchive).toBe(false);
+    expect(pullEmpty.cloudArchiveCount).toBe(0);
+    expect(emptyCloud.getStatusSnapshot().status).toBe('idle');
+
+    // 2. Host returning { saves: [{ archive_uuid, file_id, archive_name, summary }] } + inline ArrayBuffer data
+    const savesRuntime: TapCloudRuntimeLike = {
+      env: { USER_DATA_PATH: 'tapfile://usr' },
+      getFileSystemManager: () => ({ writeFile: () => {}, readFile: () => {} }),
+      getCloudSaveManager: () => ({
+        getArchiveList: (opts) =>
+          (opts.success as (r: unknown) => void)({
+            saves: [
+              {
+                archive_uuid: 'tap_uuid_99',
+                file_id: 'tap_file_77',
+                archive_name: CLOUD_ARCHIVE_NAME,
+                summary: '英雄 3/6 · 皮肤 7/18',
+                modified_time: 1700000100,
+              },
+            ],
+          }),
+        createArchive: () => {},
+        updateArchive: () => {},
+        getArchiveData: (opts) =>
+          (opts.success as (r: unknown) => void)({
+            data: new TextEncoder().encode(payload).buffer,
+          }),
+      }),
+    };
+    const ipadStore = new ProgressStore(new MemoryStorage(), () => '2026-12-09');
+    const savesCloud = new CloudSaveService(ipadStore, { runtimeProvider: () => savesRuntime });
+    const pullRes = await savesCloud.pullAndMergeNow();
+    expect(pullRes.ok).toBe(true);
+    expect(pullRes.foundCloudArchive).toBe(true);
+    expect(pullRes.localChanged).toBe(true);
+    expect(ipadStore.isSkinUnlocked('star_cat_gold')).toBe(true);
+    expect(ipadStore.isHeroUnlocked('mecha_cat')).toBe(true);
+    expect(savesCloud.getStatusSnapshot().cloudSummary).toBe('英雄 3/6 · 皮肤 7/18');
   });
 });

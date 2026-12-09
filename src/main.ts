@@ -3847,8 +3847,10 @@ function renderLobbyOverlay(): void {
                 : cs.status === 'error' && cs.lastError
                   ? `上次同步失败：${cs.lastError}（本地进度已安全保存，可手动重试）`
                   : cs.lastSyncedAtMs > 0
-                    ? `最近云端同步 ${formatClockTime(cs.lastSyncedAtMs)} · 同账号换机自动无损合并进度`
-                    : '同 TapTap 账号跨手机 / iPad / 电脑自动同步 · 永不覆盖已解锁英雄与皮肤';
+                    ? `最近同步 ${formatClockTime(cs.lastSyncedAtMs)} · ${cs.cloudSummary || cs.diagnosticNote || '同账号换机自动无损合并进度'}`
+                    : cs.diagnosticNote
+                      ? `${cs.diagnosticNote} · 请先在有进度的设备上点击「立即上传云端」`
+                      : '同 TapTap 账号跨手机 / iPad / 电脑自动同步 · 永不覆盖已解锁英雄与皮肤';
               const csDisabled = !cs.supported || cs.status === 'syncing';
               return `
             <div class="setting-row setting-row-stack cloud-save-card">
@@ -5133,11 +5135,13 @@ function renderLobbyOverlay(): void {
     sound.playUiClick();
     const res = await cloudSave.pullAndMergeNow();
     if (res.ok) {
-      if (res.localChanged) {
+      if (!res.foundCloudArchive) {
+        showToast('☁️ 云端暂未找到存档（列表 0 条），请先在主力设备点「立即上传云端」', true);
+      } else if (res.localChanged) {
         sound.play('merge');
         showToast('☁️ 已从 TapTap 云端拉取并合并最新进度！');
       } else {
-        showToast('☁️ 本地与云端存档已保持最新一致');
+        showToast(`☁️ 本地与云端存档已一致（云端 ${res.cloudArchiveCount} 条）`);
       }
     } else {
       showToast(res.error ?? '云存档拉取失败，请检查网络', true);
