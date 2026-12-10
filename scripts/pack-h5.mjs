@@ -23,6 +23,8 @@ if (html.includes('src="/assets/') || html.includes('href="/assets/')) {
 fs.rmSync(stagingRoot, { recursive: true, force: true });
 fs.mkdirSync(stagedGameDir, { recursive: true });
 fs.cpSync(distDir, stagedGameDir, { recursive: true });
+// 官网落地页仅部署于 Cloudflare Web，严禁打入 TapTap 小游戏 H5 包体
+fs.rmSync(path.join(stagedGameDir, 'official'), { recursive: true, force: true });
 fs.rmSync(outZip, { force: true });
 
 if (process.platform === 'win32') {
