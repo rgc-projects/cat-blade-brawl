@@ -21,7 +21,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@rgc/game-kit": "file:../rgc-game-kit"
+    "@rgc/game-kit": "github:rgc-projects/rgc-game-kit#v0.1.1"
   },
   "devDependencies": {
     "typescript": "^5.7.2",
