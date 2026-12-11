@@ -112,12 +112,15 @@
 
 ---
 
-## 5. 常用命令
+## 5. 常用命令（已接入 `@rgc/game-kit` 多平台底座）
 ```bash
 npm install
-npm run typecheck   # TypeScript 严格模式校验
-npm test            # Vitest 单元测试
-npm run dev         # 启动本地预览 (http://localhost:5175)
-npm run build       # 生产构建校验
-npm run pack:h5     # 打包 TapTap H5 ZIP (releases/cat-blade-brawl-h5.zip)
+npm run doctor        # 校验 rgc.config.ts 中 taptap / web / android / taptapHybrid 渠道与云配置
+npm run typecheck     # TypeScript 严格模式校验
+npm test              # Vitest 单元测试（106+ 项）
+npm run dev           # 启动本地预览 (http://localhost:5175)
+npm run build         # TapTap 生产构建 + 0-Dev / 0-跨端泄露门禁
+npm run build:web     # Cloudflare Web 生产构建 + 门禁
+npm run pack:h5       # 打包 TapTap H5 ZIP (releases/cat-blade-brawl-h5.zip)
+npm run check         # 全量门禁：typecheck + vitest + taptap build + web build
 ```

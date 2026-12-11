@@ -5,15 +5,23 @@
   "description": "《猫刃突围》—— 纯代码程序化骨骼动画 × 土豆兄弟式 6 武器肉鸽动作割草小游戏（面向 TapTap）",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "pack:h5": "npm run build && node scripts/pack-h5.mjs",
+    "dev": "rgc dev --target web",
+    "build": "tsc --noEmit && rgc build --target taptap",
+    "build:web": "tsc --noEmit && rgc build --target web",
+    "build:taptap": "tsc --noEmit && rgc build --target taptap",
+    "pack:h5": "tsc --noEmit && rgc pack --target taptap",
+    "pack:android": "tsc --noEmit && rgc pack --target android",
+    "doctor": "rgc doctor",
+    "check": "tsc --noEmit && vitest run && rgc build --target taptap && rgc build --target web",
     "preview": "vite preview",
-    "cf:dev": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
-    "deploy:dry": "npm run build && wrangler deploy --dry-run",
+    "cf:dev": "npm run build:web && wrangler dev",
+    "deploy": "npm run build:web && wrangler deploy",
+    "deploy:dry": "npm run build:web && wrangler deploy --dry-run",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rgc/game-kit": "file:../rgc-game-kit"
   },
   "devDependencies": {
     "typescript": "^5.7.2",

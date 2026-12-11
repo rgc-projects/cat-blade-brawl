@@ -19,5 +19,5 @@
       "@platform/*": ["src/platform/*"]
     }
   },
-  "include": ["src", "tests"]
+  "include": ["src", "tests", "rgc.config.ts"]
 }

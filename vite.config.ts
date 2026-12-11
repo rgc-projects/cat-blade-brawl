@@ -1,6 +1,8 @@
 import { defineConfig, Plugin } from 'vite';
 import fs from 'node:fs';
 import path from 'node:path';
+import { rgcGameVitePlugin } from '@rgc/game-kit/vite';
+import rgcConfig from './rgc.config';
 
 function devRecordingSavePlugin(): Plugin {
   return {
@@ -35,7 +37,7 @@ function devRecordingSavePlugin(): Plugin {
 
 export default defineConfig({
   base: './',
-  plugins: [devRecordingSavePlugin()],
+  plugins: [rgcGameVitePlugin(rgcConfig), devRecordingSavePlugin()],
   resolve: {
     alias: {
       '@core': path.resolve(__dirname, 'src/core'),

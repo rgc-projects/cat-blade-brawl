@@ -44,6 +44,7 @@ import {
   TALENT_LIST,
 } from '@core/meta';
 import { ChapterId, CrisisLevel, ElementType, EnemyKind, HeroId, ItemDef, WeaponTag, WeaponTier } from '@core/types';
+import { sdk } from 'virtual:rgc-sdk';
 import { adManager } from '@platform/AdManager';
 import { CloudSaveService } from '@platform/CloudSaveService';
 import {
@@ -351,6 +352,11 @@ dismissFtueBtn.addEventListener('click', () => {
   sound.playUiClick();
   ftueCombatTipEl.classList.add('hidden');
   progressStore.markTutorialSeen('combat');
+});
+
+// 初始化 @rgc/game-kit 平台与云服务底座（幂等、含崩溃兜底与远程配置后台刷新）
+void sdk.init().then(() => {
+  sdk.platform.signalGameReady();
 });
 
 // 切后台/切标签页自动暂停战斗并静音（满足 TapTap 审核“后台与退出”规范）
