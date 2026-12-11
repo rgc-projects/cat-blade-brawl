@@ -1,6 +1,6 @@
 # 《猫刃突围》工作总结与研发交接手册（V1.0 → V1.52）
 
-> 最后更新：2026-12-09 ｜ 当前版本：**V1.52（TapTap 多端正式运营 + 官方跨设备云存档版）** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
+> 最后更新：2026-12-11 ｜ 当前版本：**V1.52（TapTap 多端正式运营 + 官方跨设备云存档 + 官方落地页）** ｜ 目标分支：`main`（`rgc-projects/cat-blade-brawl`）
 
 ---
 
@@ -8,12 +8,13 @@
 
 | 项目项 | 当前状态 |
 | :--- | :--- |
-| **当前版本** | `CYBER BLADE // V1.52`（承接 V1.50 10 首领 / 5 组生态双王 / 108 项功勋 / 每日特训重制与 12+ 合规上线；V1.51 手机/iPad 竖横屏/TapTap PC 多端自适应与胶囊避让、7 日循环签到 + 广告双倍/当日补领、星尘与 1~2 次广告双轨皮肤弹窗、无尽 W50/W80 荣誉皮肤、影皇大招手机外放音效校准；V1.52 TapTap 官方跨设备云存档 `tap.getCloudSaveManager()`，全量 78/78 局外字段 + 局内战斗断点 `runCheckpoint` 无损合并与真机加固） |
+| **当前版本** | `CYBER BLADE // V1.52`（承接 V1.50 10 首领 / 5 组生态双王 / 108 项功勋 / 每日特训重制与 12+ 合规上线；V1.51 手机/iPad 竖横屏/TapTap PC 多端自适应与胶囊避让、7 日循环签到 + 广告双倍/当日补领、星尘与 1~2 次广告双轨皮肤弹窗、无尽 W50/W80 荣誉皮肤、影皇大招手机外放音效校准；V1.52 TapTap 官方跨设备云存档 `tap.getCloudSaveManager()`，全量 78/78 局外字段 + 局内战斗断点 `runCheckpoint` 无损合并与真机加固；配套官方落地页 `/official/` 与 TapTap REP 接入） |
 | **本地工作区** | `e:\AI\google\cat-blade-brawl`（工作区全局规范见 `e:\AI\google\AGENTS.md` 与 `e:\AI\google\GAME_DEV_MASTER_ARCHITECTURE.md`） |
 | **GitHub 仓库** | `https://github.com/rgc-projects/cat-blade-brawl`（`main` 分支，默认通过 WSL `gh` 推送） |
-| **线上 Web 预览** | Cloudflare Workers 自动部署：`cat-blade-brawl.gcrdev.top`（配置见 `wrangler.jsonc`） |
-| **TapTap 发布状态** | `dev_id: 518531` / `app_id: 1118900`：`V-20261202`、`V-20261208`、`V-20261208-1`（包 `760101`，V1.51）均已 **`online`**；**`V-20261209`**（审核单 `1448028` / 包 **`761333`**，V1.52 云存档全量版）已通过预检并正式提审（**`reviewing`**，审核通过后立即发布） |
-| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **106/106 全部通过**（`engine` 81 + `laserBeam` 7 + `cloudSave` 6 + `adManager` 6 + `checkinAndSkins` 3 + `tapPlatform` 3）；`vite build` + `node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**；手机竖屏 `390×844`、iPad 竖横屏、桌面 `1280×800` 及真机扫码全量验收通过 |
+| **线上 Web 与官网** | Cloudflare Workers 自动部署：即玩入口 `https://cat-blade-brawl.gcrdev.top/` ｜ 官方网站（含 TapREP 专属下载链接 `https://tap.cn/mnQXeeKH` 与二维码）：`https://cat-blade-brawl.gcrdev.top/official/`（`pack-h5.mjs` 自动剔除，0 字节进游戏包） |
+| **TapTap 发布状态** | `dev_id: 518531` / `app_id: 1118900`：`V-20261202`、`V-20261208`、`V-20261208-1`（包 `760101`）及 **`V-20261209`**（审核单 `1448028` / 包 **`761333`**，V1.52 云存档全量版）均已 **`online`（已上线 · 可推荐）**；后台自动生成空草稿 `V-20261209-1`（`1454555`）备用于后续迭代 |
+| **首批线上数据** | 截至 2026-12-10 凌晨：累计曝光 `1,081`、点击率 `6.20%`、详情页 PV `92`、小游戏新增设备 `5`（12-09 DAU `4`）、首日人均游戏时长 `30` 分钟、启动率 `100%`、关注 `4` / 收藏 `5`，收获首条 5 星带图好评「爽玩！」 |
+| **质量门禁** | `tsc --noEmit` 0 错误；`vitest run` **106/106 全部通过**（`engine` 81 + `laserBeam` 7 + `cloudSave` 6 + `adManager` 6 + `checkinAndSkins` 3 + `tapPlatform` 3）；`vite build` + `node scripts/check-prod-bundle.mjs` 确认正式包 `DevVfxLab` / `DevBalanceLab` / `DevAudioProfiles` / `src/dev/audio` **0 字节**，`releases/cat-blade-brawl-h5.zip` 确认 `official/` **0 字节**；全页面（含 `/official/`）桌面 `1280×800` 与手机 `390×844` 实拍验收通过 |
 
 ---
 
@@ -57,6 +58,7 @@ cat-blade-brawl/
 │   ├── main.ts                  # 主循环(精确帧率锁)、全页面状态机(开屏/大厅/7日签到/独立皮肤解锁弹窗/云存档状态卡/多维图鉴/军械库/战报)、多端自适应
 │   └── styles.css               # 手机竖屏 + iPad 竖横屏 + TapTap PC 竖窗 + 桌面宽屏完整响应式样式与胶囊避让
 │   ├── public/
+│   │   ├── official/            # 游戏官方网站静态落地页（index.html + cover.jpg + taptap-rep-qr.png，仅部署 Cloudflare Web，pack-h5.mjs 自动排除）
 │   │   ├── audio/bgm/           # 22 首预烘焙 192kbps 严格周期无接缝静态 MP3 原声（4 地图 × 5 轨道 + 2 首无尽激燃战曲）
 │   │   ├── audio/sfx/           # 正式包超轻 CC0 实录音效（arc_zap_a/b.mp3 7.6 KB + laser_beam.mp3 19.9 KB）
 │   │   ├── weapons/             # 12 张预烘焙霓虹晶钻透明底高清武器 PNG 精灵（去糊雾、统一饱满中明度）
@@ -304,7 +306,17 @@ cat-blade-brawl/
   - **修复手机→iPad 真机假同步**：真机实测暴露出 TapTap 列表接口可返回 `res.saves` / 下划线键名，且部分原生桥接会先返回 `Promise.resolve(undefined)` 再异步触发 `success(res)` 导致空截断；已升级递归全形态解析、忽略 `undefined` Promise、兼容内联/文件双下载路径与嵌套/平铺双上传参数，并杜绝 0 条云档谎报「已一致」。
   - **修复老存档被新机签到覆盖隐患**：当任一方为无时间戳老档（`savedAtMs === 0`）时，改为按「星尘余额 + 天赋累计投入总星尘」总财富裁决权威方；并修复 `bootstrap()` 刚上传后手动上传误报冷却。
   - **全量字段审计补齐最后 3 处缺口**：核实 `ProgressSnapshot` 78/78 项字段全部覆盖后，补齐独立存储的 **局内战斗断点（`runCheckpoint`）** 云端备份与恢复、补齐 `importSaveCode()` 触发云同步，并将设置页摘要升级为 `英雄X/6 · 皮肤X/18 · 天赋Lv.X · 成就X/108 · 图鉴X · 星尘X [· 含断点]`。
-  - 同步补充 `tests/cloudSave.test.ts`（6 项全量往返与边界单测），全仓单测达 **106/106 全部通过**，新包 **`761333`** 绑定 **`V-20261209`**（`1448028`）并正式提审（`reviewing`）。
+  - 同步补充 `tests/cloudSave.test.ts`（6 项全量往返与边界单测），全仓单测达 **106/106 全部通过**，新包 **`761333`** 绑定 **`V-20261209`**（`1448028`）并已过审正式上线（`online` · 可推荐）。
+
+### 阶段十五：官方网站与 TapTap REP 接入、线上排查与跨平台评估（2026-12-10 – 2026-12-11）
+- **《猫刃突围》官方落地页上线（`46f8165`，`public/official/`）**：
+  - 搭建独立官网 `https://cat-blade-brawl.gcrdev.top/official/`，全页所有官方【TapTap 下载】按钮及移动端悬浮底栏精准绑定 TapREP 监测链接 **`https://tap.cn/mnQXeeKH`**，嵌入官方二维码、主视觉海报、6 把实机武器 PNG、三大模式、V1.52 亮点与 12+ 合规页脚。
+  - 在 `scripts/pack-h5.mjs` 增加 `official/` 目录自动剔除，实测 `releases/cat-blade-brawl-h5.zip` 体积保持 `5664.35 KB`、`official` 文件数严格为 `0`；真实浏览器复检修复手机端顶栏横向溢出后，桌面 `1280×800` 与手机 `390×844` 双端均 0 报错 / 0 溢出通过。
+- **线上后台数据核查与常见反馈定性**：
+  - 通过 `taptap-cli dashboard-stats` 与 `player-feedback` 拉取上线首批数据与 5 星带图好评；
+  - 排查“用户搜索只见关注无游玩按钮”与网页标题带 `(测试)`：核实 `app_publish_status: online` 且无任何在跑测试计划，主要系 **iOS 公开入口限制 / 网页版访问 / 旧版客户端** 及 **无版号无 ICP 备案小游戏的平台合规展示标识** 所致。
+- **微信 / 抖音小游戏迁移可行性评估**：
+  - `src/core/`（~1.7 万行）+ `src/render/`（~1.9 万行）可复用 70%+；核心改造点在于微信/抖音无 DOM/CSS，需将 `main.ts` + `styles.css`（~2 万行）UI 重绘为 Canvas UI（预计 1~2 周，做完可同时发微信 + 抖音），配套 4 MB 主包音频分包、云开发存档与小游戏 ICP 备案/软著资质。
 
 ---
 
@@ -380,7 +392,14 @@ wsl bash -lc "cd /mnt/e/AI/google/cat-blade-brawl && gh auth status && git add -
 
 ## 6. 后续可选迭代建议（Backlog）
 
-1. **云存档跨端即时感与提示优化**：在领取每日宝箱/每日签到后，于设置页「存档」清晰展示倒计时“距下次自动同步还有 X 秒”或“切换设备前建议点一次立即上传”，减少双端在 65 秒限流窗口内的认知偏差。
-2. **线上真实运营数据复盘与长线调优**：结合 TapTap 正式上线后的留存、7 日签到双倍转化率、皮肤兑换/广告解锁占比及各章通关漏斗，微调星尘产出与皮肤定价。
-3. **TapTap 平台能力深度联动**：基于已验证的 `TapPlatform.ts` 与云存档基础，按需接入 TapTap 官方好友/全服无尽排行榜与社区 REP 资源置换推荐计划。
-4. **内容持续拓展**：视玩家反馈规划第 4 章节新生态地图、新武器羁绊、新英雄或赛季限时词条活动。
+1. **TapTap 运营与资料完善（低成本高回报）**：
+   - 完成 **TapTap REP「官网品牌组件」** 审核并利用置换钱包额度投放免费推荐计划；下次更新版本时顺手将 `https://cat-blade-brawl.gcrdev.top/official/` 填入 `other-settings.download_site`（游戏官网）字段；
+   - 回复好评玩家评论，并在 TapTap 论坛用 `taptap-cli community-management` 发布 V1.52 更新日志与攻略帖；持续通过 `taptap-cli dashboard-stats` 追踪留存、时长与广告数据。
+2. **资质前置准备（为 iOS 入口与微信/抖音扩张铺路）**：
+   - 优先办理 **软件著作权登记证书**（同时可解锁 TapTap REP「软著授权」额外资源奖励）与 **小游戏 ICP 备案**。
+3. **云存档跨端体验细化**：
+   - 在设置页「存档」展示距下次自动同步的冷却倒计时提示，减少双端 65 秒限流窗口内每日宝箱/签到的认知偏差；在放弃本局清除断点时同步触发一次云端刷新。
+4. **微信 / 抖音小游戏移植（待 TapTap 留存验证后启动）**：
+   - 复用 `src/core/` + `src/render/`，采用轻量自绘 Canvas2D UI 层替换 HTML/CSS 界面（一次改造同时覆盖微信 + 抖音双端），配合 4 MB 分包加载 BGM 与云开发存档。
+5. **内容持续拓展**：
+   - 接入 TapTap 官方好友/全服无尽排行榜，并视玩家反馈规划第 4 章节新生态地图、新英雄或赛季词条活动。
